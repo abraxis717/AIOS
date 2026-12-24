@@ -14,6 +14,7 @@
 #   /aios   the repository, read-only
 #   /out    AIOS_OUT_DIR, for results
 #   /dev    a minimal device directory without any disk of the host
+#   /tmp    empty, and gone afterwards
 #
 # AIOS_BUILD_DIR   default <repository>/build-arch    (needs about 10 GB)
 # AIOS_CACHE_DIR   default $AIOS_BUILD_DIR/cache      downloaded packages
@@ -61,6 +62,7 @@ enter() {   # uid:gid command...
         mount -t tmpfs -o mode=1777 tmpfs "$r/dev/shm"
         mount -t devpts -o newinstance,ptmxmode=666,mode=620 devpts "$r/dev/pts"; ln -s pts/ptmx "$r/dev/ptmx"
         mount -t tmpfs -o mode=755 tmpfs "$r/run"
+        mount -t tmpfs -o mode=1777 tmpfs "$r/tmp"
         mount --bind "$AIOS_ENTER_REPO" "$r/aios"; mount -o remount,bind,ro "$r/aios"
         mount --bind "$AIOS_ENTER_OUT" "$r/out"
         mount --bind "$AIOS_ENTER_CACHE" "$r/var/cache/pacman/pkg"
@@ -115,5 +117,5 @@ case "${1:-}" in
     as-builder) shift; enter 1000:1000 "$@";;
     shell) enter 0:0 bash -l;;
     path) echo "$root";;
-    *) sed -n '2,27s/^# \{0,1\}//p' "$0"; exit 2;;
+    *) sed -n '2,28s/^# \{0,1\}//p' "$0"; exit 2;;
 esac
