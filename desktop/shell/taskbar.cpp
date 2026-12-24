@@ -142,6 +142,7 @@ void Taskbar::refreshWindows() {
         b->setObjectName("task:" + w.name);
         b->setText(w.title); b->setToolTip(w.title); b->setChecked(w.active && !w.minimized); b->setBold(w.urgent || (w.active && !w.minimized));
         QIcon i = x.icon(w.id);
+        if (const DesktopEntry *e = i.isNull() ? Applications::get().find(w.name + ".desktop") : nullptr) i = icon(e->icon);
         b->setIcon(i.isNull() ? icon({}) : i);
     }
     for (auto it = buttons_.begin(); it != buttons_.end();) if (now.contains(it.key())) ++it; else { it.value()->deleteLater(); it = buttons_.erase(it); }

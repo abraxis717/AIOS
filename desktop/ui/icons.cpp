@@ -1,5 +1,6 @@
 #include "icons.h"
 #include <QFile>
+#include <QHash>
 #include <QIconEngine>
 #include <cmath>
 
@@ -93,7 +94,12 @@ QImage startLogo(int size) {
     return i;
 }
 QIcon icon(const QString &name) {
+    // Names that common programs use for what we have an icon of our own for.
+    static const QHash<QString, QString> same{
+        {"utilities-terminal", "aios-terminal"}, {"xterm-color_48x48", "aios-terminal"}, {"system-file-manager", "aios-folder"},
+        {"pcmanfm-qt", "aios-folder"}, {"multimedia-volume-control", "aios-sound"}, {"accessories-text-editor", "aios-file"}, {"featherpad", "aios-file"}};
     if (all().contains(name)) return QIcon(new Engine(name));
+    if (same.contains(name)) return QIcon(new Engine(same[name]));
     QIcon i;
     if (name.startsWith('/')) { if (QFile::exists(name)) i = QIcon(name); }
     else if (!name.isEmpty()) i = QIcon::fromTheme(name);

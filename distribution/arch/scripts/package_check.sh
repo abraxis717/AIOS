@@ -51,6 +51,12 @@ if [ -n "$(one aios-desktop)" ]; then
         if in_root "$root" ldd "${p#"$root"}" | grep 'not found'; then no "unresolved libraries in $p"; fi
     done; ok "every desktop program finds its libraries"
     in_root "$root" env HOME=/root aios-config validate; ok "shipped configuration is valid"
+    if [ -n "$(one aios-live-profile)" ]; then
+        pac -U "$(one aios-live-profile)" >/dev/null; pac -Qkk aios-live-profile >/dev/null; ok "aios-live-profile installs"
+        [ -z "$(find "$root/etc/systemd/system" -lname '*aios*')" ] || no "enabled by itself"
+        ! grep -q '^aios:' "$root/etc/passwd" || no "makes an account"; ok "it enables nothing and makes no account"
+        pac -R aios-live-profile >/dev/null; ok "aios-live-profile is removed"
+    fi
     pac -R aios-desktop >/dev/null; ok "aios-desktop is removed"
     in_root "$root" aiosctl version >/dev/null; ok "the runtime works without the desktop"
 fi
