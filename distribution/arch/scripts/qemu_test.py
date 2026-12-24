@@ -163,7 +163,7 @@ class Machine:
     def menu(self, words, *keys):
         """Waits for the boot menu, which both loaders also show on the serial line."""
         if self.check(bool(self.until(lambda: words.encode() in re.sub(rb'\x1b\[[0-9;]*[A-Za-z]', b'', self.text), 120, 0.1)), 'the boot menu appears'):
-            self.numbers['firmware_to_menu_ms'] = round(1000 * (time.monotonic() - self.power))
+            self.numbers.setdefault('firmware_to_menu_ms', round(1000 * (time.monotonic() - self.power)))       # of the first start
             time.sleep(0.5)
             self.picture('boot-menu')
             for k in keys:
@@ -183,7 +183,7 @@ class Machine:
                     self.agent.s.close()
                 return False
         self.check(bool(self.until(ping, seconds, 1)), 'the system answers')
-        self.numbers['power_on_to_answer_ms'] = round(1000 * (time.monotonic() - self.power))
+        self.numbers.setdefault('power_on_to_answer_ms', round(1000 * (time.monotonic() - self.power)))
 
     def ask(self, command, **arguments):
         self.agent.send({'execute': command, 'arguments': arguments})

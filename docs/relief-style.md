@@ -4,6 +4,8 @@ Everything on the desktop is a rectangle that stands out, lies flat or is sunk i
 from the upper left. One function, `paintRelief()` in
 [`desktop/ui/relief.h`](../desktop/ui/relief.h), paints every border.
 
+![Start menu with the pointer on Settings](images/start-menu.png)
+
 ## Colors
 
 | Name | Default | Used for |

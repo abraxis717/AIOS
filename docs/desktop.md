@@ -7,6 +7,8 @@ desktops of the late nineties and contains no code, image, font or icon of any o
 - [metro.md](metro.md): the launcher and its widgets
 - [chat.md](chat.md): the chat window and services for it
 
+![The live system in QEMU: file manager, and a terminal with aiosctl doctor](images/live-desktop.png)
+
 ## Parts and why
 
 | | Choice | License | Reason |
@@ -76,6 +78,13 @@ aios-config reload
 
 For everybody: replace `/usr/share/aios/desktop/start-logo.png`. For another name or place set
 `start.logo` to it. `aios-theme logo FILE SIZE` makes the shipped one again.
+
+## System Properties
+
+![System Properties, General](images/system-properties.png)
+
+What the computer is, and what the kernel and running AIOS instances report. It changes
+nothing. What cannot be read says "not reported" instead of a guess.
 
 ## When something is wrong
 

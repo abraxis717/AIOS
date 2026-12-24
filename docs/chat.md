@@ -4,6 +4,8 @@
 **not part of AIOS**. None is included, started, searched for or downloaded, and none is configured
 at first: the window then says so and everything else on the desktop works.
 
+![The chat window while the made-up service of the test answers](images/chat.png)
+
 ## Connect one
 
 Anything on this computer that takes JSON by HTTP POST and answers with JSON:

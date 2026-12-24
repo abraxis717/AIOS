@@ -323,6 +323,9 @@ static int exercise(const aios_profile *profile,uint64_t for_ns,uint64_t limit,u
     aios_instance *i;aios_instance_parts p;*done=0;
     int rc=aios_instance_open(profile,&i);if(rc!=AIOS_OK)return rc;
     (void)aios_instance_get(i,&p);
+    if(profile->diagnostics && !p.diagnostics) {
+        puts("It is not visible to other programs: no usable runtime directory (XDG_RUNTIME_DIR).");(void)fflush(stdout);
+    }
     static uint64_t sums[64];aios_drone c[64];
     uint32_t want=profile->contexts<8?profile->contexts:8,n=0;uint64_t end=now_ns()+for_ns;
     while(!stop && now_ns()<end && *done<limit) {

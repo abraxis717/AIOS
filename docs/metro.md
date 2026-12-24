@@ -5,6 +5,8 @@ A tile starts an application or is a widget. *All applications* lists everything
 searches. A right click on an application pins it; a right click on a tile sizes, moves or removes it.
 Tiles can also be dragged. Esc or *Return to desktop* closes it.
 
+![Metro above the taskbar](images/metro.png)
+
 ## The file
 
 `~/.config/aios/metro.json`, checked against `/usr/share/aios/schemas/metro.schema.json`. A page list in
