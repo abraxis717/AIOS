@@ -60,6 +60,23 @@ int aios_fms_policy_evaluate(aios_fms_policy *,const aios_resource_sample *sampl
                              const aios_resource_usage *usage,uint64_t now_ns,
                              aios_entitlement *out);
 aios_pressure aios_fms_classify(const aios_fms_config *,const aios_resource_sample *);
+
+/* The FMS authority: the sole publisher of one C/RS authority.
+ *
+ * Creating it claims the authority and revokes any earlier direct publication.
+ * Each tick evaluates the policy and publishes under one authority lock, and
+ * commits the policy state only if the publication was accepted. Ticks may be
+ * called from any thread. It must be destroyed before its authority. */
+typedef struct aios_fms aios_fms;
+int aios_fms_create(const aios_fms_config *,aios_authority *,aios_fms **);
+/* usage supplies resident accounting (drones, resident_bytes). Its lane fields
+ * are ignored: C/RS knows what is executing. published may be NULL. */
+int aios_fms_tick(aios_fms *,const aios_resource_sample *sample,
+                  const aios_resource_usage *usage,uint64_t now_ns,
+                  aios_entitlement *published);
+int aios_fms_get_status(aios_fms *,aios_fms_status *);
+/* Publishes a final revocation and releases the claim. */
+int aios_fms_destroy(aios_fms *);
 #ifdef __cplusplus
 }
 #endif

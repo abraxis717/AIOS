@@ -1,6 +1,7 @@
 /* Allocation failure cleanup and generation exhaustion. Links the
    fault-injecting core build (small registry generation limit). */
 #include "aios/api.h"
+#include "aios/fms.h"
 #include "support/aios_test.h"
 #include "support/test_platform.h"
 #include "support/fault_alloc.h"
@@ -23,6 +24,16 @@ static void test_allocation_failures(void) {
     fault_alloc_fail_after(-1);
     tp.fail_create=1;CHECK(aios_authority_create(&p,&a)==AIOS_INTERNAL);
     tp.fail_create=1;CHECK(aios_registry_create(&p,8,&r)==AIOS_INTERNAL);
+    CHECK(fault_alloc_live()==0);
+    static const aios_fms_config cfg={{64*MIB,0,MIB,MIB,4,1,1,0.0,1.0,4},100,0,0};
+    CHECK(aios_authority_create(&p,&a)==AIOS_OK);
+    aios_fms *f=(aios_fms*)1;
+    fault_alloc_fail_after(0);
+    CHECK(aios_fms_create(&cfg,a,&f)==AIOS_NOMEM && f==NULL);
+    fault_alloc_fail_after(-1);
+    CHECK(aios_fms_create(&cfg,a,&f)==AIOS_OK);          /* no claim was left */
+    CHECK(aios_fms_destroy(f)==AIOS_OK);
+    CHECK(aios_authority_close(a)==AIOS_OK && aios_authority_destroy(a)==AIOS_OK);
     CHECK(fault_alloc_live()==0);
 }
 static void test_hot_path_does_not_allocate(void) {

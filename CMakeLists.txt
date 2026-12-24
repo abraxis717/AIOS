@@ -10,6 +10,7 @@ set(AIOS_CORE_SOURCES
   src/core/authority.c
   src/core/registry.c
   src/core/fms.c
+  src/core/controller.c
 )
 add_library(aios_core STATIC ${AIOS_CORE_SOURCES})
 target_include_directories(aios_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -57,6 +58,7 @@ if(BUILD_TESTING)
   aios_add_test(governor aios_core)
   aios_add_test(fms_policy aios_core)
   aios_add_test(authority aios_core)
+  aios_add_test(publication aios_core)
   aios_add_test(registry aios_core)
   aios_add_test(concurrency aios_core)
   aios_add_test(alloc aios_core_faultinject tests/support/fault_alloc.c)

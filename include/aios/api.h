@@ -116,7 +116,8 @@ int aios_authority_create(const aios_platform *,aios_authority **);
 /* Accepts a copy. Generations strictly increase. Revocations (permitted=0) are
  * ordered by generation alone and are never dropped for being sampled before
  * another caller's later time. A permissive publication that is older or
- * already expired is AIOS_STALE; after close it is AIOS_REFUSED. */
+ * already expired is AIOS_STALE; after close it is AIOS_REFUSED. While an FMS
+ * (aios/fms.h) owns the authority, direct publication is AIOS_REFUSED. */
 int aios_authority_publish(aios_authority *,const aios_entitlement *,uint64_t now_ns);
 int aios_authority_acquire(aios_authority *,uint64_t now_ns,uint32_t requested,aios_ticket *);
 /* Retires the active ticket even after revocation, expiry or close. Any other
@@ -125,7 +126,9 @@ int aios_authority_acquire(aios_authority *,uint64_t now_ns,uint32_t requested,a
 int aios_authority_retire(aios_authority *,const aios_ticket *,uint32_t operations);
 int aios_authority_snapshot(aios_authority *,aios_entitlement *,aios_counters *,uint32_t *executing);
 int aios_authority_close(aios_authority *);
-/* Destroy requires exclusive lifecycle ownership: never race it with callers. */
+/* close stops new grants at once and returns AIOS_BUSY while a ticket is still
+ * outstanding. destroy needs close, no outstanding ticket and no attached FMS.
+ * Destroy requires exclusive lifecycle ownership: never race it with callers. */
 int aios_authority_destroy(aios_authority *);
 
 /* Drone handles: AIOS_STALE once retired, AIOS_FOREIGN if not issued by this
