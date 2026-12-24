@@ -55,7 +55,7 @@ static void profiles(void) {
 static int step(void *user,aios_lane_view *v){(*(int*)user)++;v->operations=1;return AIOS_TASK_DONE;}
 static json *ask(const char *path) {
     struct sockaddr_un a;memset(&a,0,sizeof(a));a.sun_family=AF_UNIX;strcpy(a.sun_path,path);
-    static char b[AIOS_DIAGNOSTICS_MAX+1];size_t n=0;ssize_t r=0;
+    char b[AIOS_DIAGNOSTICS_MAX+1];size_t n=0;ssize_t r=0;   /* several threads ask at once */
     int fd=socket(AF_UNIX,SOCK_STREAM,0);
     if(connect(fd,(struct sockaddr*)&a,sizeof(a))!=0){close(fd);return NULL;}
     while((r=recv(fd,b+n,sizeof(b)-n,0))>0)n+=(size_t)r;

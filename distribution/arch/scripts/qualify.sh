@@ -10,7 +10,9 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../../.." && pwd)
 export AIOS_BUILD_DIR=${AIOS_BUILD_DIR:-$repo/build-arch}; out=${AIOS_OUT_DIR:-$AIOS_BUILD_DIR/out}
 image=1; case "${1:-}" in "") ;; --no-image) image=0;; *) sed -n '2,10p' "$0"; exit 2;; esac
-[ -z "$(git -C "$repo" status --porcelain)" ] || { echo "qualify: commit first; the source must be a commit" >&2; exit 1; }
+source_is() { [ "$(git -C "$repo" rev-parse HEAD)" = "$1" ] && [ -z "$(git -C "$repo" status --porcelain)" ]; }
+head=$(git -C "$repo" rev-parse HEAD)
+source_is "$head" || { echo "qualify: commit first; the source must be a commit" >&2; exit 1; }
 results=$out/results; mkdir -p "$results"; find "$results" -maxdepth 1 -type f -delete
 bad=0
 stage() {   # NAME COMMAND...
@@ -30,5 +32,7 @@ if [ $image = 1 ]; then
     stage image_check inside python3 /aios/distribution/arch/scripts/image_check.py || bad=1
     stage qemu inside python3 /aios/distribution/arch/scripts/qemu_test.py || bad=1
 fi
+# The tests are read from this directory while it all runs.
+source_is "$head" || { echo "qualify: the source has changed in the meantime; no receipt" >&2; exit 1; }
 python3 "$here/environment_receipt.py" "$out" "$results/receipt.json" || bad=1
 exit $bad

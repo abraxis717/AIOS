@@ -86,6 +86,7 @@ class Machine:
         self.power = time.monotonic()
         self.q = subprocess.Popen(c, stdout=open(d / 'qemu.log', 'w'), stderr=subprocess.STDOUT)
         self.timer = threading.Timer(limit, self.q.kill)
+        self.timer.daemon = True               # after an error nobody waits for it
         self.timer.start()
         self.qmp = Lines(d / 'qmp')
         self.qmp.read(30)
@@ -466,7 +467,8 @@ def run(name):
     try:
         return name, scenarios[name](), None
     except Exception:
-        return name, None, traceback.format_exc()
+        said = ''.join(f.read_text(errors='replace')[-2000:] for f in work.glob(name.replace('_', '-') + '/qemu.log'))
+        return name, None, traceback.format_exc() + ('QEMU said: ' + said if said else '')
 
 
 if __name__ == '__main__':

@@ -74,7 +74,7 @@ check(re.search(r'^Server = https://', text['/etc/pacman.d/mirrorlist'], re.M), 
 masked = 'systemd-repart systemd-boot-update systemd-boot-random-seed systemd-boot-clear-sysfail systemd-bless-boot systemd-efivars-clear systemd-hibernate-clear systemd-pstore systemd-tpm2-setup systemd-tpm2-setup-early systemd-tpm2-clear'.split()
 check(all(files.get(f'/etc/systemd/system/{u}.service', [''] * 4)[3] == '/dev/null' for u in masked), 'services that change this computer are masked')
 check(files['/etc/sudoers.d/aios-live'][:3] == ('-r--r-----', 0, 0), 'sudo rule belongs to root')
-for f in ('/usr/lib/libaios.so.1', '/usr/bin/aiosctl', '/usr/bin/aios-session', '/usr/bin/aios-shell', '/usr/lib/qt6/plugins/styles/libaiosstyle.so', '/usr/lib/systemd/system-generators/aios-live-generator', '/usr/share/aios/desktop/start-logo.png',
+for f in ('/usr/lib/libaios.so.1', '/usr/bin/aiosctl', '/usr/bin/aios-session', '/usr/bin/aios-shell', '/usr/lib/qt6/plugins/styles/aiosstyle.so', '/usr/lib/systemd/system-generators/aios-live-generator', '/usr/share/aios/desktop/start-logo.png',
           '/usr/bin/fvwm3', '/usr/bin/Xorg', '/usr/bin/xterm', '/usr/lib/xorg/modules/drivers/modesetting_drv.so'):
     check(f in files, f)
 enabled = sorted(f.split('/')[-1] for f in files if re.match(r'/etc/systemd/system/[^/]+\.wants/.', f))
