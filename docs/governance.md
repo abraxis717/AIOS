@@ -20,7 +20,7 @@ aios_control_create(&threads, &c, fms, &control);   /* after arena and pool */
 | Normal | Granted, or counting towards recovery | Nothing |
 | Warning | Strict policy: revoked. Graduated: one lane fewer per step of sample time | Frees idle arena pages, asks the owners |
 | Critical, or less memory than the reserve | Revoked | The same; the request says CRITICAL |
-| CPU used by others | Fewer lanes | Nothing to reclaim but the scratch of closed lanes |
+| CPU used by others | Fewer lanes, or none | Nothing to reclaim but the scratch of closed lanes. No request |
 | Not fresh, still measuring, too old on arrival | Revoked | Counted by kind. No request: it says nothing about memory |
 | Telemetry lost | Revoked | Counted |
 | No new measurement yet | Unchanged until it expires, then revoked | Counted |

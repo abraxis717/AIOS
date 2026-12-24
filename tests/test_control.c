@@ -119,11 +119,16 @@ static void evidence(void) {
     s.external=2.0;t=step();
     CHECK(t.lanes==2 && t.contractions==2 && !requests && t.phase==AIOS_CONTROL_STEADY);
     healthy();t=step();CHECK(t.lanes==LANES);
+    /* Not even one lane's worth of processors left: revoked, and still nobody is
+       asked for memory. */
+    s.external=LANES;t=step();
+    CHECK(t.lanes==0 && !requests && !t.requests && t.phase==AIOS_CONTROL_CONTRACTED);
+    healthy();t=step();CHECK(t.lanes==LANES);
     /* Critical: revoked, owners asked, every time it is measured anew. */
     s.pressure=AIOS_PRESSURE_CRITICAL;t=step();
-    CHECK(t.lanes==0 && requests==1 && last.cause==AIOS_RECLAIM_CRITICAL && last.lanes==0 && t.reaction.count==2);
+    CHECK(t.lanes==0 && requests==1 && last.cause==AIOS_RECLAIM_CRITICAL && last.lanes==0 && t.reaction.count==3);
     s.frozen=1;t=step();CHECK(requests==1);
-    s.frozen=0;t=step();CHECK(requests==2 && t.contractions==3);
+    s.frozen=0;t=step();CHECK(requests==2 && t.contractions==4);
     /* Memory below the reserve, as reported by a calm host. */
     healthy();t=step();CHECK(t.lanes==LANES);
     s.available=32*MIB;t=step();
@@ -141,6 +146,9 @@ static void evidence(void) {
     healthy();t=step();s.validity=0;t=step();CHECK(t.lanes==0 && t.stale==2);
     healthy();t=step();s.result=AIOS_INTERNAL;t=step();CHECK(t.lanes==0 && t.failures==1 && requests==4);
     healthy();t=step();CHECK(t.lanes==LANES);
+    /* Neither processors nor memory: they are asked for the memory. */
+    s.external=LANES;s.available=32*MIB;t=step();
+    CHECK(t.lanes==0 && requests==5 && last.cause==AIOS_RECLAIM_CRITICAL);
     shut();
 }
 /* Contraction in order, on work that takes its time. */

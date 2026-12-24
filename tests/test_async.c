@@ -48,12 +48,12 @@ static aios_request submit(aios_async *s,const aios_request_spec *q) {
     CHECK(aios_async_submit(s,q,&r)==AIOS_OK && r.serial);
     return r;
 }
-/* The figures always add up. */
+/* The figures always add up. Not counted: it is also asked while waiting. */
 static aios_async_stats stats(aios_async *s) {
     aios_async_stats x;
-    CHECK(aios_async_get_stats(s,&x)==AIOS_OK);
+    MUST(aios_async_get_stats(s,&x)==AIOS_OK);
     uint64_t terminal=x.completed+x.failed+x.cancelled;
-    CHECK(x.submitted==x.accepted+x.refused && x.accepted==terminal+x.pending &&
+    MUST(x.submitted==x.accepted+x.refused && x.accepted==terminal+x.pending &&
           terminal==x.taken+x.ready && !x.duplicates && x.waiting<=x.pending &&
           x.pending+x.ready<=x.capacity);
     return x;

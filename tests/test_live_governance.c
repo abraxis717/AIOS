@@ -97,6 +97,8 @@ static session sessions[CONTEXTS];
 static atomic_int stop,abandoned;static atomic_uint inside,peak;
 static _Atomic uint64_t sampled_at,first_run,service_cpu,service_calls;static atomic_int watching;
 static _Atomic uint64_t available;static _Atomic double external,cores;static atomic_int pressure;
+static atomic_int short_seen;            /* some sample did show a shortage */
+static uint64_t warning_floor,critical_floor;
 static atomic_uint signals_seen,asked,given;
 
 static uint64_t now(void){uint64_t t;MUST(platform.monotonic_ns(platform.context,&t)==0);return t;}
@@ -107,6 +109,7 @@ static int source(void *argument,aios_resource_sample *s) {
     atomic_store(&service_cpu,(uint64_t)t.tv_sec*SECOND+(uint64_t)t.tv_nsec);
     atomic_fetch_add(&service_calls,1);
     if(rc==AIOS_OK) {
+        if(s->available_bytes<warning_floor || s->pressure!=AIOS_PRESSURE_NORMAL)atomic_store(&short_seen,1);
         atomic_store(&available,s->available_bytes);atomic_store(&external,s->external_busy_cores);
         atomic_store(&cores,s->capacity_cores);atomic_store(&pressure,(int)s->pressure);
         atomic_store(&sampled_at,s->timestamp_ns);atomic_fetch_or(&signals_seen,signals);
@@ -140,7 +143,6 @@ static void finished(void *user,aios_task_id id,aios_task_outcome o,int code) {
 static aios_control_stats stats(void) {
     aios_control_stats s;MUST(aios_control_get_stats(c,&s)==AIOS_OK);return s;
 }
-static uint64_t warning_floor,critical_floor;
 /* The ceiling the latest sample calls for. */
 static uint32_t called_for(void) {
     uint64_t have=atomic_load(&available);int os=atomic_load(&pressure);
@@ -157,7 +159,10 @@ static int until(const char *what,uint32_t low,uint32_t high) {
         aios_control_stats s=stats();
         if(s.lanes>=low && s.lanes<=high)return 1;
         uint32_t want=called_for();
-        if(want<low || want>high)owed=0;
+        /* Under a warning lanes are only ever taken away: from a critical moment
+           before it there is no way back until the host is well. */
+        int warned=atomic_load(&available)<warning_floor || atomic_load(&pressure)!=AIOS_PRESSURE_NORMAL;
+        if(want<low || want>high || (warned && s.lanes<low))owed=0;
         else if(!owed)owed=mono();
         int fault=owed && mono()-owed>3*SECOND;      /* 30 samples */
         if(fault || mono()-t0>8*SECOND) {
@@ -198,7 +203,7 @@ static void psi(const char *what) {
 static int scenario(uint32_t cpus) {
     memset(sessions,0,sizeof(sessions));
     atomic_store(&stop,0);atomic_store(&abandoned,0);atomic_store(&given,0);atomic_store(&asked,0);
-    atomic_store(&watching,0);atomic_store(&peak,0);
+    atomic_store(&watching,0);atomic_store(&peak,0);atomic_store(&short_seen,0);
     aios_host_config hc;memset(&hc,0,sizeof(hc));hc.validity_ns=2*SECOND;hc.min_window_ns=90*MS;
     CHECK(aios_host_sampler_create(&platform,&hc,&sampler)==AIOS_OK);
     aios_resource_sample s;CHECK(aios_host_sampler_sample(sampler,&s,NULL)==AIOS_OK);
@@ -251,7 +256,10 @@ static int scenario(uint32_t cpus) {
         shown=until("cpu contention",0,lanes>2?2:1);
         busy=mono()-t1;seen=atomic_load(&external);
         if(shown) {
-            CHECK(atomic_load(&asked)==0 || atomic_load(&available)<warning_floor);
+            /* Processors alone are no reason to ask for memory. */
+            if(atomic_load(&asked) && atomic_load(&short_seen)) {
+                shown=0;fprintf(stderr,"HOST_MOVED cpu contention: memory fell as well\n");
+            } else CHECK(atomic_load(&asked)==0);
             nap(200*MS);psi("cpu contention");
         }
         t1=mono();disturb(0,0);

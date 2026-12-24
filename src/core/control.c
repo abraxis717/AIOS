@@ -21,6 +21,7 @@ struct aios_control {
     int following,drained;                    /* a contraction is not complete */
     int memory_short;                         /* by the latest publication */
     uint64_t refused;                         /* allocation refusals seen so far */
+    uint64_t demanded;                        /* memory shortages the FMS has counted */
 };
 static int lock(aios_control *c) {
     return c->platform.mutex_lock(c->platform.context,c->mutex)==0?AIOS_OK:AIOS_INTERNAL;
@@ -60,7 +61,10 @@ static void publish(aios_control *c,const aios_resource_sample *s) {
         w->recoveries++;c->following=0;
     }
     int warned=status.pressure==AIOS_PRESSURE_WARNING,critical=status.pressure==AIOS_PRESSURE_CRITICAL;
-    c->memory_short=s && (status.reason==AIOS_FMS_NO_HEADROOM ||
+    /* Without headroom the FMS says whether memory is what is missing. */
+    int demanded=demand.reclaim_requests!=c->demanded;
+    c->demanded=demand.reclaim_requests;
+    c->memory_short=s && ((status.reason==AIOS_FMS_NO_HEADROOM && demanded) ||
         ((warned || critical) && (status.reason==AIOS_FMS_PRESSURE || status.reason==AIOS_FMS_CONTRACTED)));
     w->phase=status.reason==AIOS_FMS_GRANTED || status.reason==AIOS_FMS_ADMISSION_ONLY?AIOS_CONTROL_STEADY:
         status.reason==AIOS_FMS_RECOVERING?AIOS_CONTROL_RECOVERING:AIOS_CONTROL_CONTRACTED;
@@ -242,6 +246,8 @@ int aios_control_create(const aios_thread_ops *ops,const aios_control_config *co
     int attached=rc==AIOS_OK;
     rc=aios_authority_unlock(a,rc);
     if(rc!=AIOS_OK){if(attached)a->control=NULL;goto fail;}
+    aios_fms_demand d;
+    if(aios_fms_get_demand(f,&d)==AIOS_OK)c->demanded=d.reclaim_requests;
     if(ops) {
         c->threaded=1;
         if(ops->thread_create(ops->context,service,c,&c->thread)!=0) {

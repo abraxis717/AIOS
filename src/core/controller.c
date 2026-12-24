@@ -120,6 +120,15 @@ static void contract_gradually(aios_fms *f,aios_fms_policy *next,const aios_reso
     next->status.contractions=f->policy.status.contractions;
 }
 
+/* No lane fits: for want of memory, or only of processors? The same policy
+   answers, asked again as if there were processors enough. */
+static int lacks_memory(aios_governor g,const aios_resource_sample *sample,
+                        const aios_resource_usage *u,uint64_t now) {
+    aios_resource_sample s=*sample;aios_entitlement e;
+    s.pressure=AIOS_PRESSURE_NORMAL;s.external_busy_cores=0;
+    s.capacity_cores=g.config.reserved_cores+g.config.cores_per_lane*(double)g.config.max_lanes+1;
+    return aios_governor_evaluate(&g,&s,u,now,&e)!=AIOS_OK || !g.recovery_count;
+}
 /* Caller holds the authority lock (and the registry lock, if bound). */
 static int evaluate_and_publish(aios_fms *f,const aios_resource_sample *sample,
                                 const aios_resource_usage *supplied,uint64_t now,
@@ -150,6 +159,7 @@ static int evaluate_and_publish(aios_fms *f,const aios_resource_sample *sample,
         if(rc!=AIOS_OK)return rc;
         account_ledger(held,fresh,&next.governor.config,&u);
     }
+    aios_governor before;memcpy(&before,&next.governor,sizeof(before));
     rc=aios_fms_policy_evaluate(&next,sample,&u,at,e);
     if(rc!=AIOS_OK)return rc;
 
@@ -158,7 +168,8 @@ static int evaluate_and_publish(aios_fms *f,const aios_resource_sample *sample,
     contract_gradually(f,&next,sample,&u,at,e,&demand,&stepped);
     aios_fms_reason reason=next.status.reason;
     demand.reclaim_bytes=0;
-    if(reason==AIOS_FMS_PRESSURE || reason==AIOS_FMS_NO_HEADROOM || next.status.pressure==AIOS_PRESSURE_WARNING) {
+    if(reason==AIOS_FMS_PRESSURE ||
+       (reason==AIOS_FMS_NO_HEADROOM && lacks_memory(before,sample,&u,at)) || next.status.pressure==AIOS_PRESSURE_WARNING) {
         if(demand.reclaim_requests<UINT64_MAX)demand.reclaim_requests++;
         demand.reclaim_bytes=sat_sub(f->policy.config.warning_available_bytes,sample->available_bytes);
     }

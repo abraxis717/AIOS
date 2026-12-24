@@ -33,7 +33,7 @@ typedef enum {
     AIOS_FMS_EXPIRED_SAMPLE = 6,
     AIOS_FMS_REPLAYED_SAMPLE = 7,
     AIOS_FMS_PRESSURE = 8,
-    AIOS_FMS_NO_HEADROOM = 9,      /* no lane fits, or usage exceeds budget */
+    AIOS_FMS_NO_HEADROOM = 9,      /* no lane fits memory or processors, or usage exceeds budget */
     AIOS_FMS_CONTRACTED = 10       /* graduated: a live grant continues, reduced */
 } aios_fms_reason;
 
