@@ -44,7 +44,7 @@ typedef struct {
     uint32_t width;                /* granted: at most the requested width */
     uint32_t attempt;              /* 1 on the first run of the task */
     uint32_t operations;           /* out: operations performed, <= width */
-    void *scratch;                 /* aligned for any type; contents undefined */
+    void *scratch;                 /* 16-byte aligned if the allocator is; undefined contents */
     size_t scratch_bytes;
     const void *control;           /* private */
 } aios_lane_view;

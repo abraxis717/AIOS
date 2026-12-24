@@ -20,11 +20,18 @@ typedef struct {
 } slot;
 typedef struct {uint32_t last,unfinished;} stream;    /* one per registry slot */
 
-/* Scratch is a header followed by the caller-visible block. */
+/* Scratch is a header followed by the caller-visible block. The header keeps the
+ * block on a vector boundary: max_align_t is only 8 bytes on arm64 macOS, less
+ * than the allocator provides and vector types need. */
+#define SCRATCH_ALIGN 16
+union buffer;
+typedef struct {union buffer *next;aios_reservation held;} buffer_header;
 typedef union buffer {
-    struct {union buffer *next;aios_reservation held;} h;
+    buffer_header h;
     max_align_t align;
+    unsigned char pad[(sizeof(buffer_header)+SCRATCH_ALIGN-1)/SCRATCH_ALIGN*SCRATCH_ALIGN];
 } buffer;
+_Static_assert(sizeof(buffer)%SCRATCH_ALIGN==0,"scratch follows the header");
 
 struct aios_pool {
     aios_platform platform;
