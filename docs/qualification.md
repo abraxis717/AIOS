@@ -54,6 +54,13 @@ sanitizers included), Arch and macOS x86_64 (17/17).
 lane and returns to two after the memory is freed. It prints `result=NOT_RUN` if
 less than 1 GiB is available.
 
+`MemAvailable` belongs to the whole host, so other processes can move it across
+the floor during the test. The sample decides: if it asks for a ceiling that the
+FMS does not publish, the test fails with `RUNTIME_FAULT`; if the host itself
+moved, the test prints `HOST_MOVED` and starts over with a new floor, and fails
+after five such attempts. `live_contraction_host attempts=` records the count, and
+each further attempt adds assertions, so the total can differ between arms.
+
 A longer soak of the lifecycle stress:
 
 ```sh

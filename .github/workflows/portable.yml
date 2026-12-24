@@ -16,6 +16,9 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -q -y valgrind
       - name: Qualify
         run: cmake -DPHASE=AIOS_S2_CI_UBUNTU -DWORK="$PWD/build-qual" -P qualification/qualify.cmake
+      - name: Live contraction evidence
+        if: always()
+        run: grep -rhoE "(HOST_MOVED|RUNTIME_FAULT) .*|COUNTERS live_contraction.*" build-qual/logs/ || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -40,6 +43,9 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           cmake -DPHASE=AIOS_S2_CI_ARCH -DSKIP_VALGRIND=ON -DWORK="$PWD/build-qual" -P qualification/qualify.cmake
+      - name: Live contraction evidence
+        if: always()
+        run: grep -rhoE "(HOST_MOVED|RUNTIME_FAULT) .*|COUNTERS live_contraction.*" build-qual/logs/ || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
