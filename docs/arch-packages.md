@@ -21,7 +21,7 @@ Any Linux with `curl`, `tar`, `zstd` and `unshare` will do. Results are in
 | `AIOS_SNAPSHOT` | none | `YYYY/MM/DD`: package versions of that day from archive.archlinux.org |
 
 Each package is built as an ordinary user in a fresh root with only `base-devel` and
-the declared `makedepends`. Tests run as part of the build. For work in progress use
+what its `PKGBUILD` declares. Tests run as part of the build. For work in progress use
 `distribution/arch/scripts/packages.sh --worktree`.
 
 `make clean-build` removes the build directory; it asks first. Nothing in the
@@ -38,9 +38,9 @@ sudo pacman -Rs aios-tools aios-runtime
 ```
 
 Nothing is started or enabled by installing. `aios-desktop` adds a session that you
-start yourself with `aios-session-start` from a text console. Do not install
-`aios-live-profile` on a computer you use normally: it turns the system into a live
-session with automatic login.
+start yourself with `aios-session-start` from a text console, or choose in a display
+manager. `aios-live-profile` is only of use in a live image and stays inactive on an
+installed system.
 
 ## Use the library
 

@@ -1,0 +1,111 @@
+# The desktop
+
+A shell with a taskbar, a Start menu and a launcher, in gray relief on teal. It is inspired by
+desktops of the late nineties and contains no code, image, font or icon of any of them.
+
+- [relief-style.md](relief-style.md): how surfaces are drawn
+- [metro.md](metro.md): the launcher and its widgets
+- [chat.md](chat.md): the chat window and services for it
+
+## Parts and why
+
+| | Choice | License | Reason |
+|---|--------|---------|--------|
+| Toolkit | Qt 6 Widgets | LGPL-3.0 | Paints in software, has a style interface that covers every control, and other Qt programs can use the same style |
+| Window manager | fvwm3 | GPL-2.0-or-later | Small, reads its look from a file and pictures, so title bars need no code of ours |
+| Display | X11, Xorg | MIT | Window managers, panels and input tools for it are mature. Runs without privileges |
+| Fonts | Liberation | OFL-1.1 | |
+| Shell, style, applications | `desktop/` | none chosen yet | |
+
+There is no compositor: nothing here is transparent. No graphics accelerator and no browser
+engine is used. On Wayland the shell does not run; a taskbar there needs protocols that not
+every compositor has. The desktop does not link the runtime library. It reads what running
+instances serve ([runtime-configuration.md](runtime-configuration.md)).
+
+## Keys
+
+| | |
+|---|---|
+| Super or Ctrl+Esc | Start menu |
+| Ctrl+Alt+M, Ctrl+Alt+D, Ctrl+Alt+T | Metro, show desktop, terminal |
+| Alt+Tab, Alt+F4 | next window, close |
+| Alt+Space, Alt+F7 to F10 | window menu; move, size, minimize, maximize |
+
+## Settings
+
+The program *Settings* covers everything. The same values are in three files that you can edit:
+`desktop.json`, `metro.json` and `chat.json`.
+
+```sh
+aios-config show desktop                         # values in force
+aios-config set desktop taskbar.height 34        # checked before it is written
+aios-config validate desktop my-desktop.json     # a file, before using it
+aios-config diff                                 # what differs from the defaults
+aios-config reload                               # after editing a file by hand
+```
+
+Each layer overrides the one before, value by value:
+
+| Layer | Where | |
+|-------|-------|---|
+| Defaults | `/usr/share/aios/defaults` | from the package, and built into the programs |
+| System | `/etc/xdg/aios` | an administrator |
+| You | `~/.config/aios` | Settings and `aios-config` write here |
+| Session | `$XDG_RUNTIME_DIR/aios-session` | gone at logout |
+
+Useful values, all in `desktop.json`; the schemas in `/usr/share/aios/schemas` describe each:
+
+| Value | |
+|-------|---|
+| `theme.palette.*` | eight colors |
+| `theme.scale` | 1 to 4 for everything; from the next session |
+| `taskbar.height`, `taskbar.order` | parts from left to right: `start` `quick` `tasks` `tray` `clock` `chat` |
+| `taskbar.quick_launch`, `start.shortcuts` | desktop entries |
+| `start.label`, `start.logo` | |
+| `clock.hours`, `.seconds`, `.date`, `.format` | 12 or 24; `format` replaces them, for example `ddd HH:mm` |
+| `desktop.icons` | name, icon, and what it opens |
+
+**The Start logo** is an ordinary PNG file, any size, with transparency. It is scaled without
+smoothing. No program has to be rebuilt:
+
+```sh
+mkdir -p ~/.local/share/aios
+cp my-logo.png ~/.local/share/aios/start-logo.png
+aios-config reload
+```
+
+For everybody: replace `/usr/share/aios/desktop/start-logo.png`. For another name or place set
+`start.logo` to it. `aios-theme logo FILE SIZE` makes the shipped one again.
+
+## When something is wrong
+
+A file with a mistake is never used in part. The last version that worked stays in force, and a
+window names the file, line and reason. After that, in growing order:
+
+```sh
+aios-config restore last-known-good desktop    # put the last working file back
+aios-config backups                            # copies; one is made before every reset
+aios-config restore NAME
+aios-config reset metro                        # one area; the others stay as they are
+```
+
+If the shell stops, it is started again; after three times within a minute it goes on with
+factory settings. To start that way yourself, with your files neither read nor changed, use
+*safe mode* in the boot menu, or from a text console:
+
+```sh
+aios-session-start --factory
+```
+
+## Other programs
+
+The live system has these from Arch:
+
+| Program | For | Look |
+|---------|-----|------|
+| pcmanfm-qt, featherpad, qterminal, pavucontrol-qt | files, text, terminal, sound | the relief style; their own icons |
+| nmtui, in a terminal | network | text |
+| xterm | terminal if nothing else starts | its own |
+
+Any Qt 6 Widgets program takes the style through `QT_STYLE_OVERRIDE=aios`, which the session
+sets. GTK, Qt Quick and other programs keep their own look inside our title bars.
