@@ -37,7 +37,8 @@ changed (`AIOS_ABI_VERSION` stays 1).
 ## Contract areas checked with no defect found
 
 Exclusive tickets, batch clamping, retirement after revocation and after close,
-close/destroy ordering, allocation-failure cleanup (now tested per allocation),
+close/destroy ordering, allocation-failure cleanup (now tested per allocation,
+in `test_fault_injection`, which S1A introduced as `test_alloc`),
 and mutex-creation failure cleanup.
 
 ## Known limits left as designed

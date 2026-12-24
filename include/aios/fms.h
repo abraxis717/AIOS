@@ -69,8 +69,10 @@ aios_pressure aios_fms_classify(const aios_fms_config *,const aios_resource_samp
  * called from any thread. It must be destroyed before its authority. */
 typedef struct aios_fms aios_fms;
 int aios_fms_create(const aios_fms_config *,aios_authority *,aios_fms **);
-/* usage supplies resident accounting (drones, resident_bytes). Its lane fields
- * are ignored: C/RS knows what is executing. published may be NULL. */
+/* With a registry bound to the authority, resident accounting comes from the
+ * registry and usage must be NULL. Without one, usage supplies drones and
+ * resident_bytes. Lane fields are always ignored: C/RS knows what is executing.
+ * published may be NULL. */
 int aios_fms_tick(aios_fms *,const aios_resource_sample *sample,
                   const aios_resource_usage *usage,uint64_t now_ns,
                   aios_entitlement *published);

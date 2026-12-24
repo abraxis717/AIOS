@@ -43,27 +43,56 @@ int aios_fms_create(const aios_fms_config *config,aios_authority *a,aios_fms **o
     *out=f;return AIOS_OK;
 }
 
+/* Caller holds the authority lock (and the registry lock, if bound). */
+static int evaluate_and_publish(aios_fms *f,const aios_resource_sample *sample,
+                                const aios_resource_usage *supplied,uint64_t now,
+                                aios_entitlement *e) {
+    aios_authority *a=f->authority;
+    const aios_registry *r=a->registry;
+    uint64_t state_bytes=f->policy.config.governor.state_bytes_per_drone;
+    /* Judge freshness at the latest time anyone has observed. */
+    uint64_t at=now>a->last_now?now:a->last_now;
+
+    aios_resource_usage u;memset(&u,0,sizeof(u));
+    if(r) {
+        u.drones=r->count;u.resident_bytes=sat_mul(r->count,state_bytes);
+    } else u=*supplied;
+    u.active_lanes=(uint32_t)a->executing;
+    u.scratch_bytes=sat_mul(u.active_lanes,f->policy.config.governor.scratch_bytes_per_lane);
+
+    aios_fms_policy next;memcpy(&next,&f->policy,sizeof(next));
+    int rc=aios_fms_policy_evaluate(&next,sample,&u,at,e);
+    if(rc!=AIOS_OK)return rc;
+    /* Headroom measured before the latest admission may already be spent, so
+       it cannot raise the resident ceiling. */
+    if(r && sample && !e->drain && sample->timestamp_ns<=a->last_admission_ns) {
+        uint32_t bound=a->publication.drain?r->count:a->publication.resident_ceiling;
+        if(e->resident_ceiling>bound) {
+            e->resident_ceiling=bound;
+            next.governor.previous.resident_ceiling=bound;
+        }
+    }
+    rc=aios_authority_apply_locked(a,e,at);
+    if(rc==AIOS_OK)memcpy(&f->policy,&next,sizeof(next));
+    return rc;
+}
+
 int aios_fms_tick(aios_fms *f,const aios_resource_sample *sample,
                   const aios_resource_usage *usage,uint64_t now,
                   aios_entitlement *published) {
     if(published)memset(published,0,sizeof(*published));
-    if(!f || !usage || now==UINT64_MAX)return AIOS_INVALID;
+    if(!f || now==UINT64_MAX)return AIOS_INVALID;
     aios_authority *a=f->authority;
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
     aios_entitlement e;memset(&e,0,sizeof(e));
+    aios_registry *r=a->registry;
     if(a->closing)rc=AIOS_REFUSED;
     else if(a->poisoned)rc=AIOS_INTERNAL;
-    else {
-        /* Judge freshness at the latest time anyone has observed. */
-        uint64_t at=now>a->last_now?now:a->last_now;
-        aios_resource_usage u=*usage;
-        u.active_lanes=(uint32_t)a->executing;
-        u.scratch_bytes=sat_mul(u.active_lanes,f->policy.config.governor.scratch_bytes_per_lane);
-        aios_fms_policy next;memcpy(&next,&f->policy,sizeof(next));
-        rc=aios_fms_policy_evaluate(&next,sample,&u,at,&e);
-        if(rc==AIOS_OK)rc=aios_authority_apply_locked(a,&e,at);
-        if(rc==AIOS_OK)memcpy(&f->policy,&next,sizeof(next));
-    }
+    else if((r!=NULL)==(usage!=NULL))rc=AIOS_INVALID; /* one source of accounting */
+    else if(r) {
+        rc=aios_registry_lock(r);
+        if(rc==AIOS_OK)rc=aios_registry_unlock(r,evaluate_and_publish(f,sample,usage,now,&e));
+    } else rc=evaluate_and_publish(f,sample,usage,now,&e);
     int committed=rc==AIOS_OK;
     rc=aios_authority_unlock(a,rc);
     if(committed && rc==AIOS_OK && published)memcpy(published,&e,sizeof(e));

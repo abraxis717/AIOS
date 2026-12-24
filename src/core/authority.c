@@ -33,6 +33,7 @@ int aios_authority_apply_locked(aios_authority *a,const aios_entitlement *e,uint
     uint64_t seen=now>a->last_now?now:a->last_now;
     if(a->closing)return AIOS_REFUSED;
     if(a->poisoned)return AIOS_INTERNAL;
+    if(AIOS_PUBLISH_FAULT())return AIOS_STALE;
     if(e->generation<=a->publication.generation ||
        (e->permitted && (e->published_ns<a->publication.published_ns || e->expires_ns<=seen)))
         return AIOS_STALE;
@@ -133,7 +134,7 @@ int aios_authority_close(aios_authority *a) {
 int aios_authority_destroy(aios_authority *a) {
     if(!a)return AIOS_INVALID;
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-    rc=(!a->closing || a->executing || a->claimed)?AIOS_BUSY:AIOS_OK;
+    rc=(!a->closing || a->executing || a->claimed || a->registry)?AIOS_BUSY:AIOS_OK;
     int u=aios_authority_unlock(a,AIOS_OK);if(u!=AIOS_OK)return u;
     if(rc!=AIOS_OK)return rc;
     a->platform.mutex_destroy(a->platform.context,a->mutex);AIOS_FREE(a);return AIOS_OK;

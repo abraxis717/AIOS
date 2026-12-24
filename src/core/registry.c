@@ -6,14 +6,14 @@
 #ifndef AIOS_REGISTRY_GENERATION_LIMIT
 #define AIOS_REGISTRY_GENERATION_LIMIT UINT32_MAX
 #endif
-typedef struct {uint32_t generation;int resident,busy;} entry;
-struct aios_registry {
-    aios_platform platform;void *mutex;entry *entries;
-    uint32_t capacity,count;uint64_t identity;
-};
+typedef aios_registry_entry entry;
 static atomic_uint_fast64_t next_registry=1;
-static int lock(aios_registry *r){return r->platform.mutex_lock(r->platform.context,r->mutex)==0?AIOS_OK:AIOS_INTERNAL;}
-static int unlock(aios_registry *r){return r->platform.mutex_unlock(r->platform.context,r->mutex)==0?AIOS_OK:AIOS_INTERNAL;}
+int aios_registry_lock(aios_registry *r){
+    return r->platform.mutex_lock(r->platform.context,r->mutex)==0?AIOS_OK:AIOS_INTERNAL;
+}
+int aios_registry_unlock(aios_registry *r,int rc){
+    return r->platform.mutex_unlock(r->platform.context,r->mutex)==0?rc:AIOS_INTERNAL;
+}
 /* AIOS_FOREIGN: not issued by this registry. AIOS_STALE: issued, now retired. */
 static int resolve(aios_registry *r,aios_drone d,entry **out){
     *out=NULL;
@@ -36,60 +36,95 @@ int aios_registry_create(const aios_platform *p,uint32_t capacity,aios_registry 
     if(p->mutex_create(p->context,&r->mutex)!=0){AIOS_FREE(r->entries);AIOS_FREE(r);return AIOS_INTERNAL;}
     *out=r;return AIOS_OK;
 }
+static void bump(uint64_t *counter){if(*counter<UINT64_MAX)(*counter)++;}
+int aios_registry_insert_locked(aios_registry *r,uint32_t limit,aios_drone *out) {
+    if(r->count<limit && r->count<r->capacity) {
+        for(uint32_t i=0;i<r->capacity;i++){
+            entry *e=&r->entries[i];
+            if(e->resident || e->generation>=AIOS_REGISTRY_GENERATION_LIMIT)continue;
+            e->generation++;e->resident=1;e->busy=0;r->count++;
+            bump(&r->counters.admissions);
+            *out=(aios_drone){i,e->generation,r->identity};
+            return AIOS_OK;
+        }
+    }
+    bump(&r->counters.refusals);
+    return AIOS_REFUSED;
+}
+void aios_registry_rollback_locked(aios_registry *r,aios_drone d) {
+    r->entries[d.slot].resident=0;r->count--;r->counters.admissions--;
+}
 int aios_registry_admit(aios_registry *r,uint32_t limit,aios_drone *out) {
     if(out)*out=(aios_drone){0};
     if(!r || !out || !limit)return AIOS_INVALID;
-    int rc=lock(r);if(rc!=AIOS_OK)return rc;
-    if(r->count>=limit || r->count>=r->capacity)rc=AIOS_REFUSED;
-    else {
-        rc=AIOS_REFUSED;
-        for(uint32_t i=0;i<r->capacity;i++){
-            entry *e=&r->entries[i];if(e->resident || e->generation>=AIOS_REGISTRY_GENERATION_LIMIT)continue;
-            e->generation++;e->resident=1;e->busy=0;r->count++;
-            *out=(aios_drone){i,e->generation,r->identity};rc=AIOS_OK;break;
-        }
-    }
-    int u=unlock(r);
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
+    if(r->authority) {
+        /* A bound registry admits only under its authority's publication. */
+        bump(&r->counters.refusals);rc=AIOS_REFUSED;
+    } else rc=aios_registry_insert_locked(r,limit,out);
+    int u=aios_registry_unlock(r,AIOS_OK);
     if(u!=AIOS_OK && rc==AIOS_OK){
         /* AIOS_INTERNAL means nothing was admitted. */
-        r->entries[out->slot].resident=0;r->count--;*out=(aios_drone){0};
+        aios_registry_rollback_locked(r,*out);*out=(aios_drone){0};
     }
     return u==AIOS_OK?rc:u;
 }
 int aios_registry_begin(aios_registry *r,aios_drone d) {
     if(!r)return AIOS_INVALID;
-    int rc=lock(r);if(rc!=AIOS_OK)return rc;
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
     entry *e;rc=resolve(r,d,&e);
     if(rc==AIOS_OK && e->busy)rc=AIOS_BUSY;
     if(rc==AIOS_OK)e->busy=1;
-    int u=unlock(r);return u==AIOS_OK?rc:u;
+    return aios_registry_unlock(r,rc);
 }
 int aios_registry_end(aios_registry *r,aios_drone d) {
     if(!r)return AIOS_INVALID;
-    int rc=lock(r);if(rc!=AIOS_OK)return rc;
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
     entry *e;rc=resolve(r,d,&e);
     if(rc==AIOS_OK && !e->busy)rc=AIOS_INVALID;
     if(rc==AIOS_OK)e->busy=0;
-    int u=unlock(r);return u==AIOS_OK?rc:u;
+    return aios_registry_unlock(r,rc);
 }
 int aios_registry_retire(aios_registry *r,aios_drone d) {
     if(!r)return AIOS_INVALID;
-    int rc=lock(r);if(rc!=AIOS_OK)return rc;
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
     entry *e;rc=resolve(r,d,&e);
     if(rc==AIOS_OK && e->busy)rc=AIOS_BUSY;
-    if(rc==AIOS_OK){e->resident=0;r->count--;}
-    int u=unlock(r);return u==AIOS_OK?rc:u;
+    if(rc==AIOS_OK){e->resident=0;r->count--;bump(&r->counters.retirements);}
+    return aios_registry_unlock(r,rc);
 }
 int aios_registry_count(aios_registry *r,uint32_t *out) {
     if(!r || !out)return AIOS_INVALID;
-    int rc=lock(r);if(rc!=AIOS_OK)return rc;*out=r->count;return unlock(r);
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;*out=r->count;return aios_registry_unlock(r,AIOS_OK);
+}
+int aios_registry_counters(aios_registry *r,aios_admission_counters *out) {
+    if(!r || !out)return AIOS_INVALID;
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
+    *out=r->counters;
+    return aios_registry_unlock(r,AIOS_OK);
 }
 int aios_registry_destroy(aios_registry *r) {
     if(!r)return AIOS_INVALID;
-    int rc=lock(r);if(rc!=AIOS_OK)return rc;
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
+    aios_authority *a=r->authority;
     rc=r->count?AIOS_BUSY:AIOS_OK;
-    int u=unlock(r);if(u!=AIOS_OK)return u;
+    rc=aios_registry_unlock(r,rc);
     if(rc!=AIOS_OK)return rc;
+    if(a) {
+        /* Detach in lock order. An attached FMS accounts from this registry. */
+        rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
+        if(a->claimed)rc=AIOS_BUSY;
+        else {
+            rc=aios_registry_lock(r);
+            if(rc==AIOS_OK) {
+                if(r->count)rc=AIOS_BUSY;
+                else {a->registry=NULL;r->authority=NULL;}
+                rc=aios_registry_unlock(r,rc);
+            }
+        }
+        rc=aios_authority_unlock(a,rc);
+        if(rc!=AIOS_OK)return rc;
+    }
     r->platform.mutex_destroy(r->platform.context,r->mutex);
     AIOS_FREE(r->entries);AIOS_FREE(r);return AIOS_OK;
 }

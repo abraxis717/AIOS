@@ -127,7 +127,8 @@ int aios_authority_retire(aios_authority *,const aios_ticket *,uint32_t operatio
 int aios_authority_snapshot(aios_authority *,aios_entitlement *,aios_counters *,uint32_t *executing);
 int aios_authority_close(aios_authority *);
 /* close stops new grants at once and returns AIOS_BUSY while a ticket is still
- * outstanding. destroy needs close, no outstanding ticket and no attached FMS.
+ * outstanding. destroy needs close, no outstanding ticket, no attached FMS and
+ * no bound registry (destroy order: FMS, registry, authority).
  * Destroy requires exclusive lifecycle ownership: never race it with callers. */
 int aios_authority_destroy(aios_authority *);
 
@@ -142,6 +143,19 @@ int aios_registry_end(aios_registry *,aios_drone);
 int aios_registry_retire(aios_registry *,aios_drone);
 int aios_registry_count(aios_registry *,uint32_t *);
 int aios_registry_destroy(aios_registry *); /* must be empty and externally quiescent */
+
+/* Entitled admission.
+ *
+ * bind ties an empty registry to one authority for the registry's lifetime
+ * (bind before creating an FMS). Afterwards aios_registry_admit is AIOS_REFUSED
+ * and only admit_entitled admits: the publication must be current, not draining,
+ * and allow one more resident. Revocation and expiry stop admission only; they
+ * never evict a drone, clear its busy mark or prevent its retirement. The busy
+ * mark is ownership bookkeeping; execution rights come from tickets. */
+typedef struct {uint64_t admissions,refusals,retirements;} aios_admission_counters;
+int aios_registry_bind(aios_registry *,aios_authority *);
+int aios_registry_admit_entitled(aios_registry *,uint64_t now_ns,aios_drone *);
+int aios_registry_counters(aios_registry *,aios_admission_counters *);
 #ifdef __cplusplus
 }
 #endif

@@ -11,6 +11,7 @@ set(AIOS_CORE_SOURCES
   src/core/registry.c
   src/core/fms.c
   src/core/controller.c
+  src/core/admission.c
 )
 add_library(aios_core STATIC ${AIOS_CORE_SOURCES})
 target_include_directories(aios_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -30,13 +31,13 @@ if(BUILD_TESTING)
   if(NOT MSVC)
     set(AIOS_WARNINGS -Wall -Wextra -Wpedantic -Werror)
   endif()
-  # A second build of the same core sources with a fault-injecting allocator
-  # and a small registry generation limit.
+  # A second build of the same core sources with a fault-injecting allocator,
+  # a publication failure hook and a small registry generation limit.
   add_library(aios_core_faultinject STATIC ${AIOS_CORE_SOURCES})
   target_include_directories(aios_core_faultinject PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_compile_definitions(aios_core_faultinject PRIVATE
     AIOS_CALLOC=aios_test_calloc AIOS_FREE=aios_test_free
-    AIOS_REGISTRY_GENERATION_LIMIT=4u)
+    AIOS_REGISTRY_GENERATION_LIMIT=4u AIOS_PUBLISH_FAULT=aios_test_publish_fault)
   target_compile_options(aios_core_faultinject PRIVATE ${AIOS_WARNINGS})
 
   # aios_add_test(<name> <core library> [extra sources...])
@@ -60,6 +61,7 @@ if(BUILD_TESTING)
   aios_add_test(authority aios_core)
   aios_add_test(publication aios_core)
   aios_add_test(registry aios_core)
+  aios_add_test(admission aios_core)
   aios_add_test(concurrency aios_core)
-  aios_add_test(alloc aios_core_faultinject tests/support/fault_alloc.c)
+  aios_add_test(fault_injection aios_core_faultinject tests/support/fault_alloc.c)
 endif()
