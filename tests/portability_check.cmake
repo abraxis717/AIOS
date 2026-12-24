@@ -68,6 +68,7 @@ if(failures)
   endforeach()
   message(FATAL_ERROR "portability check failed")
 endif()
-math(EXPR total "${files_checked} + ${symbols_checked}")
+# Symbol references vary with the compiler, so they are a counter, not an
+# assertion count.
 message("COUNTERS portability files=${files_checked} symbol_references=${symbols_checked}")
-message("SUITE=portability ASSERTIONS=${total} RESULT=PASS")
+message("SUITE=portability ASSERTIONS=${files_checked} RESULT=PASS")
