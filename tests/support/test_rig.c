@@ -5,12 +5,21 @@
 #include <time.h>
 
 atomic_uint_fast64_t rig_clock;
+atomic_int rig_clock_gate;
 atomic_uint rig_threads_created,rig_threads_joined;
 atomic_int rig_fail_thread=-1;
 static int (*real_create)(void *,void (*)(void *),void *,void **);
 static int (*real_join)(void *,void *);
 
-static int settable_clock(void *context,uint64_t *out){(void)context;*out=atomic_load(&rig_clock);return 0;}
+static int settable_clock(void *context,uint64_t *out) {
+    (void)context;
+    int armed=RIG_GATE_ARM;
+    if(atomic_compare_exchange_strong(&rig_clock_gate,&armed,RIG_GATE_HELD)) {
+        while(atomic_load(&rig_clock_gate)!=RIG_GATE_RELEASE)rig_nap();
+        atomic_store(&rig_clock_gate,RIG_GATE_OFF);
+    }
+    *out=atomic_load(&rig_clock);return 0;
+}
 static int counted_create(void *context,void (*entry)(void *),void *argument,void **out) {
     if(atomic_load(&rig_fail_thread)>=0 && atomic_fetch_sub(&rig_fail_thread,1)==0)return -1;
     atomic_fetch_add(&rig_threads_created,1);

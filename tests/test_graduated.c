@@ -9,7 +9,7 @@ static test_platform tp;
 static aios_authority *a;static aios_registry *r;static aios_fms *f;
 static aios_drone d[4];
 static const aios_fms_config CFG={
-    {256*MIB,0,MIB,MIB,4,4,3,0.0,1.0,8},50,32*MIB,16*MIB
+    {256*MIB,0,MIB,MIB,6,4,3,0.0,1.0,8},50,32*MIB,16*MIB
 };
 static uint64_t now;
 static aios_entitlement tick(uint64_t at,aios_pressure p,uint64_t mib,double cores) {

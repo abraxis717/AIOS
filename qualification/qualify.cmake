@@ -1,6 +1,6 @@
 # Reproducible qualification runner. Needs only CMake, a C compiler and git.
 #
-#   cmake -DPHASE=AIOS_S1 -DOUT=receipt.json [-DWORK=build-qual] \
+#   cmake -DPHASE=AIOS_S2 -DOUT=receipt.json [-DWORK=build-qual] \
 #         -P qualification/qualify.cmake
 #
 # Each arm is a fresh configure/build/test of the current tree. Verbose logs stay
@@ -9,7 +9,7 @@ cmake_minimum_required(VERSION 3.19)
 
 get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 if(NOT DEFINED PHASE)
-  set(PHASE "AIOS_S1_PORTABLE_AUTHORITY")
+  set(PHASE "AIOS_S2_NATIVE_EXECUTION_RUNTIME")
 endif()
 if(NOT DEFINED WORK)
   set(WORK "${ROOT}/build-qual")
@@ -271,7 +271,7 @@ elseif(NOT CMAKE_HOST_APPLE)
       endif()
       get_filename_component(test_name "${bin}" NAME)
       # Timing is meaningless under instrumentation.
-      if(test_name STREQUAL "test_timing" OR test_name MATCHES "\\.")
+      if(test_name MATCHES "timing$" OR test_name MATCHES "\\.")
         continue()
       endif()
       math(EXPR count "${count} + 1")
@@ -324,7 +324,7 @@ file(WRITE "${OUT}"
   \"production_qualified\": false,
   \"canonical_promoted\": false,
   \"historical_source_parity\": \"BLOCKED\",
-  \"exact_elpis_trajectories\": \"NOT_TESTED\",
+  \"external_application_integrated\": false,
   \"assertions_total_all_arms\": ${total_assertions},
   \"arms\": [
 ${arm_json}  ],

@@ -113,15 +113,15 @@ int aios_pool_submit(aios_pool *,const aios_task *,aios_task_id *);
 int aios_pool_resume(aios_pool *,aios_task_id);
 /* AIOS_OK: the task had not started this run; it is finished as CANCELLED when
  * the call returns. AIOS_BUSY: it is running or already being cancelled; if
- * running, it is asked to stop and is finished as CANCELLED if it defers or
- * yields instead of completing. */
+ * running, it is asked to stop and is finished as CANCELLED if it defers,
+ * yields or is refused its lane instead of completing. */
 int aios_pool_cancel(aios_pool *,aios_task_id);
 int aios_lane_cancel_requested(const aios_lane_view *);
 
 typedef enum {
     AIOS_TASK_STATE_READY = 1,     /* queued, waiting for a lane */
     AIOS_TASK_STATE_HELD = 2,      /* waiting for an earlier ordered task */
-    AIOS_TASK_STATE_RUNNING = 3,
+    AIOS_TASK_STATE_RUNNING = 3,   /* or a worker is asking for its lane */
     AIOS_TASK_STATE_DEFERRED = 4,  /* waiting for a resume */
     AIOS_TASK_STATE_FINISHING = 5  /* being cancelled */
 } aios_task_state;
@@ -143,6 +143,8 @@ typedef struct {
     uint64_t scratch_created,scratch_reclaimed,scratch_failures;
     uint64_t wakeups;              /* times a parked worker woke up */
     uint32_t workers,workers_parked;
+    /* running includes a worker still asking for its lane; if refused, the task
+       goes back to its place in the queue. */
     uint32_t unfinished,ready,held,deferred,running;
     uint32_t peak_unfinished,peak_ready,peak_running;
     uint32_t scratch_total,scratch_idle;

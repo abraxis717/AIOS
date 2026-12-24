@@ -207,6 +207,53 @@ static void test_expiry(void) {
     CHECK(atomic_load(&j[1].done)==1);
     finish(&g);
 }
+/* The entitlement expires between a worker taking a task and asking for its
+   lane: the task returns to its place, or ends if it was cancelled meanwhile. */
+static void test_refused_claim(void) {
+    for(int cancelled=0;cancelled<2;cancelled++) {
+        rig g;rig_config c=config(1,1);rig_open(&g,&c);
+        rig_wait_parked(&g);
+        g.validity=1000;
+        aios_entitlement e=rig_capacity(&g,1);
+        job first,second;job_init(&first,0);job_init(&second,0);
+        atomic_store(&rig_clock_gate,RIG_GATE_ARM);
+        aios_task_id a=submit(&g,0,&first,0);
+        AWAIT(atomic_load(&rig_clock_gate)==RIG_GATE_HELD);
+        CHECK(state(&g,a)==AIOS_TASK_STATE_RUNNING);
+        aios_task_id b=submit(&g,0,&second,0);
+        if(cancelled)CHECK(aios_pool_cancel(g.pool,a)==AIOS_BUSY);
+        atomic_store(&rig_clock,e.expires_ns);
+        atomic_store(&rig_clock_gate,RIG_GATE_RELEASE);
+        AWAIT(rig_stats(&g).claims_refused==1);
+        rig_wait_parked(&g);
+        CHECK(!atomic_load(&first.entered) && !atomic_load(&second.entered));
+        CHECK(state(&g,b)==AIOS_TASK_STATE_READY);
+        if(cancelled)CHECK(state(&g,a)==AIOS_STALE && atomic_load(&first.outcome)==AIOS_TASK_CANCELLED);
+        else CHECK(state(&g,a)==AIOS_TASK_STATE_READY && rig_stats(&g).ready==2);
+        rig_capacity(&g,1);
+        if(!cancelled) {
+            AWAIT(atomic_load(&first.entered));                /* still first */
+            CHECK(!atomic_load(&second.entered));
+            atomic_store(&first.open,1);
+        }
+        atomic_store(&second.open,1);
+        idle(&g);
+        CHECK(atomic_load(&first.done)==1 && atomic_load(&second.done)==1);
+        finish(&g);
+    }
+}
+/* One publication starts as many workers as it entitles. */
+static void test_recovery_fans_out(void) {
+    rig g;rig_config c=config(3,3);rig_open(&g,&c);
+    job j[3];
+    for(int i=0;i<3;i++){job_init(&j[i],0);submit(&g,(uint32_t)i,&j[i],0);}
+    rig_wait_parked(&g);
+    rig_capacity(&g,3);
+    for(int i=0;i<3;i++)AWAIT(atomic_load(&j[i].entered));
+    CHECK(executing(&g)==3);
+    for(int i=0;i<3;i++)atomic_store(&j[i].open,1);
+    idle(&g);finish(&g);
+}
 /* While execution is prohibited workers sleep: repeated revocations and new
    submissions wake nobody. */
 static void test_prohibited_is_quiet(void) {
@@ -407,6 +454,24 @@ static void test_shared_authority(void) {
     CHECK(atomic_load(&j.done)==1 && rig_stats(&g).claims_refused==1);
     finish(&g);
 }
+/* With one of two lanes held outside, a second worker is refused; the pool's own
+   next retirement must let the queue move again. */
+static void test_lane_shared_and_contended(void) {
+    rig g;rig_config c=config(2,2);rig_open(&g,&c);
+    rig_capacity(&g,2);
+    aios_ticket t;
+    CHECK(aios_authority_acquire(g.authority,atomic_load(&rig_clock),1,&t)==AIOS_OK);
+    job a,b;job_init(&a,0);job_init(&b,LEAVE_ALL);
+    submit(&g,0,&a,0);AWAIT(atomic_load(&a.entered));
+    submit(&g,1,&b,0);AWAIT(rig_stats(&g).claims_refused>=1);
+    AWAIT(rig_stats(&g).workers_parked==1);
+    CHECK(!atomic_load(&b.entered));
+    atomic_store(&a.open,1);
+    AWAIT(atomic_load(&b.done));
+    idle(&g);
+    CHECK(aios_authority_retire(g.authority,&t,1)==AIOS_OK);
+    finish(&g);
+}
 static void test_wait_timeout(void) {
     rig g;rig_config c=config(1,1);rig_open(&g,&c);
     job j;job_init(&j,LEAVE_ALL);
@@ -500,9 +565,11 @@ static void test_shutdown(void) {
     CHECK(j.scratch_bytes==4096);
 }
 int main(void) {
-    test_arguments();test_reuse();test_capacity();test_expiry();test_prohibited_is_quiet();
+    test_arguments();test_reuse();test_capacity();test_expiry();test_refused_claim();test_recovery_fans_out();
+    test_prohibited_is_quiet();
     test_backpressure();test_independent_progress();test_resume_race();test_ordering();
-    test_cancel();test_contract_violations();test_shared_authority();test_wait_timeout();
+    test_cancel();test_contract_violations();test_shared_authority();
+    test_lane_shared_and_contended();test_wait_timeout();
     test_reentrancy();test_many_contexts();test_shutdown();
     SUITE_END("pool");
     return 0;

@@ -28,6 +28,10 @@ typedef struct {
 } rig_config;
 
 extern atomic_uint_fast64_t rig_clock;     /* the platform clock, nanoseconds */
+/* Holds one clock read inside the authority: ARM it, wait until it is HELD, then
+   RELEASE it. The read returns the clock as it is after the release. */
+enum {RIG_GATE_OFF=0,RIG_GATE_ARM=1,RIG_GATE_HELD=2,RIG_GATE_RELEASE=3};
+extern atomic_int rig_clock_gate;
 extern atomic_uint rig_threads_created,rig_threads_joined;
 extern atomic_int rig_fail_thread;         /* countdown; -1 off */
 

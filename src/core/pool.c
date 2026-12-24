@@ -42,7 +42,7 @@ struct aios_pool {
     uint32_t capacity,contexts,free_slot,started;
     uint32_t deferrable;            /* unfinished deferrable tasks */
     uint32_t open_lanes;            /* as of the latest publication */
-    uint32_t waiters;
+    uint32_t waiters,task_waiters;  /* all, and those waiting for one task */
     /* epoch counts events that may let a refused claim succeed. stalled: a claim
        was refused and no such event has followed. */
     uint64_t epoch;
@@ -124,7 +124,8 @@ static void erase(aios_pool *p,uint32_t i,aios_task_outcome outcome) {
     else p->stats.cancelled++;
     p->stats.unfinished--;
     s->serial=0;s->state=0;s->next=p->free_slot;p->free_slot=i;
-    if(p->waiters)(void)p->ops.cond_broadcast(p->ops.context,p->finished);
+    if(p->task_waiters || (p->waiters && !p->stats.unfinished))
+        (void)p->ops.cond_broadcast(p->ops.context,p->finished);
 }
 
 /* --- finishing; the lock is not held ------------------------------------ */
@@ -509,10 +510,10 @@ static int wait_for(aios_pool *p,const aios_task_id *id,uint64_t timeout) {
             else if(rc==AIOS_OK)rc=AIOS_BUSY;
         } else rc=p->stats.unfinished?AIOS_BUSY:AIOS_OK;
         if(rc!=AIOS_BUSY || !left)break;
-        p->waiters++;
+        p->waiters++;p->task_waiters+=id!=NULL;
         int w=timed?p->ops.cond_timedwait(p->ops.context,p->finished,p->mutex,left):
                     p->ops.cond_wait(p->ops.context,p->finished,p->mutex);
-        p->waiters--;
+        p->waiters--;p->task_waiters-=id!=NULL;
         if(w<0 || (w>0 && !timed) || atomic_load(&p->broken)){rc=AIOS_INTERNAL;break;}
         if(!timed)continue;
         if(p->platform.monotonic_ns(p->platform.context,&now)!=0){rc=AIOS_INTERNAL;break;}
