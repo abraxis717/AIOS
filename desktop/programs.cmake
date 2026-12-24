@@ -16,6 +16,12 @@ target_link_libraries(aios-chatctl PRIVATE chat)
 program(aios-chat-mock chat/aios-chat-mock.cpp)
 target_link_libraries(aios-chat-mock PRIVATE Qt6::Network)
 
+# Applications.
+program(aios-properties apps/properties.cpp apps/facts.cpp)
+target_link_libraries(aios-properties PRIVATE ui)
+program(aios-settings apps/settings.cpp apps/devices.cpp apps/facts.cpp shell/widgets.cpp)
+target_link_libraries(aios-settings PRIVATE ui)
+
 if(BUILD_TESTING)
   add_executable(grab tests/grab.cpp)
   target_link_libraries(grab PRIVATE Qt6::Gui)
