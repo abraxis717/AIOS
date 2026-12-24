@@ -13,7 +13,9 @@ image=1; case "${1:-}" in "") ;; --no-image) image=0;; *) sed -n '2,10p' "$0"; e
 source_is() { [ "$(git -C "$repo" rev-parse HEAD)" = "$1" ] && [ -z "$(git -C "$repo" status --porcelain)" ]; }
 head=$(git -C "$repo" rev-parse HEAD)
 source_is "$head" || { echo "qualify: commit first; the source must be a commit" >&2; exit 1; }
-results=$out/results; mkdir -p "$results"; find "$results" -maxdepth 1 -type f -delete
+results=$out/results; 
+# Nothing of an earlier run may pass for this one.
+for d in "$results" "$out/desktop" "$out/qemu" "$out/image"; do mkdir -p "$d"; find "$d" -maxdepth 1 -type f -delete; done
 bad=0
 stage() {   # NAME COMMAND...
     local name=$1 status; shift

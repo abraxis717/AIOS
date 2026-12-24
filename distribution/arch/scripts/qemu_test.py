@@ -10,7 +10,7 @@ and 3 GB, is stopped after its time limit, and has a disk of its own that stands
 computer's: it must be the same, byte by byte, when the machine is off. This says nothing
 about real computers or USB sticks.
 """
-import argparse, base64, concurrent.futures, hashlib, json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, threading, time, traceback
+import argparse, base64, concurrent.futures, hashlib, json, os, pathlib, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time, traceback
 
 FIRMWARE = pathlib.Path('/usr/share/edk2/x64')
 started = time.monotonic()
@@ -501,6 +501,14 @@ if __name__ == '__main__':
     if not iso.exists():
         sys.exit(f'no image {iso}; build it first (make live-image)')
     work = pathlib.Path(tempfile.mkdtemp(prefix='qemu-', dir='/build'))
+
+    def stop(*_):
+        """Told to end. As the first process of the builder this one must say so itself."""
+        subprocess.run(['pkill', '-P', str(os.getpid()), 'qemu-system'], check=False)
+        shutil.rmtree(work, ignore_errors=True)
+        os._exit(143)
+
+    signal.signal(signal.SIGTERM, stop)
     kvm = os.access('/dev/kvm', os.W_OK)
     print('acceleration:', 'KVM' if kvm else 'none, software emulation', flush=True)
     total, bad, numbers = 0, False, {'acceleration': 'kvm' if kvm else 'tcg', 'processors': 2, 'memory_mb': 3072, 'iso_sha256': digest(iso)}
