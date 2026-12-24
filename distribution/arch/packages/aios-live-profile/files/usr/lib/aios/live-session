@@ -1,5 +1,15 @@
 #!/usr/bin/bash
 # The desktop of the live system, started by aios-desktop@.service.
-arguments=()
-for word in $(</proc/cmdline); do [ "$word" != aios.mode=safe ] || arguments=(--factory); done
+arguments=() persist=off
+for word in $(</proc/cmdline); do
+    case "$word" in aios.mode=safe) arguments=(--factory);; aios.persist=on) persist=on;; esac
+done
+# Somebody who chose persistence must learn at once that it does not work.
+if [ $persist = on ] && ! grep -q '[a-z]' /run/aios-persist/active 2>/dev/null; then
+    mkdir -p -m 700 "$XDG_RUNTIME_DIR/aios-session"
+    cat >"$XDG_RUNTIME_DIR/aios-session/notice" <<'N'
+This session does not persist: what you save is gone after shutdown.
+You started with persistence, but nothing is attached or switched on. In a terminal: aios-persist status
+N
+fi
 exec aios-session-start "${arguments[@]}"

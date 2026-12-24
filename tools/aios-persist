@@ -43,7 +43,10 @@ case "${1:-status}" in
     status)
         if ! attached; then
             echo "This session does not persist: everything in it is gone after shutdown."
-            [ ! -e "/dev/disk/by-label/$label" ] || echo "A filesystem labelled $label is present but was not asked for at boot."
+            if grep -qw aios.persist=on "${AIOS_CMDLINE:-/proc/cmdline}" 2>/dev/null; then
+                echo "It was asked for at boot, but is not attached. Why: systemctl status aios-persist"
+                [ -e "/dev/disk/by-label/$label" ] || echo "No filesystem is labelled $label."
+            elif [ -e "/dev/disk/by-label/$label" ]; then echo "A filesystem labelled $label is present but was not asked for at boot."; fi
             exit 0
         fi
         set_up || { echo "The filesystem $label is attached but not set up: aios-persist init"; exit 0; }
@@ -81,7 +84,8 @@ case "${1:-status}" in
             for t in $(target_of "$k"); do
                 from=$mount_point/$k; [ "$k" != applications ] || from=$mount_point/$k/$(basename "$t")
                 install -d -m 700 -o "$user" -g "$user" "$from"
-                runuser -u "$user" -- mkdir -p "$t"
+                # Not runuser: it opens a login session, and those wait for this service.
+                setpriv --reuid "$user" --regid "$user" --init-groups mkdir -p "$t"
                 mount --bind "$from" "$t"
             done
             on+=("$k"); echo "aios-persist: $k is persistent"

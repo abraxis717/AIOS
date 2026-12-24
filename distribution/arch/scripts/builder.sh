@@ -32,7 +32,7 @@ cache=$(realpath -m "${AIOS_CACHE_DIR:-$build/cache}"); out=$(realpath -m "${AIO
 mirror=${AIOS_MIRROR:-https://geo.mirror.pkgbuild.com}
 root=$build/root.x86_64
 tools=(base-devel cmake ninja git python qt6-base)
-[ "${AIOS_BUILDER_TOOLS:-all}" = packages ] || tools+=(archiso qemu-system-x86 qemu-hw-display-virtio-vga qemu-img edk2-ovmf dosfstools)
+[ "${AIOS_BUILDER_TOOLS:-all}" = packages ] || tools+=(archiso qemu-system-x86 qemu-hw-display-virtio-gpu qemu-hw-display-virtio-vga qemu-img edk2-ovmf dosfstools)
 die() { echo "builder: $*" >&2; exit 1; }
 
 servers() {

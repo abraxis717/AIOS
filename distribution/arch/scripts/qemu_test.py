@@ -88,7 +88,10 @@ class Machine:
         self.timer = threading.Timer(limit, self.q.kill)
         self.timer.daemon = True               # after an error nobody waits for it
         self.timer.start()
-        self.qmp = Lines(d / 'qmp')
+        try:
+            self.qmp = Lines(d / 'qmp')
+        except OSError:
+            raise RuntimeError(f'QEMU does not answer; exit status {self.q.poll()}')
         self.qmp.read(30)
         self.do('qmp_capabilities')
         self.text = b''
@@ -420,6 +423,18 @@ def safe_bios():
     return m
 
 
+def persist_missing():
+    """Persistence chosen, and no such filesystem: the desktop comes all the same, and says so."""
+    m = Machine('persist-missing', uefi=False)
+    m.menu('text console', 'p', 'ret')
+    m.up()
+    if m.desktop():
+        m.check(bool(m.until(lambda: any(w['title'] == 'Notice' for w in (m.state() or {}).get('windows', [])), 20)), 'the desktop says that nothing is kept')
+        m.check('is not attached' in m.sh('aios-persist status'), 'and the command says why')
+    m.off(lambda: m.sh('systemctl --no-block poweroff'))
+    return m
+
+
 def persist_uefi():
     """Persistence: set up by hand, and there again after a restart. Only what was chosen."""
     f = work / 'persist.img'
@@ -448,6 +463,7 @@ def persist_uefi():
             m.check(m.sh('cat /home/aios/Documents/letter') == 'letter', 'the document is back')
             m.check(m.sh('ls /home/aios/gone 2>/dev/null; true') == '', 'the rest is gone')
             m.check(m.sh('cat /run/aios-persist/active') == 'settings documents', 'and System Properties can tell')
+            m.check(not any(w['title'] == 'Notice' for w in m.state()['windows']), 'no warning, as it works')
     m.sh('systemctl --no-block poweroff')
     m.until(lambda: m.do('query-status')['status'] == 'shutdown', 120)
     m.check(m.do('query-status')['status'] == 'shutdown', 'the system turns the machine off')
@@ -460,7 +476,7 @@ def persist_uefi():
     return m
 
 
-scenarios = {f.__name__: f for f in (desktop_uefi, desktop_bios, console_bios, persist_uefi, safe_uefi, safe_bios)}
+scenarios = {f.__name__: f for f in (desktop_uefi, desktop_bios, console_bios, persist_uefi, persist_missing, safe_uefi, safe_bios)}
 
 
 def run(name):

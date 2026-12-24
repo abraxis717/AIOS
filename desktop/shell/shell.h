@@ -17,6 +17,7 @@ public:
     bool listen(QString *error);
     QStringList reload();                    // problems; what is in force is always valid
     void showProblems(const QStringList &, bool recovered);
+    void showNotice();                       // left for this session by whoever started it
 private:
     void build();
     void startMenu();

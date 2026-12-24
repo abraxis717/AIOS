@@ -89,6 +89,8 @@ expect 1 'refused' env -u AIOS_USB_SYSFS -u AIOS_USB_PROC -u AIOS_USB_DEV "$w" "
 # --- persistence, on a directory instead of a filesystem
 p=$tools/aios-persist
 expect 0 'does not persist' "$p" status
+echo "quiet aios.persist=on" >"$work/cmdline"
+export AIOS_CMDLINE=$work/cmdline; expect 0 'asked for at boot, but is not attached' "$p" status; unset AIOS_CMDLINE
 expect 2 'unknown kind' "$p" enable everything
 expect 1 'only for the boot service|no filesystem is labelled' "$p" boot
 if [ "$(id -u)" = 0 ]; then

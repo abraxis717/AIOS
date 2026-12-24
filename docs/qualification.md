@@ -123,6 +123,48 @@ medians in nanoseconds:
 Submission costs about 7 ns more, in two separate series. All other differences are
 smaller than those between runs.
 
+## S7: packages, desktop, live system
+
+```sh
+sudo make builder qualify         # everything, from the last commit
+```
+
+This installs the packages into empty Arch roots, uses them, builds the image, starts it in
+virtual machines, and derives `build-arch/out/results/receipt.json` from the logs of these
+steps. A step that did not run is `NOT_RUN` and the receipt then says `PARTIAL`. The runtime's
+own matrix stays separate, as above.
+
+| Suite | Checks |
+|-------|--------|
+| `service`, `abi_exports`, `aiosctl`, `tools` | profiles, instances, the diagnostics socket, exported names, the commands, and what `aios-usb-write` refuses |
+| `packages` | dependencies, C and Rust programs against the installed library, removal without leftovers |
+| `desktop_config` | layers, validation, last working and factory settings |
+| `desktop_relief` | every border pixel by pixel, nested 1, 2, 4 and 8 deep, at five scales |
+| `desktop_chat`, `desktop_apps` | the chat protocol against a made-up service, its limits and errors; System Properties, Settings, menus |
+| `desktop_session` | whole sessions on a virtual display: mouse, keyboard, windows, Metro, recovery after crashes, five sizes and scales, 16 and 24 bits, cost at rest |
+| `live_profile` | the start-up choices of the live system, and that it does nothing elsewhere |
+| `image` | contents of the finished ISO: boot entries, protections, accounts, package list |
+| `qemu` | the ISO in seven virtual machines, see below |
+
+| Virtual machine | Start | Checks |
+|---|---|---|
+| `desktop_uefi` | UEFI, USB | desktop by mouse and keyboard, runtime, limits by the kernel, network, shutting down from the menu |
+| `desktop_bios` | BIOS, CD | desktop on another graphics card |
+| `console_bios` | BIOS, USB | text console, commands typed there |
+| `persist_uefi` | UEFI, USB and a second stick | persistence only when chosen; settings and documents come back, the rest does not |
+| `persist_missing` | BIOS, USB | persistence chosen without such a stick: the desktop comes, and says that nothing is kept |
+| `safe_uefi`, `safe_bios` | both | desktop with factory settings and the display of the firmware |
+
+Each has an internal disk with an EFI partition, swap and files, and compares it byte by byte
+afterwards.
+
+| Not covered | Why |
+|---|---|
+| Physical computers and USB sticks, Secure Boot, Wi-Fi, sound, real graphics cards | No hardware; [local procedure](local-qualification.md#the-live-system-on-a-real-computer) |
+| Writing a USB stick | `aios-usb-write` was run against made-up systems and files, never a device |
+| Fixed package versions (`AIOS_SNAPSHOT`) | The archive was not reachable from the development host |
+| Start-up times that mean anything | The virtual machines ran without hardware virtualization |
+
 ## Soak
 
 A longer soak of the lifecycle stress:
@@ -162,6 +204,7 @@ AIOS_STRESS_ROUNDS=400 ./build/test_pool_stress
 | Channels, publications, retirement with messages outstanding | `exchange`, `exchange_stress` |
 | All services under one workload | `unified` |
 | Public embedding | `example`, `example_services` |
+| Profiles, diagnostics, installed library, desktop, live system | [S7](#s7-packages-desktop-live-system) |
 
 `runtime_timing` keeps callback time (`callback_ns`) apart from the runtime's own.
 `dispatch_queued` is the whole cost between two callbacks on a busy lane;
@@ -184,3 +227,5 @@ host, or runs a model.
 | `qualification/s2_receipt.json` | S2 on Ubuntu, pinned to its source commit |
 | `qualification/s3a_receipt.json`, `s3_`, `s4_`, `s5_`, `s6_receipt.json` | Each stage on Ubuntu, pinned to its source commit |
 | `qualification/s3_s6_unified_receipt.json` | The final sources of S3 to S6 on Ubuntu |
+| `qualification/s7_runtime_receipt.json` | The runtime with S7's additions on Ubuntu, full matrix |
+| `qualification/s7_environment_receipt.json` | Packages, desktop, image and virtual machines; digests of all of them |

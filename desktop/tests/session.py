@@ -505,8 +505,11 @@ def recovery():
     s.check([w['title'] for w in st['windows']] == ['One', 'Two'], 'open windows stay, in their order')
     s.check(s.run('aios-config', 'show', 'desktop', 'taskbar.order').stdout.count('"') == 6, 'the person\'s settings are still there')
     s.end()
-    # A session with factory settings from the beginning.
-    s2 = Session('safe-session', files={'.config/aios/desktop.json': '{"taskbar": {"height": 50}}'}, arguments=['--factory'])
+    # A session with factory settings from the beginning, and a notice for whoever uses it.
+    s2 = Session('safe-session', files={'.config/aios/desktop.json': '{"taskbar": {"height": 50}}', 'run/aios-session/notice': 'Nothing is kept.\nReasons.'}, arguments=['--factory'])
+    s2.check(s2.until(lambda: s2.window('Notice')), 'a notice for the session is shown')
+    s2.look('notice')
+    s2.check(not (s2.run_directory / 'aios-session/notice').exists(), 'once')
     s2.check(s2.state()['factory'] and s2.surface('taskbar')['at'][3] == 28, 'a safe session ignores the person\'s files')
     s2.check(not (s2.home / '.local/state/aios').exists(), 'and writes none')
     s2.end()

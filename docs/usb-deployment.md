@@ -60,7 +60,8 @@ aios-persist enable settings documents
 | `appdata` | `~/AppData`, for applications that keep data of their own |
 
 **3. Restart** with the entry *AIOS with persistence*. `aios-persist status` and System
-Properties show what is on. Other entries ignore the filesystem.
+Properties show what is on, and the desktop says so if it does not work. Other entries
+ignore the filesystem.
 
 The runtime keeps nothing: contexts, messages and memory are gone when the application ends.
 Wi-Fi passwords are not kept either. The filesystem is not encrypted.

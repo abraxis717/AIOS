@@ -9,6 +9,7 @@
 #include "taskbar.h"
 #include "x11.h"
 #include <QApplication>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
@@ -20,7 +21,7 @@
 using namespace aios;
 
 Shell::~Shell() = default;
-Shell::Shell() { const QStringList p = reload(); if (!p.isEmpty()) showProblems(p, recovered_); }
+Shell::Shell() { const QStringList p = reload(); if (!p.isEmpty()) showProblems(p, recovered_); showNotice(); }
 QStringList Shell::reload() {
     Applications::get().rescan();
     const auto d = Config::load("desktop"), m = Config::load("metro"), c = Config::load("chat");
@@ -71,6 +72,17 @@ void Shell::showProblems(const QStringList &p, bool recovered) {
             reload();
         });
     }
+    b->show();
+}
+void Shell::showNotice() {
+    QFile f(qEnvironmentVariable("XDG_RUNTIME_DIR") + "/aios-session/notice");
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QString text = QString::fromUtf8(f.read(2000)).trimmed();
+    f.remove();                              // once, not again if the shell is started anew
+    if (text.isEmpty()) return;
+    auto *b = new QMessageBox(QMessageBox::NoIcon, "Notice", text.section('\n', 0, 0), QMessageBox::Close);
+    b->setObjectName("notice"); b->setAttribute(Qt::WA_DeleteOnClose); b->setTextFormat(Qt::PlainText);
+    b->setInformativeText(text.section('\n', 1));
     b->show();
 }
 void Shell::launch(const QString &id) {
