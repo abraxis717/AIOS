@@ -2,29 +2,75 @@
 
 ## Boundaries
 
-- **FMS**: resource sampling adapters, freshness determination and conservative entitlement publication. This repository's initial governor accepts normalized samples; real host collectors and their quality/freshness policies are not yet imported.
-- **C/RS**: exclusive acquisition/retirement of a bounded batch under a monotonic entitlement. It is not a second OODA scheduler.
+- **FMS**: freshness determination and conservative entitlement publication from normalized samples. Host collectors are separate platform adapters.
+- **C/RS**: bounded admission and exclusive acquisition/retirement of a batch under a monotonic entitlement. It is not a second OODA scheduler.
 - **Drone registry**: logical identities and private state lifecycle; no cloning weights or CGC nodes.
 - **Elpis**: full model and session state, exact batching, cognitive dependency graph, HARP evidence, ERSA/APRA, Sophontic geometry, CGC and decoding. TBCC influences swarm time; no mandatory global per-byte barrier.
 - **Platform**: host clock/mutex/telemetry (Linux, macOS, future platforms). No platform-specific source in core.
 
 ## Data flow
 
+```
+typed host telemetry -> normalized resource sample
+  -> FMS policy (freshness, classification, headroom, hysteresis)
+  -> FMS controller: sole publisher, transactional
+  -> C/RS authority: generation/expiry-ordered entitlement
+       -> registry admission (resident drones)
+       -> one exclusive ticket -> Elpis executes a compatible batch -> retire
+```
 
-typed host telemetry -> normalized resource sample -> FMS governor (single publisher)
--> immutable generation/expiry entitlement -> C/RS authority (one active ticket)
--> Elpis runtime executes ready compatible batch -> ticket retirement -> next batch.
+The `src/core` layer is free of host clock and thread calls: callers pass
+monotonic timestamps and injected mutex operations.
 
-The `src/core` layer is intentionally free of host clock and thread calls: callers pass monotonic timestamps and injected mutex operations. The POSIX adapter is one possible implementation. A zero-entitlement publication revokes **future** work; in-flight work must retire its original ticket even after revocation. Lane count is capacity for concurrently executing jobs; batch width is compatible operations dispatched in one owned job. These are independent dimensions.
+## Publication kinds
 
-## Current limitations and deliberate integration gates
+| permitted | drain | meaning |
+|-----------|-------|---------|
+| 1 | 0 | execution, and admission up to `resident_ceiling` |
+| 0 | 0 | admission only: host is healthy and no resident drone needs a lane |
+| 0 | 1 | contraction: no admission, no new execution |
 
-- `aios_governor_evaluate` accepts a normalized sample and tracks only a simple repeated-fresh hysteresis counter. It does not duplicate the qualified Darwin FMS tracker, VM-pressure reclaim heuristic, or fully qualified D0E3 response. Those need provenance-pinned migration and matched test parity.
-- Admission is currently a bounded registry with capacity limits. `aios_registry_admit` is **not yet atomically coupled** to the governor's memory or resident ceiling. The calling runtime must enforce the same entitlement while the S2 integration work closes this gap.
-- This foundation does not own actual workers, GPU lanes, memory allocation or Elpis session objects.
-- `aios_authority_close` marks closing even while a ticket remains outstanding. The ticket may retire, after which a quiescent caller can destroy the authority. Never call destroy concurrently with a live user.
-- A stale monotonic timestamp sampled before another thread acquires the lock may be rejected rather than retried; this is intentionally fail-closed, and callers should use a fresh monotonic timestamp for a new acquisition attempt.
-- Memory ceilings and samples are bookkeeping, not a physical allocation fence. Host-wide memory guarantees require platform-specific evidence and limits.
+Contraction never evicts a drone, clears its busy mark or blocks retirement of
+it or of an outstanding ticket. Lane count bounds concurrently executing jobs;
+batch width is compatible operations in one job; resident count is logical
+drones. The three are independent.
+
+## Ownership, locking and lifetime
+
+- One authority has at most one publisher (FMS) and one bound registry.
+- The authority's mutex makes publication, admission and ticket transitions
+  linearizable. Lock order is authority then registry. No lock is held while a
+  ticket is outstanding.
+- An FMS tick evaluates a copy of the policy and commits it only if the
+  authority accepts the publication. Evaluation is bounded arithmetic with no
+  allocation, I/O or clock read; it runs under the authority lock.
+- Destroy order: FMS, registry, authority. Each refuses (`AIOS_BUSY`) while
+  something still depends on it. `close` stops new grants and admissions first.
+
+## FMS policy
+
+- A sample is usable while `now < min(valid_until, timestamp + max_sample_age)`
+  and only if newer than every earlier measured sample.
+- Severity is the worst of the collector's signal and the configured
+  available-byte floors. Only NORMAL is healthy.
+- Recovery needs `recovery_samples` consecutive healthy samples; a lapse between
+  them restarts the count. Contraction is immediate.
+- One lane's scratch is held back from resident drones.
+- Headroom measured before the latest admission cannot raise the ceiling.
+
+## Current limitations and deliberate gates
+
+- Parity with the historical Darwin FMS and C/RS artifacts is **not** claimed:
+  their sources and digests are not in this repository.
+- One ticket per authority. Persistent worker lanes are the next stage (S2), so
+  a `lane_ceiling` above 1 is published but not yet enforced by multiple lanes.
+- Memory ceilings are accounting, not a physical allocation fence. The policy
+  assumes an admitted drone's state is materialised before later samples are
+  measured; until then only `memory_cap_bytes` and `max_drones` bound it.
+- The library owns no worker threads, GPU lanes or Elpis session objects.
+- An absurdly large caller timestamp makes later operations fail closed.
+- While residents exceed the budget, no lane is granted until headroom returns
+  or the runtime retires drones. AIOS never evicts them itself.
 
 ## Portability rules for contributors
 

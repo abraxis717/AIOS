@@ -5,11 +5,15 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 include(CTest)
 find_package(Threads REQUIRED)
-add_library(aios_core STATIC
+set(AIOS_CORE_SOURCES
   src/core/governor.c
   src/core/authority.c
   src/core/registry.c
+  src/core/fms.c
+  src/core/controller.c
+  src/core/admission.c
 )
+add_library(aios_core STATIC ${AIOS_CORE_SOURCES})
 target_include_directories(aios_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 if(MSVC)
   target_compile_options(aios_core PRIVATE /W4)
@@ -22,11 +26,125 @@ target_compile_definitions(aios_posix PRIVATE _POSIX_C_SOURCE=200809L)
 if(NOT MSVC)
   target_compile_options(aios_posix PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
+set(AIOS_WARNINGS)
+if(NOT MSVC)
+  set(AIOS_WARNINGS -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+# Host collector arithmetic and parsing: pure C, built on every platform.
+add_library(aios_host_normalize STATIC
+  src/platform/common/host_math.c
+  src/platform/linux/linux_parse.c
+  src/platform/darwin/darwin_normalize.c
+)
+target_link_libraries(aios_host_normalize PUBLIC aios_core)
+target_compile_options(aios_host_normalize PRIVATE ${AIOS_WARNINGS})
+
+# The host collector itself. Optional: the core never depends on it.
+set(AIOS_HOST_SOURCE)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(AIOS_HOST_SOURCE src/platform/linux/linux_host.c)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+  set(AIOS_HOST_SOURCE src/platform/darwin/darwin_host.c)
+endif()
+if(AIOS_HOST_SOURCE)
+  add_library(aios_host STATIC ${AIOS_HOST_SOURCE})
+  target_link_libraries(aios_host PUBLIC aios_posix aios_host_normalize)
+  target_compile_options(aios_host PRIVATE ${AIOS_WARNINGS})
+  if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    target_compile_definitions(aios_host PRIVATE _DARWIN_C_SOURCE)
+  endif()
+endif()
+
 if(BUILD_TESTING)
+  # A second build of the same core sources with a fault-injecting allocator,
+  # a publication failure hook and a small registry generation limit.
+  add_library(aios_core_faultinject STATIC ${AIOS_CORE_SOURCES})
+  target_include_directories(aios_core_faultinject PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_compile_definitions(aios_core_faultinject PRIVATE
+    AIOS_CALLOC=aios_test_calloc AIOS_FREE=aios_test_free
+    AIOS_REGISTRY_GENERATION_LIMIT=4u AIOS_PUBLISH_FAULT=aios_test_publish_fault)
+  target_compile_options(aios_core_faultinject PRIVATE ${AIOS_WARNINGS})
+
+  # aios_add_test(<name> <core library> [extra sources...])
+  function(aios_add_test name core)
+    add_executable(test_${name} tests/test_${name}.c tests/support/test_platform.c ${ARGN})
+    target_include_directories(test_${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_link_libraries(test_${name} PRIVATE ${core} Threads::Threads)
+    target_compile_options(test_${name} PRIVATE ${AIOS_WARNINGS})
+    add_test(NAME ${name} COMMAND test_${name})
+    set_tests_properties(${name} PROPERTIES TIMEOUT 300)
+  endfunction()
+
+  # S0 qualification, kept unmodified as the source-compatibility witness.
   add_executable(aios_qualification tests/test_substrate.c)
   target_link_libraries(aios_qualification PRIVATE aios_posix)
-  if(NOT MSVC)
-    target_compile_options(aios_qualification PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
+  target_compile_options(aios_qualification PRIVATE ${AIOS_WARNINGS})
   add_test(NAME aios_substrate COMMAND aios_qualification)
+
+  aios_add_test(governor aios_core)
+  aios_add_test(fms_policy aios_core)
+  aios_add_test(authority aios_core)
+  aios_add_test(publication aios_core)
+  aios_add_test(registry aios_core)
+  aios_add_test(admission aios_core)
+  aios_add_test(concurrency aios_core)
+  aios_add_test(model aios_core)
+  aios_add_test(abi aios_posix)
+  aios_add_test(timing aios_posix)
+  aios_add_test(adapters aios_core)
+  target_link_libraries(test_adapters PRIVATE aios_host_normalize)
+  target_include_directories(test_adapters PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  if(AIOS_HOST_SOURCE)
+    aios_add_test(host_smoke aios_host)
+  endif()
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    aios_add_test(host_linux aios_host)
+  endif()
+  aios_add_test(fault_injection aios_core_faultinject tests/support/fault_alloc.c)
+
+  # Every public header compiles on its own as strict C11, and as C++ when a
+  # C++ compiler is available.
+  set(header_sources)
+  foreach(header api fms host)
+    set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/${header}.c)
+    file(WRITE ${source}.in "#include \"aios/${header}.h\"\nint aios_header_${header};\n")
+    configure_file(${source}.in ${source} COPYONLY)
+    list(APPEND header_sources ${source})
+  endforeach()
+  add_library(aios_header_check OBJECT ${header_sources})
+  target_include_directories(aios_header_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_compile_options(aios_header_check PRIVATE ${AIOS_WARNINGS})
+  include(CheckLanguage)
+  check_language(CXX)
+  if(CMAKE_CXX_COMPILER)
+    enable_language(CXX)
+    set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/all.cpp)
+    file(WRITE ${source}.in
+      "#include \"aios/api.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\nint aios_headers_cxx;\n")
+    configure_file(${source}.in ${source} COPYONLY)
+    add_library(aios_header_check_cxx OBJECT ${source})
+    target_include_directories(aios_header_check_cxx PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_compile_options(aios_header_check_cxx PRIVATE ${AIOS_WARNINGS})
+  endif()
+
+  # Instrumented builds add their own external symbols.
+  set(check_symbols ON)
+  if(CMAKE_C_FLAGS MATCHES "fsanitize|coverage" OR NOT CMAKE_NM)
+    set(check_symbols OFF)
+  endif()
+  add_test(NAME portability COMMAND ${CMAKE_COMMAND}
+    -DROOT=${CMAKE_CURRENT_SOURCE_DIR} -DCORE_LIB=$<TARGET_FILE:aios_core>
+    -DNM=${CMAKE_NM} -DCHECK_SYMBOLS=${check_symbols} -DAPPLE_NAMES=$<BOOL:${APPLE}>
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/portability_check.cmake)
+
+  # The symbol check itself, against recorded Mach-O listings.
+  foreach(listing macho forbidden)
+    add_test(NAME portability_symbols_${listing} COMMAND ${CMAKE_COMMAND}
+      -DROOT=${CMAKE_CURRENT_SOURCE_DIR} -DCHECK_SYMBOLS=ON -DAPPLE_NAMES=1
+      -DNM_OUTPUT_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/symbols_${listing}.txt
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/portability_check.cmake)
+  endforeach()
+  set_tests_properties(portability_symbols_forbidden PROPERTIES
+    PASS_REGULAR_EXPRESSION "core needs external symbol: pthread_create")
 endif()
