@@ -22,8 +22,9 @@ int aios_context_admit(aios_authority *,const aios_context_config *,aios_drone *
  * others until released), then its residency. Messages it sent stay with their
  * channels. AIOS_BUSY, with nothing changed, while it is marked busy, has
  * unfinished tasks or a reservation of its own in the ledger, one of its
- * blocks or references is pinned, or a notify of its ports is running. Works without entitlement. A budget granted by
- * another thread meanwhile also gives AIOS_BUSY: call again. */
+ * blocks or references is pinned, or a notify of its ports is running. Works
+ * without entitlement. A budget granted by another thread meanwhile also gives
+ * AIOS_BUSY: call again. */
 int aios_context_retire(aios_authority *,aios_drone);
 
 typedef struct {

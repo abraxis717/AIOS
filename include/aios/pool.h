@@ -118,7 +118,8 @@ int aios_pool_submit_group(aios_pool *,const aios_task *,uint32_t n,aios_task_id
  * no wakeup, but the same ticket, lane scratch and accounting. Not for ordered or
  * deferrable tasks or ones with a done callback. AIOS_OK: it ran, and *code is
  * its result (DEFER and YIELD count as AIOS_INVALID). AIOS_BUSY: every permitted
- * lane is in use. AIOS_REFUSED: not entitled, or closed. AIOS_NOMEM: no scratch. */
+ * lane is in use. AIOS_REFUSED: not entitled, or closed. AIOS_NOMEM: no scratch,
+ * also when capacity is withdrawn at that very moment. It did not run. */
 int aios_pool_execute(aios_pool *,const aios_task *,int *code);
 /* A worker that runs out of work looks for more for up to max_ns before it
  * sleeps, which spares a submission the cost of waking it. At most one worker

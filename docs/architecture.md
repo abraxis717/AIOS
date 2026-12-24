@@ -1,7 +1,8 @@
 # AIOS architecture
 
-The worker pool, ledger and graduated pressure policy are described in
-[runtime.md](runtime.md).
+How the parts behave: [runtime.md](runtime.md) (workers, pressure policy),
+[memory.md](memory.md), [governance.md](governance.md), [async.md](async.md),
+[communication.md](communication.md). Every public call: [abi.md](abi.md).
 
 ## Boundaries
 
@@ -9,6 +10,10 @@ The worker pool, ledger and graduated pressure policy are described in
 - **C/RS**: bounded admission and acquisition/retirement of execution lanes under a monotonic entitlement, one exclusive ticket per lane. It does not order application work.
 - **Worker pool**: persistent threads that run application callbacks, each run under a C/RS ticket. It holds no entitlement of its own.
 - **Ledger**: transactional accounting of memory by ownership class. The FMS reads it.
+- **Arena and directory**: bounded runtime-managed memory. Private blocks belong to one context, shared resources to a reference count. They consume the entitlement and never decide it.
+- **Control service**: calls the FMS regularly and follows contractions through. It has no policy of its own.
+- **Async service**: bounded completions for pool tasks. No threads, no entitlement.
+- **Exchange**: bounded channels and versioned publications between contexts of one process.
 - **Drone registry**: logical identities and private state lifecycle; no cloning weights or CGC nodes.
 - **Elpis**: full model and session state, exact batching, cognitive dependency graph, HARP evidence, ERSA/APRA, Sophontic geometry, CGC and decoding. TBCC influences swarm time; no mandatory global per-byte barrier.
 - **Platform**: host clock/mutex/telemetry (Linux, macOS, future platforms). No platform-specific source in core.
@@ -23,6 +28,16 @@ typed host telemetry -> normalized resource sample
        -> registry admission (resident contexts, called drones)
        -> worker pool: one ticket per lane -> application callback -> retire
           (or the application acquires and retires tickets itself)
+```
+
+```
+                 control service --sample--> FMS --entitlement--> authority
+                        |                                            |
+              reclaim request (application)        tickets      admission, budgets
+                                                      |              |
+  application --request--> async --task--> pool ------+      arena + ledger
+       ^                     |               |                       |
+       +---- completion -----+        lane scratch            directory --- exchange
 ```
 
 The `src/core` layer makes no host clock or thread calls of its own: callers pass
@@ -44,16 +59,23 @@ drones. The three are independent.
 
 ## Ownership, locking and lifetime
 
-- One authority has at most one publisher (FMS), one bound registry, one ledger
-  and one pool.
+- One authority has at most one publisher (FMS), one bound registry, one ledger,
+  one pool, one arena, one directory, one exchange and one control service. Several
+  async services may share the pool.
 - The authority's mutex makes publication, admission and ticket transitions
-  linearizable. Lock order is authority, registry, ledger, pool. No lock is held
-  while a callback runs.
+  linearizable. No lock is held while a callback of the application runs, nor
+  during operations of the host on memory.
+- Lock order: async, exchange, port, directory, authority, registry, memory,
+  ledger, pool. The control service takes none of them while holding its own.
+- A context has *pins*, for what the application must finish first (running tasks,
+  pinned blocks), and *holds*, for what the runtime gives back itself. Retirement
+  refuses while there are pins, and then releases the holds.
 - An FMS tick evaluates a copy of the policy and commits it only if the
   authority accepts the publication. Evaluation is bounded arithmetic with no
   allocation, I/O or clock read; it runs under the authority lock.
-- Destroy order: pool, FMS, registry and ledger, authority. Each refuses (`AIOS_BUSY`) while
-  something still depends on it. `close` stops new grants and admissions first.
+- Destroy order: control service, async services, pool, FMS, exchange, directory,
+  arena, ledger and registry, authority. Each refuses (`AIOS_BUSY`) while something
+  still depends on it. `close` stops new grants and admissions first.
 
 ## FMS policy
 
@@ -70,11 +92,19 @@ drones. The three are independent.
 
 - Parity with the historical Darwin FMS and C/RS artifacts is **not** claimed:
   their sources and digests are not in this repository.
-- Memory ceilings are accounting, not a physical allocation fence. Without a
+- The arena enforces its capacity, context budgets and the entitlement for
+  memory obtained from the runtime. Memory an application gets elsewhere is seen
+  only through host measurements. Without a
   ledger the policy assumes an admitted context's state is materialised before
   later samples are measured. With one, memory promised but not committed is
   held back.
 - The library owns no application state and no accelerator lanes.
+- Deferred: transport between processes, durable state, moving blocks to undo
+  fragmentation, hot replacement of an adapter, NUMA placement, other callers
+  than C and C++.
+- `state_bytes_per_drone` is a policy estimate. A context counts for the larger of
+  the estimate and its actual budget, so set the estimate low when budgets are used.
+- Handles protect against mistakes, not against hostile code in the same process.
 - An absurdly large caller timestamp makes later operations fail closed.
 - While residents exceed the budget, no lane is granted until headroom returns
   or the runtime retires drones. AIOS never evicts them itself.

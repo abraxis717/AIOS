@@ -1,0 +1,87 @@
+# Public ABI
+
+ISO C11, usable from C++. `AIOS_ABI_VERSION` is 1. The headers are the
+specification of each call; this page is the overview and the rules they share.
+
+## Rules for every call
+
+- Objects are opaque. `*_create` gives one to the caller, `*_destroy` ends it and
+  returns `AIOS_BUSY`, changing nothing, while something depends on it.
+- Handles (`aios_drone`, `aios_ticket`, `aios_task_id`, `aios_block`,
+  `aios_resource`, `aios_reference`, `aios_request`, `aios_port`) are values. Each
+  names its issuer and carries a number that is never used twice, so an outdated
+  one is answered with `AIOS_STALE` and one from another object with `AIOS_FOREIGN`.
+- Configuration structures are copied. Set them to zero first: zero is the default
+  of every optional field, and `reserved` fields must be zero.
+- On anything but `AIOS_OK` output parameters are zeroed or NULL, unless the header
+  says otherwise, and the state is as before.
+- Every call is safe from any thread, except where the header names one: a host
+  sampler belongs to one thread, and `aios_control_step` to the caller that steps.
+- No call blocks except `aios_pool_wait*`, `aios_async_take`, `aios_async_wait`,
+  each with a time limit, and the `destroy` calls that join threads.
+- Callbacks run with no AIOS lock held. What each may call is said where it is
+  registered.
+
+| Status | Meaning | Reaction |
+|--------|---------|----------|
+| `AIOS_OK` | Done | |
+| `AIOS_REFUSED` | Not allowed now: entitlement, budget, rights, or closed | Wait for capacity, free something, or stop |
+| `AIOS_BUSY` | Full, in use, or nothing there yet | Try again later |
+| `AIOS_INVALID` | The call is wrong | Correct the program |
+| `AIOS_STALE`, `AIOS_FOREIGN` | The handle is over, or not from here | Forget it |
+| `AIOS_OVERFLOW` | A number is used up | Create a new object |
+| `AIOS_NOMEM` | The host, or scratch for a lane, gave no memory | As for BUSY |
+| `AIOS_INTERNAL` | A platform operation failed | Shut down |
+
+## Calls
+
+| Header | Purpose | Calls |
+|--------|---------|-------|
+| `api.h` | Lanes and tickets | `aios_authority_` create, create_lanes, publish, acquire, retire, snapshot, ticket_lane, lanes, close, destroy |
+| | Identities | `aios_registry_` create, bind, admit, admit_entitled, begin, end, retire, count, counters, destroy |
+| | Bare arithmetic | `aios_governor_` init, evaluate |
+| `fms.h` | Policy and publication | `aios_fms_` create, tick, set_graduated, get_status, get_demand, classify, destroy; `aios_fms_policy_` init, evaluate |
+| `control.h` | Governance in the background | `aios_control_` create, step, poke, get_stats, destroy |
+| `ledger.h` | Accounts | `aios_ledger_` create, bind, reserve, commit, rollback, release, get_usage, get_class, context_bytes, destroy |
+| `memory.h` | Arena, private blocks | `aios_memory_` create, grant, allocate, free, pin, unpin, describe, get_account, trim, get_stats, destroy |
+| `context.h` | Whole contexts | `aios_context_` admit, retire, get_status |
+| `resource.h` | Shared resources | `aios_directory_` create, get_stats, destroy; `aios_resource_` create, seal, acquire, retire, transfer, describe |
+| | References | `aios_reference_` data, share, transfer, release, pin, unpin, describe |
+| `pool.h` | Execution | `aios_pool_` create, submit, submit_group, execute, resume, cancel, wait, wait_idle, task_state, set_spin, trim, get_stats, get_direct_stats, close, destroy; `aios_lane_cancel_requested` |
+| `async.h` | Completions | `aios_async_` create, submit, submit_group, resume, cancel, take, wait, get_stats, close, destroy |
+| `exchange.h` | Ports | `aios_exchange_` create, get_stats, destroy; `aios_port_` close, destroy, describe |
+| | Messages, versions | `aios_channel_` create, send, receive; `aios_publication_` create, publish, acquire, acquire_version |
+| `host.h` | Live measurements | `aios_host_platform`; `aios_host_sampler_` create, sample, destroy; `aios_host_source` |
+| Adapters | POSIX | `aios_posix_platform`, `aios_posix_threads`, `aios_posix_memory` |
+
+Only `api.h` is needed for tickets alone. A pool adds `pool.h` and `fms.h`; the
+rest is optional. `aios_context_admit` and `aios_context_retire` are the calls to
+use once there is an arena, instead of those of the registry.
+
+## Compatibility
+
+`tests/test_abi.c` fixes the size and field offsets of every public structure on
+64-bit hosts. S3 to S6 added headers and calls and changed no existing structure or
+signature, so sources and objects written for S2 keep working. Checked by compiling
+13 suites and the example of S2 against the S2 headers and linking them with the
+S6 libraries: all pass but `ledger`, which expects memory class 4 not to exist; it
+is now `AIOS_MEMORY_COMMUNICATION`. A change to an existing layout or meaning would
+raise `AIOS_ABI_VERSION`.
+
+Libraries are static: `aios_core`, `aios_posix`, `aios_host`. There is no
+installed package yet.
+
+## Start and stop
+
+[`minimal_runtime.c`](../examples/minimal_runtime.c) is the least an application
+needs, [`services_runtime.c`](../examples/services_runtime.c) uses everything and
+shows both orders:
+
+1. Adapters, authority, registry, ledger, arena, directory, exchange.
+2. FMS, pool, async services, control service.
+3. Contexts, resources, ports, work.
+4. In reverse: control service, async services, pool, FMS; contexts and resources;
+   exchange, directory, arena, ledger and registry, authority.
+
+At zero entitlement the shutdown is the same, except that queued work is cancelled
+(`AIOS_POOL_CANCEL`) since it could not run.

@@ -25,6 +25,10 @@ Build a native **platform-independent** C/RS + FMS substrate for Elpis swarm exe
 - **S4**: implement Linux and Darwin host collectors separately, cover PSI/cgroups and Darwin VM pressure, qualify with actual host variability and freshness horizons. Preserve CPU reference mode.
 - **S5**: run matched operating-system qualification and report per-arm status, source SHA256, tests/assertions, allocation/lane/drone counters, p50/p95/p99, exact quality, full pending-state conservation, source/runtime authority pins, and production flags.
 
+The programme of S3 to S6 as carried out differs from this list: they became native
+memory, governance, asynchronous execution and shared resources, without an external
+application. Status in `docs/qualification.md`.
+
 ## SEND BACK
 
 Return a compact terminal receipt with `PHASE`, `SOURCE_HEAD`, `STATUS`, `PLATFORMS`, `BUILD_EXIT`, `TEST_COUNTS`, `ARM_RESULT`, `SHAS`, `BLOCKERS`, `PRODUCTION_QUALIFIED=false` unless comprehensively demonstrated, and `NEXT`. Retain verbose logs and archives locally; no user-upload requirement. No invented PASS or parity claims.
