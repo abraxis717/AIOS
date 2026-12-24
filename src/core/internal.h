@@ -2,6 +2,7 @@
 #ifndef AIOS_CORE_INTERNAL_H
 #define AIOS_CORE_INTERNAL_H
 #include "aios/api.h"
+#include "aios/async.h"
 #include "aios/control.h"
 #include "aios/ledger.h"
 #include "aios/memory.h"
@@ -59,7 +60,7 @@ struct aios_authority {
     aios_lane_slot lanes[];
 };
 
-/* Lock order: directory, authority, registry, memory, ledger, pool. The pool lock
+/* Lock order: async, directory, authority, registry, memory, ledger, pool. The pool lock
    is a leaf: nothing else is ever locked, allocated or called back while holding
    it. No lock is held across an application callback or a memory operation of
    the host, except the authority's across a clock read. */
@@ -150,6 +151,15 @@ int aios_memory_context_drop(aios_memory *,aios_drone);
 int aios_directory_context_close(aios_directory *,aios_drone,int closing);
 int aios_directory_context_drop(aios_directory *,aios_drone);
 int aios_directory_context_count(aios_directory *,aios_drone,uint32_t *);
+
+/* Task flag of the runtime's own services: done is called after the slot and the
+   context have been released, and by nobody holding a ticket. */
+#define AIOS_TASK_LATE 0x100u
+int aios_pool_submit_tasks(aios_pool *,const aios_task *,uint32_t n,uint32_t extra_flags,aios_task_id *);
+/* A service on the pool keeps it from being destroyed. */
+int aios_pool_serve(aios_pool *,int attach);
+aios_authority *aios_pool_authority(const aios_pool *);
+uint32_t aios_pool_contexts(const aios_pool *);
 
 /* Largest accepted lane capacity. */
 #define AIOS_LANE_CAPACITY_LIMIT 4096u

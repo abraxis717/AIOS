@@ -5,7 +5,10 @@
 #include <time.h>
 
 atomic_uint_fast64_t rig_clock;
-atomic_int rig_clock_gate;
+atomic_int rig_clock_gate,rig_live_clock;
+static uint64_t now(void) {
+    return atomic_load(&rig_live_clock)?rig_real_ns():atomic_load(&rig_clock);
+}
 atomic_uint rig_threads_created,rig_threads_joined;
 atomic_int rig_fail_thread=-1;
 atomic_int rig_fail_acquire,rig_fail_discard,rig_fail_protect,rig_regions;
@@ -42,7 +45,7 @@ static int settable_clock(void *context,uint64_t *out) {
         while(atomic_load(&rig_clock_gate)!=RIG_GATE_RELEASE)rig_nap();
         atomic_store(&rig_clock_gate,RIG_GATE_OFF);
     }
-    *out=atomic_load(&rig_clock);return 0;
+    *out=now();return 0;
 }
 static int counted_create(void *context,void (*entry)(void *),void *argument,void **out) {
     if(atomic_load(&rig_fail_thread)>=0 && atomic_fetch_sub(&rig_fail_thread,1)==0)return -1;
@@ -64,6 +67,7 @@ static const aios_fms_config CFG={
 };
 aios_entitlement rig_sample(rig *g,double cores,uint64_t available,aios_pressure pressure) {
     uint64_t t=atomic_fetch_add(&rig_clock,1)+1;
+    if(atomic_load(&rig_live_clock))t=now();
     aios_resource_sample s={t,t+g->validity,available,cores,0.0,pressure,AIOS_SAMPLE_FRESH};
     aios_entitlement e;
     MUST(aios_fms_tick(g->fms,&s,NULL,t,&e)==AIOS_OK);
@@ -105,7 +109,7 @@ void rig_open_base(rig *g,const rig_config *c) {
         if(c->private_bytes) {
             aios_context_config x={c->private_bytes};
             CHECK(aios_context_admit(g->authority,&x,&g->context[i])==AIOS_OK);
-        } else CHECK(aios_registry_admit_entitled(g->registry,atomic_load(&rig_clock),&g->context[i])==AIOS_OK);
+        } else CHECK(aios_registry_admit_entitled(g->registry,now(),&g->context[i])==AIOS_OK);
     rig_capacity(g,0);
 }
 void rig_open(rig *g,const rig_config *c) {

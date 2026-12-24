@@ -3,6 +3,7 @@
  * AIOS_ABI_VERSION. The source-compatibility witness is test_substrate.c,
  * written against the first version of the API and not modified since. */
 #include "aios/api.h"
+#include "aios/async.h"
 #include "aios/context.h"
 #include "aios/control.h"
 #include "aios/fms.h"
@@ -47,6 +48,12 @@ AT(aios_memory_stats,blocks,120);AT(aios_directory_stats,resources,48);
 SIZE(aios_reclaim_request,24);SIZE(aios_control_config,40);SIZE(aios_control_latency,24);
 SIZE(aios_control_stats,264);
 AT(aios_control_stats,sampling,136);AT(aios_control_stats,phase,256);
+/* Added in S5. */
+SIZE(aios_request,24);SIZE(aios_async_config,24);SIZE(aios_request_spec,144);
+AT(aios_request_spec,after,48);
+SIZE(aios_completion,56);AT(aios_completion,outcome,48);
+SIZE(aios_async_stats,96);AT(aios_async_stats,pending,72);
+SIZE(aios_pool_direct_stats,48);
 #endif
 _Static_assert(AIOS_ABI_VERSION==1u,"ABI version");
 _Static_assert(AIOS_OK==0 && AIOS_REFUSED==1 && AIOS_BUSY==2 && AIOS_INVALID==-1 &&

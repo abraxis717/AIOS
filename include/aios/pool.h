@@ -81,6 +81,7 @@ typedef void (*aios_task_done)(void *user,aios_task_id,aios_task_outcome,int cod
  * same context. */
 #define AIOS_TASK_ORDERED    1u
 #define AIOS_TASK_DEFERRABLE 2u    /* may return AIOS_TASK_DEFER */
+#define AIOS_TASK_PARKED     4u    /* with DEFERRABLE: does not start before its first resume */
 typedef struct {
     aios_drone context;            /* resident in the authority's registry */
     aios_task_run run;
@@ -109,6 +110,27 @@ int aios_pool_create(const aios_thread_ops *,const aios_pool_config *,
  * backpressure (a capacity above is full), AIOS_REFUSED means closed. The
  * context cannot be retired until its tasks have finished. */
 int aios_pool_submit(aios_pool *,const aios_task *,aios_task_id *);
+/* Accepts all n tasks (1..AIOS_POOL_GROUP) in their order, or none. One lock
+ * round and at most one wakeup for the whole group. */
+#define AIOS_POOL_GROUP 64
+int aios_pool_submit_group(aios_pool *,const aios_task *,uint32_t n,aios_task_id *ids);
+/* Runs the callback once, on the calling thread, before returning: no queue and
+ * no wakeup, but the same ticket, lane scratch and accounting. Not for ordered or
+ * deferrable tasks or ones with a done callback. AIOS_OK: it ran, and *code is
+ * its result (DEFER and YIELD count as AIOS_INVALID). AIOS_BUSY: every permitted
+ * lane is in use. AIOS_REFUSED: not entitled, or closed. AIOS_NOMEM: no scratch. */
+int aios_pool_execute(aios_pool *,const aios_task *,int *code);
+/* A worker that runs out of work looks for more for up to max_ns before it
+ * sleeps, which spares a submission the cost of waking it. At most one worker
+ * does so, once after each run, and none while no lane is open. 0, the default,
+ * turns it off; the largest value is AIOS_POOL_SPIN_MAX. */
+#define AIOS_POOL_SPIN_MAX UINT64_C(1000000)
+int aios_pool_set_spin(aios_pool *,uint64_t max_ns);
+typedef struct {
+    uint64_t executed,failed,refused,operations;  /* aios_pool_execute only */
+    uint64_t spins,spin_hits;                     /* attempts, and those that found work */
+} aios_pool_direct_stats;
+int aios_pool_get_direct_stats(aios_pool *,aios_pool_direct_stats *);
 /* Makes a deferred task ready. While the task is queued or running, one resume
  * is remembered and consumed by its next defer. AIOS_INVALID: not deferrable.
  * AIOS_BUSY: it is being cancelled. */
@@ -164,7 +186,8 @@ typedef enum {
 /* Stops submission at once; may be repeated to go from DRAIN to CANCEL. Returns
  * AIOS_BUSY while tasks are unfinished. */
 int aios_pool_close(aios_pool *,aios_pool_close_mode);
-/* Needs close and no unfinished task (AIOS_BUSY otherwise). Joins every worker.
+/* Needs close, no unfinished task and no completion service (AIOS_BUSY
+ * otherwise). Joins every worker.
  * Never race it with other calls. Destroy order: control service, pool, FMS,
  * directory, memory, ledger and registry, authority. */
 int aios_pool_destroy(aios_pool *);
