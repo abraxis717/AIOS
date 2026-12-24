@@ -378,7 +378,7 @@ def desktop_bios():
         m.picture('metro')
         m.sh('aios-shellctl show-desktop', user=True)
         m.common('short')
-        m.off(lambda: m.sh('systemctl --no-block poweroff', user=True))
+        m.off(lambda: m.sh('systemctl --no-block poweroff'))
         return m
     m.end()
     return m
