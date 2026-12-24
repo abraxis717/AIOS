@@ -28,7 +28,10 @@ static int tp_lock(void *context,void *mutex) {
 }
 static int tp_unlock(void *context,void *mutex) {
     test_platform *tp=context;
-    if(tp->fail_unlock){tp->fail_unlock=0;tp->stuck=mutex;return -1;}
+    if(tp->fail_unlock){
+        if(tp->unlocks_before_failure>0)tp->unlocks_before_failure--;
+        else {tp->fail_unlock=0;tp->stuck=mutex;return -1;}
+    }
     if(pthread_mutex_unlock(mutex)!=0)return -1;
     atomic_fetch_sub(&tp->held,1);
     return 0;

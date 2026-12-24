@@ -69,6 +69,8 @@ drones. The three are independent.
   measured; until then only `memory_cap_bytes` and `max_drones` bound it.
 - The library owns no worker threads, GPU lanes or Elpis session objects.
 - An absurdly large caller timestamp makes later operations fail closed.
+- While residents exceed the budget, no lane is granted until headroom returns
+  or the runtime retires drones. AIOS never evicts them itself.
 
 ## Portability rules for contributors
 

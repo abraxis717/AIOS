@@ -206,7 +206,31 @@ static void test_unlock_failure_admits_nothing(void) {
     CHECK(count()==0);
     conserved();teardown();
 }
+/* A registry mutex that stays locked, either side of the commit. */
+static void test_registry_unlock_failure_poisons(void) {
+    aios_drone d;aios_ticket t;aios_entitlement e;
+    setup(8);recover();
+    tp.unlocks_before_failure=1;tp.fail_unlock=1;  /* the unlock after the insert */
+    CHECK(aios_registry_admit_entitled(registry,now_ns,&d)==AIOS_INTERNAL);
+    CHECK(d.registry_id==0);
+    test_platform_heal(&tp);
+    CHECK(count()==0);
+    CHECK(aios_authority_acquire(authority,now_ns,1,&t)==AIOS_INTERNAL);
+    conserved();teardown();
+    setup(8);recover();
+    CHECK(aios_registry_admit_entitled(registry,now_ns,&d)==AIOS_OK);
+    now_ns++;
+    aios_resource_sample s={now_ns,now_ns+1000,256*MIB,4.0,0.0,
+                            AIOS_PRESSURE_NORMAL,AIOS_SAMPLE_FRESH};
+    tp.fail_unlock=1;                    /* the registry unlock inside the tick */
+    CHECK(aios_fms_tick(fms,&s,NULL,now_ns,&e)==AIOS_INTERNAL && e.generation==0);
+    test_platform_heal(&tp);
+    CHECK(aios_authority_acquire(authority,now_ns,1,&t)==AIOS_INTERNAL);
+    CHECK(aios_registry_retire(registry,d)==AIOS_OK);
+    teardown();
+}
 int main(void) {
+    test_registry_unlock_failure_poisons();
     test_recovery_gates_admission();test_no_bypass_and_binding_rules();
     test_accounting_source_and_lifetimes();test_capacity_and_memory_exhaustion();
     test_contraction_preserves_state_and_pending_work();test_expiry();

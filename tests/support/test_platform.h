@@ -12,6 +12,7 @@ typedef struct test_platform {
     int fail_create;            /* next mutex_create fails */
     int fail_lock;              /* every lock fails */
     int fail_unlock;            /* next unlock fails and keeps ownership */
+    int unlocks_before_failure; /* successful unlocks before fail_unlock acts */
     void *stuck;                /* mutex left owned by an injected unlock failure */
 } test_platform;
 

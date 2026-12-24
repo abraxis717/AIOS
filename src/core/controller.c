@@ -91,7 +91,13 @@ int aios_fms_tick(aios_fms *f,const aios_resource_sample *sample,
     else if((r!=NULL)==(usage!=NULL))rc=AIOS_INVALID; /* one source of accounting */
     else if(r) {
         rc=aios_registry_lock(r);
-        if(rc==AIOS_OK)rc=aios_registry_unlock(r,evaluate_and_publish(f,sample,usage,now,&e));
+        if(rc==AIOS_OK) {
+            int published_rc=evaluate_and_publish(f,sample,usage,now,&e);
+            rc=aios_registry_unlock(r,AIOS_OK);
+            /* A stuck registry after a commit must not leave grants usable. */
+            if(rc!=AIOS_OK)a->poisoned=1;
+            else rc=published_rc;
+        }
     } else rc=evaluate_and_publish(f,sample,usage,now,&e);
     int committed=rc==AIOS_OK;
     rc=aios_authority_unlock(a,rc);

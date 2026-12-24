@@ -45,7 +45,7 @@ int aios_registry_admit_entitled(aios_registry *r,uint64_t now,aios_drone *out) 
             int u=aios_registry_unlock(r,AIOS_OK);
             if(u!=AIOS_OK) {
                 if(admitted)aios_registry_rollback_locked(r,*out);
-                admitted=0;*out=(aios_drone){0};rc=u;
+                admitted=0;*out=(aios_drone){0};rc=u;a->poisoned=1;
             } else if(admitted)a->last_admission_ns=now;
         }
     }

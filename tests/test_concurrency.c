@@ -162,11 +162,9 @@ static void arm_admission_contention(void) {
            atomic_load(&admitted),atomic_load(&rejected),atomic_load(&stale));
     admission_teardown();
 }
-static void *churner(void *unused) {
-    (void)unused;
-    for(unsigned i=0;i<CHURN;i++){
+static void churn_once(void) {
         aios_drone d;
-        if(try_admit(&d)!=AIOS_OK)continue;
+        if(try_admit(&d)!=AIOS_OK)return;
         MUST(aios_registry_begin(registry,d)==AIOS_OK);
         aios_ticket t;
         int rc=aios_authority_acquire(authority,atomic_fetch_add(&clock_ns,1)+1,4,&t);
@@ -177,7 +175,15 @@ static void *churner(void *unused) {
         } else MUST(rc==AIOS_REFUSED || rc==AIOS_BUSY || rc==AIOS_STALE);
         MUST(aios_registry_end(registry,d)==AIOS_OK);
         release(d);
-    }
+}
+static void *churner(void *unused) {
+    (void)unused;
+    for(unsigned i=0;i<CHURN;i++)churn_once();
+    return NULL;
+}
+static void *churner_until_stopped(void *unused) {
+    (void)unused;
+    while(!atomic_load(&stop))churn_once();
     return NULL;
 }
 static void *flapping(void *unused) {
@@ -273,7 +279,7 @@ static void arm_close_race(void) {
     aios_entitlement e=publish_sample(192*MIB,AIOS_PRESSURE_NORMAL);
     CHECK(e.permitted);
     pthread_t w[WORKERS];
-    for(int i=0;i<WORKERS;i++)CHECK(pthread_create(&w[i],NULL,churner,NULL)==0);
+    for(int i=0;i<WORKERS;i++)CHECK(pthread_create(&w[i],NULL,churner_until_stopped,NULL)==0);
     aios_counters c0,c1;aios_admission_counters a0,a1;
     /* Close only once tickets are actually being granted. */
     do MUST(aios_authority_snapshot(authority,NULL,&c0,NULL)==AIOS_OK); while(c0.acquisitions<8);
@@ -281,6 +287,8 @@ static void arm_close_race(void) {
     CHECK(rc==AIOS_OK || rc==AIOS_BUSY);
     CHECK(aios_authority_snapshot(authority,NULL,&c0,NULL)==AIOS_OK);
     CHECK(aios_registry_counters(registry,&a0)==AIOS_OK);
+    for(volatile int spin=0;spin<100000;spin++){}
+    atomic_store(&stop,1);
     for(int i=0;i<WORKERS;i++)CHECK(pthread_join(w[i],NULL)==0);
     CHECK(aios_authority_snapshot(authority,NULL,&c1,NULL)==AIOS_OK);
     CHECK(aios_registry_counters(registry,&a1)==AIOS_OK);
