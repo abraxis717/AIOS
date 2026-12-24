@@ -5,10 +5,12 @@
 #include "aios/context.h"
 #include <string.h>
 
-typedef struct {aios_registry *registry;aios_memory *memory;aios_directory *directory;} services;
+typedef struct {
+    aios_registry *registry;aios_memory *memory;aios_directory *directory;aios_exchange *exchange;
+} services;
 static int attached(aios_authority *a,services *s) {
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-    *s=(services){a->registry,a->memory,a->directory};
+    *s=(services){a->registry,a->memory,a->directory,a->exchange};
     return aios_authority_unlock(a,s->registry?AIOS_OK:AIOS_INVALID);
 }
 int aios_context_admit(aios_authority *a,const aios_context_config *c,aios_drone *out) {
@@ -36,16 +38,18 @@ int aios_context_retire(aios_authority *a,aios_drone d) {
     int rc=attached(a,&s);if(rc!=AIOS_OK)return rc;
     rc=aios_registry_begin_retire(s.registry,d);if(rc!=AIOS_OK)return rc;
     if(s.memory)rc=aios_memory_context_close(s.memory,d,1);
-    if(rc==AIOS_OK && s.directory) {
-        rc=aios_directory_context_close(s.directory,d,1);
-        if(rc!=AIOS_OK && s.memory)(void)aios_memory_context_close(s.memory,d,0);
-    }
+    if(rc==AIOS_OK && s.directory)rc=aios_directory_context_close(s.directory,d,1);
+    if(rc==AIOS_OK && s.exchange)rc=aios_exchange_context_close(s.exchange,d,1);
     if(rc!=AIOS_OK) {
+        /* Opening what was not closed does nothing. */
+        if(s.directory)(void)aios_directory_context_close(s.directory,d,0);
+        if(s.memory)(void)aios_memory_context_close(s.memory,d,0);
         int u=aios_registry_end_retire(s.registry,d,0);
         return u==AIOS_OK?rc:u;
     }
     /* From here on it either succeeds or a lock has failed for good. */
-    if(s.directory)rc=aios_directory_context_drop(s.directory,d);
+    if(s.exchange)rc=aios_exchange_context_drop(s.exchange,d);
+    if(rc==AIOS_OK && s.directory)rc=aios_directory_context_drop(s.directory,d);
     if(rc==AIOS_OK && s.memory)rc=aios_memory_context_drop(s.memory,d);
     int u=aios_registry_end_retire(s.registry,d,rc==AIOS_OK);
     return rc==AIOS_OK?u:rc;

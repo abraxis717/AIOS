@@ -64,6 +64,10 @@ int aios_resource_acquire(aios_directory *,aios_resource,const aios_drone *holde
 /* No new reference from now on. AIOS_OK: destroyed. AIOS_BUSY: destroyed later,
  * by the release of its last reference. An unsealed resource is abandoned. */
 int aios_resource_retire(aios_directory *,const aios_drone *caller,aios_resource);
+/* Gives a resource that is not being retired to another owner (NULL: the
+ * application). References, those of the old owner included, are not affected. */
+int aios_resource_transfer(aios_directory *,const aios_drone *caller,aios_resource,
+                           const aios_drone *owner);
 
 /* The holder must be the one the reference was issued to (NULL: the
  * application), otherwise AIOS_FOREIGN. AIOS_BUSY: pinned. */
@@ -72,6 +76,11 @@ int aios_reference_release(aios_directory *,const aios_drone *holder,aios_refere
  * and rights contain. Needs AIOS_RIGHT_SHARE; works after retire. */
 int aios_reference_share(aios_directory *,const aios_drone *holder,aios_reference,
                          const aios_drone *receiver,uint32_t rights,aios_reference *);
+/* Moves the reference instead: holder has none afterwards and its handle turns
+ * stale, exactly when receiver gets the new one. Any refusal changes nothing.
+ * Same conditions as share, and AIOS_BUSY if it is pinned. */
+int aios_reference_transfer(aios_directory *,const aios_drone *holder,aios_reference,
+                            const aios_drone *receiver,uint32_t rights,aios_reference *);
 /* The pointer stays valid and the data unchanged until the reference is
  * released, so it may be kept and used without further calls. */
 int aios_reference_data(aios_directory *,aios_reference,const void **data,size_t *bytes);
@@ -89,6 +98,8 @@ typedef struct {
     uint32_t state,flags,public_rights,references;
 } aios_resource_info;
 int aios_resource_describe(aios_directory *,aios_resource,aios_resource_info *);
+/* What a reference received from somebody else refers to; check type before use. */
+int aios_reference_describe(aios_directory *,aios_reference,aios_resource *,aios_resource_info *);
 
 typedef struct {
     /* created = destroyed + resources; acquired = released + references. */
@@ -97,7 +108,7 @@ typedef struct {
     uint32_t resources,references,peak_resources,peak_references,pins;
 } aios_directory_stats;
 int aios_directory_get_stats(aios_directory *,aios_directory_stats *);
-/* AIOS_BUSY while a resource or reference exists. */
+/* AIOS_BUSY while a resource, a reference or an exchange exists. */
 int aios_directory_destroy(aios_directory *);
 #ifdef __cplusplus
 }

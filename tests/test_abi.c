@@ -6,6 +6,7 @@
 #include "aios/async.h"
 #include "aios/context.h"
 #include "aios/control.h"
+#include "aios/exchange.h"
 #include "aios/fms.h"
 #include "aios/host.h"
 #include "aios/ledger.h"
@@ -54,6 +55,13 @@ AT(aios_request_spec,after,48);
 SIZE(aios_completion,56);AT(aios_completion,outcome,48);
 SIZE(aios_async_stats,96);AT(aios_async_stats,pending,72);
 SIZE(aios_pool_direct_stats,48);
+/* Added in S6. */
+SIZE(aios_port,16);SIZE(aios_exchange_config,8);SIZE(aios_channel_config,40);
+SIZE(aios_message_spec,48);AT(aios_message_spec,tag,32);
+SIZE(aios_message,64);AT(aios_message,reference,40);
+SIZE(aios_publication_config,40);
+SIZE(aios_port_info,96);AT(aios_port_info,kind,72);
+SIZE(aios_exchange_stats,112);AT(aios_exchange_stats,messages_queued,96);
 #endif
 _Static_assert(AIOS_ABI_VERSION==1u,"ABI version");
 _Static_assert(AIOS_OK==0 && AIOS_REFUSED==1 && AIOS_BUSY==2 && AIOS_INVALID==-1 &&

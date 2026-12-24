@@ -115,6 +115,11 @@ int aios_registry_pin(aios_registry *r,aios_drone d){return count_up(r,d,0);}
 void aios_registry_unpin(aios_registry *r,aios_drone d){count_down(r,d,0);}
 int aios_registry_hold(aios_registry *r,aios_drone d){return count_up(r,d,1);}
 void aios_registry_unhold(aios_registry *r,aios_drone d){count_down(r,d,1);}
+int aios_registry_check(aios_registry *r,aios_drone d) {
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
+    entry *e;
+    return aios_registry_unlock(r,resolve(r,d,&e));
+}
 int aios_registry_begin_retire(aios_registry *r,aios_drone d) {
     int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
     entry *e;rc=resolve(r,d,&e);

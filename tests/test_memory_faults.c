@@ -1,14 +1,21 @@
-/* Every way creating the arena or the directory can fail, and handles at the end
+/* Every way creating the arena, the directory or the exchange can fail, and handles at the end
  * of their generations, on the fault-injecting core. */
 #include "support/aios_test.h"
 #include "support/test_rig.h"
 #include "support/fault_alloc.h"
+#include "aios/exchange.h"
 #include <string.h>
 
-#define GENERATIONS 4u       /* AIOS_RESOURCE_GENERATION_LIMIT in this build */
+#define GENERATIONS 4u       /* AIOS_RESOURCE_ and AIOS_EXCHANGE_GENERATION_LIMIT in this build */
+#define SEQUENCES 20u        /* AIOS_EXCHANGE_SEQUENCE_LIMIT */
 static int fail_mutex;
 static int (*mutex_create)(void *,void **);
-static int flaky_mutex(void *c,void **out){if(fail_mutex){*out=NULL;return -1;}return mutex_create(c,out);}
+static int mutexes_left=-1;                        /* then fail; -1: no limit */
+static int flaky_mutex(void *c,void **out) {
+    if(fail_mutex || !mutexes_left){*out=NULL;return -1;}
+    if(mutexes_left>0)mutexes_left--;
+    return mutex_create(c,out);
+}
 static void creation(void) {
     rig g;rig_open_base(&g,&(rig_config){.lanes=1,.contexts=1});
     const aios_memory_config c={MIB,8,0};const aios_directory_config dc={4,4};
@@ -71,6 +78,16 @@ static void mutexes(void) {
     fail_mutex=0;CHECK(aios_memory_create(&ops,&c,a,&m)==AIOS_OK);
     fail_mutex=1;CHECK(aios_directory_create(m,&(aios_directory_config){1,1},&d)==AIOS_INTERNAL && !d);
     fail_mutex=0;
+    /* The exchange has one of its own and one per port. */
+    CHECK(aios_directory_create(m,&(aios_directory_config){1,1},&d)==AIOS_OK);
+    for(int ok=0;ok<4;ok++) {
+        aios_exchange *x;mutexes_left=ok;
+        int rc=aios_exchange_create(d,&(aios_exchange_config){2,0},&x);
+        CHECK(ok<3?rc==AIOS_INTERNAL && !x:rc==AIOS_OK && aios_directory_destroy(d)==AIOS_BUSY &&
+              aios_exchange_destroy(x)==AIOS_OK);
+    }
+    mutexes_left=-1;
+    CHECK(aios_directory_destroy(d)==AIOS_OK);
     /* Ledger and registry cannot be pulled out from under it. */
     CHECK(aios_ledger_destroy(l)==AIOS_BUSY && aios_registry_destroy(r)==AIOS_BUSY && aios_authority_destroy(a)!=AIOS_OK);
     CHECK(aios_memory_destroy(m)==AIOS_OK);
@@ -127,8 +144,60 @@ static void pool(void) {
     CHECK(aios_pool_close(g.pool,AIOS_POOL_DRAIN)==AIOS_OK);
     rig_shut(&g);
 }
+static void exchange(void) {
+    rig_config c={.lanes=1,.contexts=1,.memory={MIB,32,0},.directory={4,8}};
+    rig g;rig_open_base(&g,&c);rig_capacity(&g,1);
+    aios_ledger_class before=rig_class(&g,AIOS_MEMORY_ALL),now;
+    long live=fault_alloc_live();
+    aios_exchange *x;const aios_exchange_config e={2,0};
+    for(long ok=0;ok<4;ok++) {
+        fault_alloc_fail_after(ok);
+        CHECK(aios_exchange_create(g.directory,&e,&x)==AIOS_NOMEM && !x);CLEAN();
+    }
+    fault_alloc_fail_after(-1);
+    CHECK(aios_exchange_create(g.directory,&e,&x)==AIOS_OK);
+    unsigned long total=fault_alloc_total();
+    /* Numbers end instead of starting again: messages first. */
+    aios_channel_config q;memset(&q,0,sizeof(q));q.capacity=1;
+    aios_port p,last;CHECK(aios_channel_create(x,&q,&p)==AIOS_OK);
+    aios_resource_spec s;memset(&s,0,sizeof(s));s.bytes=64;s.flags=AIOS_RESOURCE_TRANSIENT;
+    aios_resource r;aios_reference f;void *w;aios_message got;
+    CHECK(aios_resource_create(g.directory,&s,&r,&w)==AIOS_OK && aios_resource_seal(g.directory,NULL,r,&f)==AIOS_OK);
+    aios_message_spec m;memset(&m,0,sizeof(m));m.reference=&f;m.rights=3;uint64_t number;
+    for(uint64_t i=1;i<=SEQUENCES;i++) {
+        CHECK(aios_channel_send(x,p,NULL,&m,&number)==AIOS_OK && number==i);
+        CHECK(aios_channel_receive(x,p,NULL,NULL,0,&got)==AIOS_OK && got.sequence==i);
+        f=got.reference;
+    }
+    CHECK(aios_channel_send(x,p,NULL,&m,&number)==AIOS_OVERFLOW && !number);
+    /* The refused reference is still good, for a publication that ends likewise. */
+    aios_publication_config pc;memset(&pc,0,sizeof(pc));pc.retain=2;pc.rights=3;
+    aios_port news;CHECK(aios_publication_create(x,&pc,&news)==AIOS_OK);
+    for(uint64_t i=1;i<=SEQUENCES;i++) {
+        aios_reference copy;
+        CHECK(aios_reference_share(g.directory,NULL,f,NULL,3,&copy)==AIOS_OK);
+        CHECK(aios_publication_publish(x,news,NULL,copy,&number)==AIOS_OK && number==i);
+    }
+    CHECK(aios_publication_publish(x,news,NULL,f,&number)==AIOS_OVERFLOW);
+    CHECK(aios_publication_acquire_version(x,news,NULL,SEQUENCES,&got.reference)==AIOS_OK);
+    CHECK(aios_reference_release(g.directory,NULL,got.reference)==AIOS_OK && aios_reference_release(g.directory,NULL,f)==AIOS_OK);
+    CHECK(aios_port_destroy(x,NULL,news)==AIOS_OK && rig_directory(&g).resources==0);
+    /* Then the slot: used up, it is never issued again, and old handles stay stale. */
+    last=p;
+    for(uint32_t i=1;i<GENERATIONS;i++) {
+        CHECK(aios_port_destroy(x,NULL,p)==AIOS_OK);
+        CHECK(aios_channel_create(x,&q,&p)==AIOS_OK && p.slot==last.slot && p.generation==i+1);
+        CHECK(aios_port_close(x,NULL,last)==AIOS_STALE);last=p;
+    }
+    CHECK(aios_port_destroy(x,NULL,p)==AIOS_OK);
+    aios_port other;CHECK(aios_channel_create(x,&q,&other)==AIOS_OK && other.slot!=p.slot);
+    CHECK(aios_channel_create(x,&q,&p)==AIOS_BUSY && aios_port_destroy(x,NULL,other)==AIOS_OK);
+    CHECK(fault_alloc_total()==total);                 /* nothing came from the heap */
+    CHECK(aios_exchange_destroy(x)==AIOS_OK);CLEAN();
+    rig_shut_base(&g);
+}
 int main(void) {
-    creation();mutexes();generations();pool();
+    creation();mutexes();generations();pool();exchange();
     CHECK(fault_alloc_live()==0);
     SUITE_END("memory_faults");
     return 0;

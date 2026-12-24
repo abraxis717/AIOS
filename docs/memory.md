@@ -16,7 +16,7 @@ evicts anything by itself.
 | Shared immutable | `aios_resource_create` | A context or the application | Retired and last reference released |
 | Private context | `aios_memory_allocate`, inside the context's budget | One context | `aios_memory_free` or `aios_context_retire` |
 | Lane scratch | The pool | The lane whose ticket is held | Contraction, `aios_pool_trim`, pool destruction |
-| Communication | Channels (S6) | The channel | Channel destruction |
+| Communication | `aios_channel_create` | The channel | `aios_port_destroy` or its owner's retirement |
 | Runtime metadata | Create functions | The runtime | Destroy functions |
 
 A private budget is *reserved* when the context is admitted and becomes

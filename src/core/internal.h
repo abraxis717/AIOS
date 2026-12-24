@@ -4,6 +4,7 @@
 #include "aios/api.h"
 #include "aios/async.h"
 #include "aios/control.h"
+#include "aios/exchange.h"
 #include "aios/ledger.h"
 #include "aios/memory.h"
 #include "aios/pool.h"
@@ -56,14 +57,16 @@ struct aios_authority {
     aios_pool *pool;              /* notified of every capacity change */
     aios_memory *memory;          /* told when growth is permitted, and until when */
     aios_directory *directory;
+    aios_exchange *exchange;
     aios_control *control;
     aios_lane_slot lanes[];
 };
 
-/* Lock order: async, directory, authority, registry, memory, ledger, pool. The pool lock
-   is a leaf: nothing else is ever locked, allocated or called back while holding
-   it. No lock is held across an application callback or a memory operation of
-   the host, except the authority's across a clock read. */
+/* Lock order: async, exchange, port, directory, authority, registry, memory,
+   ledger, pool. The pool lock is a leaf: nothing else is ever locked, allocated
+   or called back while holding it. No lock is held across an application callback
+   or a memory operation of the host. The clock is read under the authority's lock
+   and, for a message with a time limit, the port's. */
 int aios_authority_lock(aios_authority *);
 /* Returns rc, or AIOS_INTERNAL (and poisons) if the unlock fails. */
 int aios_authority_unlock(aios_authority *,int rc);
@@ -88,6 +91,8 @@ int aios_registry_pin(aios_registry *,aios_drone);
 void aios_registry_unpin(aios_registry *,aios_drone);
 int aios_registry_hold(aios_registry *,aios_drone);
 void aios_registry_unhold(aios_registry *,aios_drone);
+/* The same answer, changing nothing. */
+int aios_registry_check(aios_registry *,aios_drone);
 /* AIOS_BUSY while pinned or busy. Afterwards nothing can pin or hold the drone
    until end_retire, which retires it (needs no holds left) or lets it stay. */
 int aios_registry_begin_retire(aios_registry *,aios_drone);
@@ -151,6 +156,13 @@ int aios_memory_context_drop(aios_memory *,aios_drone);
 int aios_directory_context_close(aios_directory *,aios_drone,int closing);
 int aios_directory_context_drop(aios_directory *,aios_drone);
 int aios_directory_context_count(aios_directory *,aios_drone,uint32_t *);
+int aios_exchange_context_close(aios_exchange *,aios_drone,int closing);
+int aios_exchange_context_drop(aios_exchange *,aios_drone);
+
+/* aios_reference_transfer; passing 0: without asking for AIOS_RIGHT_SHARE. */
+int aios_directory_move(aios_directory *,const aios_drone *from,aios_reference,const aios_drone *to,
+                        uint32_t rights,int passing,aios_reference *);
+aios_memory *aios_directory_memory(const aios_directory *);
 
 /* Task flag of the runtime's own services: done is called after the slot and the
    context have been released, and by nobody holding a ticket. */

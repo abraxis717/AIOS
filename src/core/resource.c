@@ -1,5 +1,5 @@
-/* Shared resource directory. Its lock is the outermost of all; memory is
- * allocated, protected and freed without it. */
+/* Shared resource directory. Memory is allocated, protected and freed without its
+ * lock. */
 #include "internal.h"
 #include <stdatomic.h>
 #include <string.h>
@@ -87,6 +87,22 @@ static void detach(aios_directory *d,aios_drone who) {
     if(!who.generation)return;
     if(!--d->accounts[who.slot].count)aios_registry_unhold(d->registry,who);
 }
+/* The references of a holder form a list. */
+static void link(aios_directory *d,uint32_t i) {
+    reference *f=&d->references[i];
+    f->next=f->prev=NONE;
+    if(!f->holder.generation)return;
+    account *c=&d->accounts[f->holder.slot];
+    f->next=c->first;c->first=i;
+    if(f->next!=NONE)d->references[f->next].prev=i;
+}
+static void unlink(aios_directory *d,uint32_t i) {
+    const reference *f=&d->references[i];
+    if(!f->holder.generation)return;
+    if(f->prev!=NONE)d->references[f->prev].next=f->next;
+    else d->accounts[f->holder.slot].first=f->next;
+    if(f->next!=NONE)d->references[f->next].prev=f->prev;
+}
 static int add_reference(aios_directory *d,uint32_t slot,aios_drone holder,uint32_t rights,
                          aios_reference *out) {
     if(d->free_reference==d->max_references)return AIOS_BUSY;
@@ -96,11 +112,7 @@ static int add_reference(aios_directory *d,uint32_t slot,aios_drone holder,uint3
     reference *f=&d->references[i];
     d->free_reference=f->next;
     *f=(reference){++d->next_serial,holder,slot,rights,0,NONE,NONE};
-    if(holder.generation) {
-        account *c=&d->accounts[holder.slot];
-        f->next=c->first;c->first=i;
-        if(f->next!=NONE)d->references[f->next].prev=i;
-    }
+    link(d,i);
     d->resources[slot].references++;
     d->stats.acquired++;
     if(++d->stats.references>d->stats.peak_references)d->stats.peak_references=d->stats.references;
@@ -125,11 +137,7 @@ static void erase_resource(aios_directory *d,resource *r,remains *left) {
 }
 static void remove_reference(aios_directory *d,uint32_t i,remains *left) {
     reference *f=&d->references[i];
-    if(f->holder.generation) {
-        if(f->prev!=NONE)d->references[f->prev].next=f->next;
-        else d->accounts[f->holder.slot].first=f->next;
-        if(f->next!=NONE)d->references[f->next].prev=f->prev;
-    }
+    unlink(d,i);
     resource *r=&d->resources[f->resource];
     r->references--;
     detach(d,f->holder);
@@ -249,14 +257,47 @@ int aios_resource_retire(aios_directory *d,const aios_drone *caller,aios_resourc
     int b=bury(d,&left);
     return b==AIOS_OK?rc:b;
 }
+int aios_resource_transfer(aios_directory *d,const aios_drone *caller,aios_resource id,
+                           const aios_drone *owner) {
+    if(!d || (owner && !owner->generation))return AIOS_INVALID;
+    int rc=lock(d);if(rc!=AIOS_OK)return rc;
+    resource *r=NULL;
+    rc=find_resource(d,id,&r);
+    if(rc==AIOS_OK) {
+        const account *c=r->owner.generation?&d->accounts[r->owner.slot]:NULL;
+        if(!permitted(r,caller))rc=AIOS_FOREIGN;
+        else if(r->state==AIOS_RESOURCE_RETIRING)rc=AIOS_REFUSED;
+        else if(r->state==SEALING || (c && c->closing))rc=AIOS_BUSY;
+        else rc=attach(d,identity(owner));
+        if(rc==AIOS_OK){detach(d,r->owner);r->owner=identity(owner);}
+    }
+    return unlock(d,rc);
+}
+static aios_resource_info info(const resource *r) {
+    return (aios_resource_info){r->type,r->bytes,r->owner,
+        r->state==SEALING?(uint32_t)AIOS_RESOURCE_BUILDING:r->state,r->flags,r->rights,r->references};
+}
 int aios_resource_describe(aios_directory *d,aios_resource id,aios_resource_info *out) {
     if(out)memset(out,0,sizeof(*out));
     if(!d || !out)return AIOS_INVALID;
     int rc=lock(d);if(rc!=AIOS_OK)return rc;
     resource *r=NULL;
     rc=find_resource(d,id,&r);
-    if(rc==AIOS_OK)*out=(aios_resource_info){r->type,r->bytes,r->owner,
-        r->state==SEALING?(uint32_t)AIOS_RESOURCE_BUILDING:r->state,r->flags,r->rights,r->references};
+    if(rc==AIOS_OK)*out=info(r);
+    return unlock(d,rc);
+}
+int aios_reference_describe(aios_directory *d,aios_reference id,aios_resource *which,aios_resource_info *out) {
+    if(out)memset(out,0,sizeof(*out));
+    if(which)memset(which,0,sizeof(*which));
+    if(!d || !out || !which)return AIOS_INVALID;
+    int rc=lock(d);if(rc!=AIOS_OK)return rc;
+    uint32_t i=0;
+    rc=find_reference(d,id,&i);
+    if(rc==AIOS_OK) {
+        uint32_t slot=d->references[i].resource;
+        *which=(aios_resource){d->id,slot,d->resources[slot].generation};
+        *out=info(&d->resources[slot]);
+    }
     return unlock(d,rc);
 }
 
@@ -293,6 +334,35 @@ int aios_reference_share(aios_directory *d,const aios_drone *holder,aios_referen
     }
     return unlock(d,rc);
 }
+int aios_directory_move(aios_directory *d,const aios_drone *from,aios_reference id,const aios_drone *to,
+                        uint32_t rights,int passing,aios_reference *out) {
+    memset(out,0,sizeof(*out));
+    if(!(rights&AIOS_RIGHT_READ) || (rights&~ALL_RIGHTS) || (to && !to->generation))return AIOS_INVALID;
+    int rc=lock(d);if(rc!=AIOS_OK)return rc;
+    uint32_t i=0;
+    rc=find_held(d,from,id,&i);
+    if(rc==AIOS_OK) {
+        reference *f=&d->references[i];
+        const account *c=f->holder.generation?&d->accounts[f->holder.slot]:NULL;
+        if(f->pins || (c && c->closing))rc=AIOS_BUSY;
+        else if(passing && !(f->rights&AIOS_RIGHT_SHARE))rc=AIOS_REFUSED;
+        else if(d->next_serial==UINT64_MAX)rc=AIOS_OVERFLOW;
+        else rc=attach(d,identity(to));
+        if(rc==AIOS_OK) {
+            unlink(d,i);detach(d,f->holder);
+            f->serial=++d->next_serial;f->holder=identity(to);f->rights&=rights;
+            link(d,i);
+            *out=(aios_reference){d->id,f->serial,i,f->rights};
+        } else d->stats.refusals++;
+    }
+    return unlock(d,rc);
+}
+int aios_reference_transfer(aios_directory *d,const aios_drone *holder,aios_reference id,
+                            const aios_drone *receiver,uint32_t rights,aios_reference *out) {
+    if(out)memset(out,0,sizeof(*out));
+    return d && out?aios_directory_move(d,holder,id,receiver,rights,1,out):AIOS_INVALID;
+}
+aios_memory *aios_directory_memory(const aios_directory *d){return d->memory;}
 int aios_reference_data(aios_directory *d,aios_reference id,const void **data,size_t *bytes) {
     if(data)*data=NULL;
     if(bytes)*bytes=0;
@@ -422,8 +492,9 @@ int aios_directory_destroy(aios_directory *d) {
     rc=unlock(d,d->stats.resources || d->stats.references?AIOS_BUSY:AIOS_OK);
     if(rc!=AIOS_OK)return rc;
     rc=aios_authority_lock(d->authority);if(rc!=AIOS_OK)return rc;
-    d->authority->directory=NULL;
-    rc=aios_authority_unlock(d->authority,AIOS_OK);if(rc!=AIOS_OK)return rc;
+    int needed=d->authority->exchange!=NULL;
+    if(!needed)d->authority->directory=NULL;
+    rc=aios_authority_unlock(d->authority,needed?AIOS_BUSY:AIOS_OK);if(rc!=AIOS_OK)return rc;
     dispose(d);
     return AIOS_OK;
 }

@@ -21,6 +21,7 @@ set(AIOS_CORE_SOURCES
   src/core/context.c
   src/core/control.c
   src/core/async.c
+  src/core/exchange.c
   src/core/pool.c
 )
 add_library(aios_core STATIC ${AIOS_CORE_SOURCES})
@@ -73,7 +74,8 @@ if(BUILD_TESTING)
   target_include_directories(aios_core_faultinject PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_compile_definitions(aios_core_faultinject PRIVATE
     AIOS_CALLOC=aios_test_calloc AIOS_FREE=aios_test_free
-    AIOS_REGISTRY_GENERATION_LIMIT=4u AIOS_RESOURCE_GENERATION_LIMIT=4u AIOS_LANE_GENERATION_LIMIT=1000u
+    AIOS_REGISTRY_GENERATION_LIMIT=4u AIOS_RESOURCE_GENERATION_LIMIT=4u
+    AIOS_EXCHANGE_GENERATION_LIMIT=4u AIOS_EXCHANGE_SEQUENCE_LIMIT=20u AIOS_LANE_GENERATION_LIMIT=1000u
     AIOS_PUBLISH_FAULT=aios_test_publish_fault)
   target_compile_options(aios_core_faultinject PRIVATE ${AIOS_WARNINGS})
 
@@ -113,13 +115,16 @@ if(BUILD_TESTING)
   aios_add_test(control aios_posix tests/support/test_rig.c)
   aios_add_test(async aios_posix tests/support/test_rig.c)
   aios_add_test(async_stress aios_posix tests/support/test_rig.c)
+  aios_add_test(exchange aios_posix tests/support/test_rig.c)
+  aios_add_test(exchange_stress aios_posix tests/support/test_rig.c)
   aios_add_test(abi aios_posix)
   aios_add_test(timing aios_posix)
   aios_add_test(runtime_timing aios_posix)
   aios_add_test(memory_timing aios_posix tests/support/test_rig.c)
   aios_add_test(async_timing aios_posix tests/support/test_rig.c)
+  aios_add_test(exchange_timing aios_posix tests/support/test_rig.c)
   # Alone, so that other suites are not measured with it.
-  set_tests_properties(timing runtime_timing memory_timing async_timing PROPERTIES RUN_SERIAL ON)
+  set_tests_properties(timing runtime_timing memory_timing async_timing exchange_timing PROPERTIES RUN_SERIAL ON)
   aios_add_test(adapters aios_core)
   target_link_libraries(test_adapters PRIVATE aios_host_normalize)
   target_include_directories(test_adapters PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -148,7 +153,7 @@ if(BUILD_TESTING)
   # Every public header compiles on its own as strict C11, and as C++ when a
   # C++ compiler is available.
   set(header_sources)
-  foreach(header api async context control fms host ledger memory pool resource)
+  foreach(header api async context control exchange fms host ledger memory pool resource)
     set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/${header}.c)
     file(WRITE ${source}.in "#include \"aios/${header}.h\"\nint aios_header_${header};\n")
     configure_file(${source}.in ${source} COPYONLY)
@@ -163,7 +168,7 @@ if(BUILD_TESTING)
     enable_language(CXX)
     set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/all.cpp)
     file(WRITE ${source}.in
-      "#include \"aios/api.h\"\n#include \"aios/async.h\"\n#include \"aios/context.h\"\n#include \"aios/control.h\"\n#include \"aios/memory.h\"\n#include \"aios/resource.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\n#include \"aios/ledger.h\"\n#include \"aios/pool.h\"\nint aios_headers_cxx;\n")
+      "#include \"aios/api.h\"\n#include \"aios/async.h\"\n#include \"aios/context.h\"\n#include \"aios/exchange.h\"\n#include \"aios/control.h\"\n#include \"aios/memory.h\"\n#include \"aios/resource.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\n#include \"aios/ledger.h\"\n#include \"aios/pool.h\"\nint aios_headers_cxx;\n")
     configure_file(${source}.in ${source} COPYONLY)
     add_library(aios_header_check_cxx OBJECT ${source})
     target_include_directories(aios_header_check_cxx PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
