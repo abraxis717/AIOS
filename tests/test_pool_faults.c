@@ -46,7 +46,7 @@ static void test_creation(void) {
         CHECK(fault_alloc_live()==live); \
         CHECK(atomic_load(&rig_threads_created)==atomic_load(&rig_threads_joined)); \
     } while(0)
-    for(long ok=0;ok<4;ok++){fault_alloc_fail_after(ok);FAILS(AIOS_NOMEM);}
+    for(long ok=0;ok<6;ok++){fault_alloc_fail_after(ok);FAILS(AIOS_NOMEM);}
     fault_alloc_fail_after(-1);
     for(int t=0;t<3;t++){atomic_store(&rig_fail_thread,t);FAILS(AIOS_INTERNAL);}
     atomic_store(&rig_fail_thread,-1);

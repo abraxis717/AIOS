@@ -3,7 +3,9 @@
 #define AIOS_CORE_INTERNAL_H
 #include "aios/api.h"
 #include "aios/ledger.h"
+#include "aios/memory.h"
 #include "aios/pool.h"
+#include "aios/resource.h"
 #include <stddef.h>
 #include <stdlib.h>
 
@@ -17,7 +19,9 @@ void AIOS_FREE(void *pointer);
 #define AIOS_FREE free
 #endif
 
-typedef struct {uint32_t generation,pins;int resident,busy;} aios_registry_entry;
+/* pins: work and memory the application must finish itself. holds: what runtime
+   services keep for the context and aios_context_retire gives back. */
+typedef struct {uint32_t generation,pins,holds;int resident,busy,retiring;} aios_registry_entry;
 struct aios_registry {
     aios_platform platform;void *mutex;aios_registry_entry *entries;
     uint32_t capacity,count;uint64_t identity;
@@ -48,11 +52,15 @@ struct aios_authority {
     uint64_t last_admission_ns;
     aios_ledger *ledger;          /* the one ledger accounted by the FMS */
     aios_pool *pool;              /* notified of every capacity change */
+    aios_memory *memory;          /* told when growth is permitted, and until when */
+    aios_directory *directory;
     aios_lane_slot lanes[];
 };
 
-/* Lock order: authority, registry, ledger, pool. The pool lock is a leaf: nothing
-   else is ever locked, allocated or called back while holding it. */
+/* Lock order: directory, authority, registry, memory, ledger, pool. The pool lock
+   is a leaf: nothing else is ever locked, allocated or called back while holding
+   it. No lock is held across an application callback or a memory operation of
+   the host, except the authority's across a clock read. */
 int aios_authority_lock(aios_authority *);
 /* Returns rc, or AIOS_INTERNAL (and poisons) if the unlock fails. */
 int aios_authority_unlock(aios_authority *,int rc);
@@ -62,9 +70,29 @@ int aios_authority_apply_locked(aios_authority *,const aios_entitlement *,uint64
    observed time, if anything was ever published. */
 int aios_authority_revoke_locked(aios_authority *);
 
-/* Pinned drones cannot be retired. AIOS_STALE or AIOS_FOREIGN if not resident. */
+/* Caller holds the authority lock. Advances the latest observed time to the
+   caller's time (AIOS_STALE if older), or to the platform clock for NULL. */
+int aios_authority_time_locked(aios_authority *,const uint64_t *supplied,uint64_t *now);
+/* Caller holds the authority lock. Until when memory may grow; 0: not at all. */
+uint64_t aios_authority_growth_locked(const aios_authority *);
+
+/* Pinned drones cannot be retired. AIOS_STALE or AIOS_FOREIGN if not resident,
+   AIOS_BUSY if being retired. */
 int aios_registry_pin(aios_registry *,aios_drone);
 void aios_registry_unpin(aios_registry *,aios_drone);
+int aios_registry_hold(aios_registry *,aios_drone);
+void aios_registry_unhold(aios_registry *,aios_drone);
+/* AIOS_BUSY while pinned or busy. Afterwards nothing can pin or hold the drone
+   until end_retire, which retires it (needs no holds left) or lets it stay. */
+int aios_registry_begin_retire(aios_registry *,aios_drone);
+int aios_registry_end_retire(aios_registry *,aios_drone,int retire);
+/* Admission at the platform clock. */
+int aios_registry_admit_clocked(aios_registry *,aios_drone *);
+
+/* Bytes of bookkeeping behind an object. */
+uint64_t aios_authority_footprint(const aios_authority *);
+uint64_t aios_registry_footprint(const aios_registry *);
+uint64_t aios_ledger_footprint(const aios_ledger *);
 
 /* Acquire at the platform clock, read under the lock so that racing callers
    cannot present their times out of order. */
@@ -79,12 +107,44 @@ void aios_pool_notify_locked(aios_pool *,uint32_t open_lanes);
 
 /* Reserve for the runtime itself: bounded by the ledger limit only. */
 int aios_ledger_take(aios_ledger *,uint32_t memory_class,uint64_t bytes,aios_reservation *);
-/* Usage, and the bytes still held that were committed since the latest settled
-   publication: the sample behind the next one may predate them. */
-int aios_ledger_observe(aios_ledger *,aios_ledger_usage *,uint64_t *fresh);
+/* aios_ledger_reserve at the platform clock. An owner is held, not pinned. */
+int aios_ledger_reserve_clocked(aios_ledger *,uint32_t memory_class,const aios_drone *owner,
+                                uint64_t bytes,aios_reservation *);
+/* Use part of a reservation as committed memory, and give it back. A reservation
+   in partial use can be neither committed nor rolled back. */
+int aios_ledger_draw(aios_ledger *,const aios_reservation *,uint64_t bytes);
+int aios_ledger_undraw(aios_ledger *,const aios_reservation *,uint64_t bytes);
+/* Usage by class and in total, and the bytes still held that were committed
+   since the latest settled publication: the sample behind the next one may
+   predate them. */
+int aios_ledger_observe(aios_ledger *,aios_ledger_class held[AIOS_MEMORY_CLASS_COUNT+1],uint64_t *fresh);
 /* The publication based on the latest observation succeeded: the most bytes the
    ledger may hold under it. The authority lock keeps the two calls paired. */
 int aios_ledger_settle(aios_ledger *,uint64_t budget);
+
+/* Memory for the runtime's own services. Charged to the ledger as a block of its
+   own; by default only under a publication with room, and zeroed. */
+#define AIOS_TAKE_WHOLE_PAGES 1    /* aligned and rounded to the adapter's unit */
+#define AIOS_TAKE_UNENTITLED  2    /* bounded by the ledger limit only */
+#define AIOS_TAKE_UNDEFINED   4    /* not zeroed */
+int aios_memory_take(aios_memory *,uint32_t memory_class,size_t bytes,size_t alignment,int flags,
+                     aios_block *,void **address);
+int aios_memory_give(aios_memory *,aios_block);
+int aios_memory_can_protect(const aios_memory *);
+/* The range must have been taken as whole pages. */
+int aios_memory_protect(aios_memory *,void *address,uint64_t bytes,int read_only);
+/* Caller holds the authority lock. */
+void aios_memory_notify_locked(aios_memory *,uint64_t growth_until);
+aios_ledger *aios_memory_ledger(const aios_memory *);
+aios_authority *aios_memory_authority(const aios_memory *);
+
+/* Parts of aios_context_retire. close(1): AIOS_BUSY if something is pinned, else
+   refuses new blocks, references and pins until close(0) or drop. */
+int aios_memory_context_close(aios_memory *,aios_drone,int closing);
+int aios_memory_context_drop(aios_memory *,aios_drone);
+int aios_directory_context_close(aios_directory *,aios_drone,int closing);
+int aios_directory_context_drop(aios_directory *,aios_drone);
+int aios_directory_context_count(aios_directory *,aios_drone,uint32_t *);
 
 /* Largest accepted lane capacity. */
 #define AIOS_LANE_CAPACITY_LIMIT 4096u

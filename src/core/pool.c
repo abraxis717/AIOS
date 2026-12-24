@@ -20,18 +20,24 @@ typedef struct {
 } slot;
 typedef struct {uint32_t last,unfinished;} stream;    /* one per registry slot */
 
-/* Scratch is a header followed by the caller-visible block. The header keeps the
- * block on a vector boundary: max_align_t is only 8 bytes on arm64 macOS, less
- * than the allocator provides and vector types need. */
+/* Scratch belongs to an execution lane, not to a context or a worker. Whoever
+ * holds the lane's ticket takes the buffer out of its place and puts it back
+ * before retiring the ticket; reclamation takes it the same way. So a buffer is
+ * with exactly one of them, and the usual case needs no lock.
+ *
+ * From the heap a buffer is a header followed by the caller-visible block. The
+ * header keeps the block on a vector boundary: max_align_t is only 8 bytes on
+ * arm64 macOS, less than the allocator provides and vector types need. From an
+ * arena the header is separate, and part of the pool's metadata. */
 #define SCRATCH_ALIGN 16
-union buffer;
-typedef struct {union buffer *next;aios_reservation held;} buffer_header;
+typedef struct {void *address;aios_reservation held;aios_block block;} buffer_header;
 typedef union buffer {
     buffer_header h;
     max_align_t align;
     unsigned char pad[(sizeof(buffer_header)+SCRATCH_ALIGN-1)/SCRATCH_ALIGN*SCRATCH_ALIGN];
 } buffer;
 _Static_assert(sizeof(buffer)%SCRATCH_ALIGN==0,"scratch follows the header");
+typedef _Atomic(buffer*) place;
 
 struct aios_pool {
     aios_platform platform;
@@ -40,10 +46,14 @@ struct aios_pool {
     aios_authority *authority;
     aios_registry *registry;
     aios_ledger *ledger;
+    aios_memory *memory;            /* scratch comes from its arena, if any */
     aios_reservation metadata;
     void *mutex,*work,*finished;    /* work: workers. finished: waiters */
     slot *slots;stream *streams;void **threads;
-    buffer *idle;
+    place *scratch;                 /* one per lane; NULL: none, or in use */
+    buffer *headers;                /* one per lane, for scratch from an arena */
+    unsigned char *leaving;         /* under the lock: being freed by a reclaimer */
+    uint32_t lanes;
     uint64_t id,next_serial,next_order;
     list ready;
     uint32_t capacity,contexts,free_slot,started;
@@ -103,12 +113,18 @@ static int can_claim(const aios_pool *p) {
     return p->ready.head!=NONE && !p->stalled && !p->cancelling &&
            p->stats.running<p->open_lanes;
 }
+/* Only asked while there is excess, after a contraction. */
+static uint32_t idle_scratch(const aios_pool *p) {
+    uint32_t n=0;
+    for(uint32_t i=0;i<p->lanes;i++)n+=atomic_load_explicit(&p->scratch[i],memory_order_relaxed)!=NULL;
+    return n;
+}
 static int excess_scratch(const aios_pool *p) {
-    return p->idle && p->stats.scratch_total>p->open_lanes;
+    return p->stats.scratch_total>p->open_lanes;
 }
 /* One worker is enough: each claim wakes the next while more can be claimed. */
 static void wake_worker(aios_pool *p) {
-    if(p->stats.workers_parked && (can_claim(p) || excess_scratch(p)))
+    if(p->stats.workers_parked && (can_claim(p) || (excess_scratch(p) && idle_scratch(p))))
         (void)p->ops.cond_signal(p->ops.context,p->work);
 }
 /* The task leaves the pool. Its successor in an ordered stream becomes ready. */
@@ -157,10 +173,16 @@ static int finish_cancelled(aios_pool *p,uint32_t i) {
 
 /* --- scratch ------------------------------------------------------------ */
 static void scratch_free(aios_pool *p,buffer *b) {
+    if(p->memory){(void)aios_memory_give(p->memory,b->h.block);return;}
     if(p->ledger)(void)aios_ledger_release(p->ledger,&b->h.held);
     AIOS_FREE(b);
 }
-static buffer *scratch_new(aios_pool *p) {
+static buffer *scratch_new(aios_pool *p,uint32_t lane) {
+    if(p->memory) {
+        buffer *b=&p->headers[lane];
+        return aios_memory_take(p->memory,AIOS_MEMORY_LANE_SCRATCH,p->config.scratch_bytes,0,
+            AIOS_TAKE_UNENTITLED|AIOS_TAKE_UNDEFINED,&b->h.block,&b->h.address)==AIOS_OK?b:NULL;
+    }
     size_t bytes=sizeof(buffer)+p->config.scratch_bytes;
     aios_reservation held;memset(&held,0,sizeof(held));
     if(p->ledger && aios_ledger_take(p->ledger,AIOS_MEMORY_LANE_SCRATCH,bytes,&held)!=AIOS_OK)
@@ -171,34 +193,41 @@ static buffer *scratch_new(aios_pool *p) {
         return NULL;
     }
     if(p->ledger)(void)aios_ledger_commit(p->ledger,&held);
-    b->h.held=held;
+    b->h.held=held;b->h.address=b+1;
     return b;
 }
-/* Called by a lane holding a ticket. */
-static buffer *scratch_get(aios_pool *p) {
-    if(lock(p)!=AIOS_OK)return NULL;
-    buffer *b=p->idle;
-    if(b){p->idle=b->h.next;p->stats.scratch_idle--;}
-    if(unlock(p,AIOS_OK)!=AIOS_OK)return NULL;
+/* Called by the holder of the lane's ticket. */
+static buffer *scratch_get(aios_pool *p,uint32_t lane) {
+    buffer *b=atomic_exchange(&p->scratch[lane],NULL);
     if(b)return b;
-    b=scratch_new(p);
+    /* An arena header may still be with a reclaiming thread: it counts the
+       buffer out only when it is done with it. */
+    if(lock(p)!=AIOS_OK)return NULL;
+    int ours=!p->leaving[lane];
+    if(unlock(p,AIOS_OK)!=AIOS_OK)return NULL;
+    if(ours)b=scratch_new(p,lane);
     if(lock(p)!=AIOS_OK){if(b)scratch_free(p,b);return NULL;}
     if(b){p->stats.scratch_total++;p->stats.scratch_created++;}
     else p->stats.scratch_failures++;
     (void)unlock(p,AIOS_OK);
     return b;
 }
-/* Frees idle buffers beyond keep. The lock is held on entry and exit, and
-   released meanwhile. */
-static int scratch_trim(aios_pool *p,int all) {
-    while(p->idle && (all || excess_scratch(p))) {
-        buffer *b=p->idle;
-        p->idle=b->h.next;
-        p->stats.scratch_idle--;p->stats.scratch_total--;p->stats.scratch_reclaimed++;
+static void scratch_put(aios_pool *p,uint32_t lane,buffer *b){if(b)atomic_store(&p->scratch[lane],b);}
+/* Frees idle buffers: all, or those beyond the open lanes. The lock is held on
+   entry and exit, and released meanwhile. freed counts them. */
+static int scratch_trim(aios_pool *p,int all,uint32_t *freed) {
+    *freed=0;
+    for(uint32_t lane=p->lanes;lane-->0 && (all || excess_scratch(p));) {
+        buffer *b=atomic_exchange(&p->scratch[lane],NULL);
+        if(!b)continue;
+        p->leaving[lane]=1;
         int rc=unlock(p,AIOS_OK);
         scratch_free(p,b);
         if(rc!=AIOS_OK)return rc;
         rc=lock(p);if(rc!=AIOS_OK)return rc;
+        p->leaving[lane]=0;(*freed)++;
+        p->stats.scratch_total--;p->stats.scratch_reclaimed++;
+        p->epoch++;p->stalled=0;     /* a lane may have been waiting for this */
     }
     return AIOS_OK;
 }
@@ -214,7 +243,7 @@ static int run_claimed(aios_pool *p,uint32_t i) {
     aios_ticket ticket;uint64_t lane_generation;
     buffer *b=NULL;
     int granted=aios_authority_acquire_clocked(p->authority,s->task.width,&ticket,&lane_generation);
-    if(granted==AIOS_OK && p->config.scratch_bytes && !(b=scratch_get(p))) {
+    if(granted==AIOS_OK && p->config.scratch_bytes && !(b=scratch_get(p,ticket.reserved))) {
         (void)aios_authority_retire_quiet(p->authority,&ticket,0);
         granted=AIOS_NOMEM;
     }
@@ -237,7 +266,7 @@ static int run_claimed(aios_pool *p,uint32_t i) {
     view.context=s->task.context;view.task=id_of(p,i,s->serial);
     view.ticket_serial=ticket.serial;view.lane_generation=lane_generation;
     view.lane=ticket.reserved;view.width=ticket.width;view.attempt=++s->attempt;
-    if(b){view.scratch=b+1;view.scratch_bytes=p->config.scratch_bytes;}
+    if(b){view.scratch=b->h.address;view.scratch_bytes=p->config.scratch_bytes;}
     view.control=&s->cancel;
     int code=s->task.run(s->task.user,&view);
 
@@ -251,12 +280,11 @@ static int run_claimed(aios_pool *p,uint32_t i) {
     int terminal=code<=AIOS_TASK_DONE;
     aios_task_outcome outcome=code==AIOS_TASK_DONE?AIOS_TASK_COMPLETED:AIOS_TASK_FAILED;
     if(terminal)announce(p,i,outcome,code);                /* still on its lane */
+    scratch_put(p,ticket.reserved,b);
     (void)aios_authority_retire_quiet(p->authority,&ticket,operations);
     if(terminal)aios_registry_unpin(p->registry,s->task.context);
 
-    rc=lock(p);
-    if(rc!=AIOS_OK){if(b)scratch_free(p,b);return rc;}
-    if(b){b->h.next=p->idle;p->idle=b;p->stats.scratch_idle++;}
+    rc=lock(p);if(rc!=AIOS_OK)return rc;
     p->stats.running--;p->stats.runs++;p->stats.operations+=operations;
     if(violation)p->stats.contract_violations++;
     p->epoch++;p->stalled=0;                               /* a lane is free */
@@ -280,8 +308,11 @@ static void worker(void *argument) {
     if(lock(p)!=AIOS_OK)return;
     for(;;) {
         if(excess_scratch(p)) {
-            if(scratch_trim(p,0)!=AIOS_OK)return;
-        } else if(can_claim(p)) {
+            uint32_t freed;
+            if(scratch_trim(p,0,&freed)!=AIOS_OK)return;
+            if(freed)continue;       /* the rest is in use: its lanes come here later */
+        }
+        if(can_claim(p)) {
             uint32_t i=p->ready.head;
             ready_remove(p,i);
             p->slots[i].state=AIOS_TASK_STATE_RUNNING;
@@ -323,11 +354,15 @@ static void stop_workers(aios_pool *p,int *rc) {
     }
 }
 static void dispose(aios_pool *p) {
-    while(p->idle){buffer *b=p->idle;p->idle=b->h.next;scratch_free(p,b);}
+    for(uint32_t i=0;p->scratch && i<p->lanes;i++) {
+        buffer *b=atomic_exchange(&p->scratch[i],NULL);
+        if(b)scratch_free(p,b);
+    }
     if(p->metadata.serial)(void)aios_ledger_release(p->ledger,&p->metadata);
     if(p->finished)p->ops.cond_destroy(p->ops.context,p->finished);
     if(p->work)p->ops.cond_destroy(p->ops.context,p->work);
     if(p->mutex)p->platform.mutex_destroy(p->platform.context,p->mutex);
+    AIOS_FREE(p->leaving);AIOS_FREE(p->headers);AIOS_FREE(p->scratch);
     AIOS_FREE(p->threads);AIOS_FREE(p->streams);AIOS_FREE(p->slots);AIOS_FREE(p);
 }
 /* Ledger and registry stay bound while the pool is attached. */
@@ -336,7 +371,7 @@ static int attach(aios_pool *p,aios_authority *a) {
     if(a->poisoned)rc=AIOS_INTERNAL;
     else if(a->closing)rc=AIOS_REFUSED;
     else if(a->pool)rc=AIOS_BUSY;
-    else if(a->registry!=p->registry || a->ledger!=p->ledger)rc=AIOS_BUSY;
+    else if(a->registry!=p->registry || a->ledger!=p->ledger || a->memory!=p->memory)rc=AIOS_BUSY;
     else {a->pool=p;p->open_lanes=aios_authority_open_lanes_locked(a);}
     int u=aios_authority_unlock(a,rc);
     if(u!=AIOS_OK && rc==AIOS_OK)a->pool=NULL;
@@ -356,7 +391,7 @@ int aios_pool_create(const aios_thread_ops *ops,const aios_pool_config *c,
        c->queue_capacity>MAX_TASKS || c->deferrable_capacity>MAX_TASKS ||
        c->scratch_bytes>SIZE_MAX-sizeof(buffer))return AIOS_INVALID;
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-    aios_registry *r=a->registry;aios_ledger *l=a->ledger;
+    aios_registry *r=a->registry;aios_ledger *l=a->ledger;aios_memory *m=a->memory;
     rc=aios_authority_unlock(a,r?AIOS_OK:AIOS_INVALID);
     if(rc!=AIOS_OK)return rc;
 
@@ -364,17 +399,23 @@ int aios_pool_create(const aios_thread_ops *ops,const aios_pool_config *c,
     p->platform=a->platform;p->ops=*ops;p->config=*c;
     p->authority=a;p->registry=r;
     p->capacity=c->queue_capacity+c->deferrable_capacity;p->contexts=r->capacity;
+    p->memory=m;p->lanes=a->capacity;
     p->ready=(list){NONE,NONE};
     rc=AIOS_NOMEM;
     if(!(p->slots=AIOS_CALLOC(p->capacity,sizeof(slot))) ||
        !(p->streams=AIOS_CALLOC(p->contexts,sizeof(stream))) ||
-       !(p->threads=AIOS_CALLOC(c->workers,sizeof(void*))))goto fail;
+       !(p->threads=AIOS_CALLOC(c->workers,sizeof(void*))) ||
+       !(p->scratch=AIOS_CALLOC(p->lanes,sizeof(place))) ||
+       !(p->leaving=AIOS_CALLOC(p->lanes,1)) ||
+       (m && !(p->headers=AIOS_CALLOC(p->lanes,sizeof(buffer)))))goto fail;
     for(uint32_t i=0;i<p->capacity;i++)p->slots[i].next=i+1;
     for(uint32_t i=0;i<p->contexts;i++)p->streams[i].last=NONE;
+    for(uint32_t i=0;i<p->lanes;i++)atomic_init(&p->scratch[i],NULL);
     if(l) {
         rc=aios_ledger_take(l,AIOS_MEMORY_RUNTIME_METADATA,
             sizeof(*p)+(uint64_t)p->capacity*sizeof(slot)+(uint64_t)p->contexts*sizeof(stream)+
-            (uint64_t)c->workers*sizeof(void*),&p->metadata);
+            (uint64_t)c->workers*sizeof(void*)+
+            (uint64_t)p->lanes*(sizeof(place)+1+(m?sizeof(buffer):0)),&p->metadata);
         if(rc!=AIOS_OK)goto fail;
         p->ledger=l;
         (void)aios_ledger_commit(l,&p->metadata);
@@ -537,11 +578,14 @@ int aios_pool_get_stats(aios_pool *p,aios_pool_stats *out) {
     if(!out)return AIOS_INVALID;
     int rc=enter(p);if(rc!=AIOS_OK)return rc;
     *out=p->stats;out->workers=p->config.workers;
+    out->scratch_idle=idle_scratch(p);
     return unlock(p,AIOS_OK);
 }
 int aios_pool_trim(aios_pool *p) {
     int rc=enter(p);if(rc!=AIOS_OK)return rc;
-    rc=scratch_trim(p,1);if(rc!=AIOS_OK)return rc;
+    uint32_t freed;
+    rc=scratch_trim(p,1,&freed);if(rc!=AIOS_OK)return rc;
+    wake_worker(p);                      /* a lane may have found its buffer leaving */
     return unlock(p,AIOS_OK);
 }
 int aios_pool_close(aios_pool *p,aios_pool_close_mode mode) {

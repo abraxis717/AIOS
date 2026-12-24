@@ -44,7 +44,8 @@ typedef struct {
     uint32_t width;                /* granted: at most the requested width */
     uint32_t attempt;              /* 1 on the first run of the task */
     uint32_t operations;           /* out: operations performed, <= width */
-    void *scratch;                 /* 16-byte aligned if the allocator is; undefined contents */
+    void *scratch;                 /* undefined contents; 64-byte aligned from an arena,
+                                      else as the allocator, at most 16 */
     size_t scratch_bytes;
     const void *control;           /* private */
 } aios_lane_view;
@@ -100,7 +101,8 @@ typedef struct {
 
 /* The authority needs a bound registry and a platform clock. One pool per
  * authority. All threads and bookkeeping are created here; nothing is created
- * per task. A bound ledger accounts the pool's metadata and scratch. */
+ * per task. A bound ledger accounts the pool's metadata and scratch. With an
+ * aios_memory attached to the authority, scratch comes from its arena. */
 int aios_pool_create(const aios_thread_ops *,const aios_pool_config *,
                      aios_authority *,aios_pool **);
 /* Accepted regardless of entitlement; it runs once entitled. AIOS_BUSY is
