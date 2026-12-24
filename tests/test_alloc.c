@@ -1,0 +1,74 @@
+/* Allocation failure cleanup and generation exhaustion. Links the
+   fault-injecting core build (small registry generation limit). */
+#include "aios/api.h"
+#include "support/aios_test.h"
+#include "support/test_platform.h"
+#include "support/fault_alloc.h"
+
+#define GENERATION_LIMIT 4u
+static test_platform tp;
+static void test_allocation_failures(void) {
+    aios_platform p=test_platform_init(&tp);
+    aios_authority *a=(aios_authority*)1;
+    fault_alloc_fail_after(0);
+    CHECK(aios_authority_create(&p,&a)==AIOS_NOMEM && a==NULL);
+    aios_registry *r=(aios_registry*)1;
+    for(long ok=0;ok<2;ok++){          /* each registry allocation in turn */
+        fault_alloc_fail_after(ok);
+        CHECK(aios_registry_create(&p,8,&r)==AIOS_NOMEM && r==NULL);
+        CHECK(fault_alloc_live()==0);
+    }
+    CHECK(atomic_load(&tp.mutex_created)==0);
+    /* A mutex failure after allocation releases the allocations. */
+    fault_alloc_fail_after(-1);
+    tp.fail_create=1;CHECK(aios_authority_create(&p,&a)==AIOS_INTERNAL);
+    tp.fail_create=1;CHECK(aios_registry_create(&p,8,&r)==AIOS_INTERNAL);
+    CHECK(fault_alloc_live()==0);
+}
+static void test_hot_path_does_not_allocate(void) {
+    aios_platform p=test_platform_init(&tp);
+    aios_authority *a=NULL;aios_registry *r=NULL;
+    CHECK(aios_authority_create(&p,&a)==AIOS_OK);
+    CHECK(aios_registry_create(&p,2,&r)==AIOS_OK);
+    aios_entitlement e={1,100,1000,0,2,1,4,1,0};
+    CHECK(aios_authority_publish(a,&e,100)==AIOS_OK);
+    unsigned long before=fault_alloc_total();
+    fault_alloc_fail_after(0);
+    for(int i=0;i<256;i++){
+        aios_ticket t;aios_drone d;
+        CHECK(aios_authority_acquire(a,100,4,&t)==AIOS_OK);
+        CHECK(aios_authority_retire(a,&t,4)==AIOS_OK);
+        if(i<(int)GENERATION_LIMIT){
+            CHECK(aios_registry_admit(r,2,&d)==AIOS_OK);
+            CHECK(aios_registry_retire(r,d)==AIOS_OK);
+        }
+    }
+    CHECK(fault_alloc_total()==before);
+    fault_alloc_fail_after(-1);
+    CHECK(aios_authority_close(a)==AIOS_OK && aios_authority_destroy(a)==AIOS_OK);
+    CHECK(aios_registry_destroy(r)==AIOS_OK);
+    CHECK(fault_alloc_live()==0);
+}
+static void test_generation_exhaustion(void) {
+    aios_platform p=test_platform_init(&tp);
+    aios_registry *r=NULL;
+    CHECK(aios_registry_create(&p,2,&r)==AIOS_OK);
+    aios_drone first={0},d;
+    unsigned admitted=0;
+    while(aios_registry_admit(r,2,&d)==AIOS_OK){
+        CHECK(d.generation>=1 && d.generation<=GENERATION_LIMIT);
+        if(!admitted)first=d;
+        admitted++;
+        CHECK(aios_registry_retire(r,d)==AIOS_OK);
+        CHECK(admitted<=2*GENERATION_LIMIT);
+    }
+    CHECK(admitted==2*GENERATION_LIMIT);   /* both slots retired for good */
+    CHECK(aios_registry_retire(r,first)==AIOS_STALE);
+    CHECK(aios_registry_destroy(r)==AIOS_OK);
+    CHECK(fault_alloc_live()==0);
+}
+int main(void) {
+    test_allocation_failures();test_hot_path_does_not_allocate();test_generation_exhaustion();
+    SUITE_END("allocation");
+    return 0;
+}

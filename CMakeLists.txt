@@ -5,11 +5,12 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 include(CTest)
 find_package(Threads REQUIRED)
-add_library(aios_core STATIC
+set(AIOS_CORE_SOURCES
   src/core/governor.c
   src/core/authority.c
   src/core/registry.c
 )
+add_library(aios_core STATIC ${AIOS_CORE_SOURCES})
 target_include_directories(aios_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 if(MSVC)
   target_compile_options(aios_core PRIVATE /W4)
@@ -23,10 +24,38 @@ if(NOT MSVC)
   target_compile_options(aios_posix PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 if(BUILD_TESTING)
+  set(AIOS_WARNINGS)
+  if(NOT MSVC)
+    set(AIOS_WARNINGS -Wall -Wextra -Wpedantic -Werror)
+  endif()
+  # A second build of the same core sources with a fault-injecting allocator
+  # and a small registry generation limit.
+  add_library(aios_core_faultinject STATIC ${AIOS_CORE_SOURCES})
+  target_include_directories(aios_core_faultinject PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_compile_definitions(aios_core_faultinject PRIVATE
+    AIOS_CALLOC=aios_test_calloc AIOS_FREE=aios_test_free
+    AIOS_REGISTRY_GENERATION_LIMIT=4u)
+  target_compile_options(aios_core_faultinject PRIVATE ${AIOS_WARNINGS})
+
+  # aios_add_test(<name> <core library> [extra sources...])
+  function(aios_add_test name core)
+    add_executable(test_${name} tests/test_${name}.c tests/support/test_platform.c ${ARGN})
+    target_include_directories(test_${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_link_libraries(test_${name} PRIVATE ${core} Threads::Threads)
+    target_compile_options(test_${name} PRIVATE ${AIOS_WARNINGS})
+    add_test(NAME ${name} COMMAND test_${name})
+    set_tests_properties(${name} PROPERTIES TIMEOUT 300)
+  endfunction()
+
+  # S0 qualification, kept unmodified as the source-compatibility witness.
   add_executable(aios_qualification tests/test_substrate.c)
   target_link_libraries(aios_qualification PRIVATE aios_posix)
-  if(NOT MSVC)
-    target_compile_options(aios_qualification PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  endif()
+  target_compile_options(aios_qualification PRIVATE ${AIOS_WARNINGS})
   add_test(NAME aios_substrate COMMAND aios_qualification)
+
+  aios_add_test(governor aios_core)
+  aios_add_test(authority aios_core)
+  aios_add_test(registry aios_core)
+  aios_add_test(concurrency aios_core)
+  aios_add_test(alloc aios_core_faultinject tests/support/fault_alloc.c)
 endif()
