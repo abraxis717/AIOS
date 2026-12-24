@@ -25,10 +25,7 @@ Valgrind memcheck on Linux.
 |----------|----------|
 | Ubuntu 24.04 x86_64, GCC 13 and Clang 18 | `s1_receipt.json`. Clang sanitizer arms BLOCKED (no runtime on that host) |
 | Arch Linux x86_64, GCC 16 and Clang 23 | `s1_arch_receipt.json`. Arch userspace in a container on a non-Arch 6.18 kernel; no Valgrind arm |
-| macOS x86_64 and arm64 | **None.** No build or test has run. `darwin_host.c` was only type-checked against hand-written stub headers |
-
-The CI workflow has a job for each platform; a receipt from it is the way to
-close the macOS gap.
+| macOS x86_64 and arm64 | The CI jobs on the pull request. Results belong to the run for a given commit; no macOS receipt is committed |
 
 ## Coverage
 

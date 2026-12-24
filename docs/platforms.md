@@ -27,7 +27,11 @@ and hysteresis are `aios_fms_config`, and apply identically on both.
   to the sample.
 - Child processes of the calling process count as external load.
 - CPU figures have tick granularity. Use a measurement window of at least 100 ms.
-  A call inside the window returns `AIOS_BUSY` and no sample.
+  A call inside the window, or before the counters advance, returns `AIOS_BUSY`
+  and no sample.
+- macOS rate-limits `host_statistics` and hands frequent callers a cached answer,
+  so CPU and memory figures there can be about a second old. Use `validity_ns` of
+  at least 2 s.
 - Available memory is an estimate on both systems, and neither is an allocation
   fence.
 

@@ -42,7 +42,10 @@ int aios_host_sampler_create(const aios_platform *,const aios_host_config *,
  *   FRESH   memory and CPU were both measured;
  *   PENDING CPU needs a second reading (first call, or counters reset);
  *   INVALID a required signal could not be read.
- * AIOS_BUSY: called again within min_window; no sample, keep the last one.
+ * AIOS_BUSY: no new measurement yet, either because the call came within
+ * min_window or because the kernel's CPU counters have not advanced (macOS
+ * serves cached statistics to frequent callers). No sample; keep the last one.
+ * A non-NORMAL pressure signal or a broken input is still reported at once.
  * signals may be NULL. Not thread-safe: one sampler per sampling thread. */
 int aios_host_sampler_sample(aios_host_sampler *,aios_resource_sample *out,
                              uint32_t *signals);

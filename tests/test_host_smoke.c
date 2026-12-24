@@ -34,8 +34,16 @@ int main(void) {
 
     uint64_t previous=s.timestamp_ns;
     for(int i=0;i<3;i++){
-        pause_ms(150);
-        CHECK(aios_host_sampler_sample(sampler,&s,&signals)==AIOS_OK);
+        /* A kernel may take a while to advance its counters (BUSY). */
+        int rc=AIOS_BUSY;
+        for(int attempt=0;attempt<40 && rc==AIOS_BUSY;attempt++){
+            pause_ms(150);
+            rc=aios_host_sampler_sample(sampler,&s,&signals);
+        }
+        CHECK(rc==AIOS_OK);
+        if(s.quality!=AIOS_SAMPLE_FRESH)
+            fprintf(stderr,"HOST_UNEXPECTED quality=%d signals=0x%x\n",
+                    (int)s.quality,(unsigned)signals);
         CHECK(s.quality==AIOS_SAMPLE_FRESH && s.timestamp_ns>previous);
         CHECK(s.valid_until_ns==s.timestamp_ns+2*SECOND);
         CHECK(s.available_bytes>0);

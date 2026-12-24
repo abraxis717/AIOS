@@ -275,7 +275,8 @@ elseif(NOT CMAKE_HOST_APPLE)
         continue()
       endif()
       math(EXPR count "${count} + 1")
-      execute_process(COMMAND ${VALGRIND} --error-exitcode=99 --leak-check=full
+      # Fair scheduling: the default lets spinning threads starve the others.
+      execute_process(COMMAND ${VALGRIND} --fair-sched=yes --error-exitcode=99 --leak-check=full
           --errors-for-leak-kinds=definite,indirect,possible "${bin}"
         OUTPUT_VARIABLE o ERROR_VARIABLE o RESULT_VARIABLE rc)
       file(WRITE "${WORK}/logs/valgrind-${test_name}.log" "${o}")

@@ -75,6 +75,29 @@ static void test_window_and_values(void) {
     CHECK(aios_host_sampler_sample(s,&r,NULL)==AIOS_OK && r.quality==AIOS_SAMPLE_PENDING);
     CHECK(aios_host_sampler_destroy(s)==AIOS_OK);
 }
+/* A kernel that has not advanced its counters has not measured anything. */
+static void test_unchanged_counters(void) {
+    aios_host_sampler *s=make_sampler();
+    aios_resource_sample r;uint32_t signals=99;
+    put_stat(100,100);atomic_store(&tp.now_ns,30*SECOND);
+    CHECK(aios_host_sampler_sample(s,&r,NULL)==AIOS_OK);
+    atomic_store(&tp.now_ns,31*SECOND);
+    CHECK(aios_host_sampler_sample(s,&r,&signals)==AIOS_BUSY);
+    CHECK(r.timestamp_ns==0 && signals==0);
+    /* Pressure or a broken input is not held back. */
+    put("proc/pressure/memory","some avg10=50.00 total=1\n");
+    CHECK(aios_host_sampler_sample(s,&r,NULL)==AIOS_OK);
+    CHECK(r.quality==AIOS_SAMPLE_PENDING && r.pressure==AIOS_PRESSURE_WARNING);
+    drop("proc/pressure/memory");
+    put("proc/meminfo","MemTotal: 1 kB\n");
+    CHECK(aios_host_sampler_sample(s,&r,NULL)==AIOS_OK && r.quality==AIOS_SAMPLE_INVALID);
+    put("proc/meminfo","MemTotal: 4194304 kB\nMemAvailable: 2097152 kB\n");
+    /* The baseline was kept: the next reading spans from the first one. */
+    put_stat(125,175);atomic_store(&tp.now_ns,32*SECOND);
+    CHECK(aios_host_sampler_sample(s,&r,NULL)==AIOS_OK && r.quality==AIOS_SAMPLE_FRESH);
+    CHECK(r.external_busy_cores==1.0);
+    CHECK(aios_host_sampler_destroy(s)==AIOS_OK);
+}
 static void test_optional_signals(void) {
     uint32_t signals=0;
     put("proc/pressure/memory","some avg10=25.00 total=1\nfull avg10=0.00 total=0\n");
@@ -148,7 +171,8 @@ int main(void) {
                         "cgroup/app/worker"};
     for(size_t i=0;i<sizeof(dirs)/sizeof(dirs[0]);i++)make_dir(dirs[i]);
     put("proc/meminfo","MemTotal: 4194304 kB\nMemAvailable: 2097152 kB\n");
-    test_window_and_values();test_optional_signals();test_groups();
+    test_window_and_values();test_unchanged_counters();test_optional_signals();
+    test_groups();
     test_missing_required_files();
     const char *files[]={"proc/meminfo","proc/self/cgroup","cgroup/app/memory.max",
         "cgroup/app/memory.current","cgroup/app/memory.stat","cgroup/app/cpu.max",

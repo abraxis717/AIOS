@@ -137,4 +137,14 @@ if(BUILD_TESTING)
     -DROOT=${CMAKE_CURRENT_SOURCE_DIR} -DCORE_LIB=$<TARGET_FILE:aios_core>
     -DNM=${CMAKE_NM} -DCHECK_SYMBOLS=${check_symbols} -DAPPLE_NAMES=$<BOOL:${APPLE}>
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/portability_check.cmake)
+
+  # The symbol check itself, against recorded Mach-O listings.
+  foreach(listing macho forbidden)
+    add_test(NAME portability_symbols_${listing} COMMAND ${CMAKE_COMMAND}
+      -DROOT=${CMAKE_CURRENT_SOURCE_DIR} -DCHECK_SYMBOLS=ON -DAPPLE_NAMES=1
+      -DNM_OUTPUT_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/symbols_${listing}.txt
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/portability_check.cmake)
+  endforeach()
+  set_tests_properties(portability_symbols_forbidden PROPERTIES
+    PASS_REGULAR_EXPRESSION "core needs external symbol: pthread_create")
 endif()

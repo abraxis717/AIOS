@@ -1,5 +1,7 @@
 # Platform independence of the core, checked on source and on the built library.
 #   cmake -DROOT=... -DCORE_LIB=... -DNM=... -DCHECK_SYMBOLS=ON|OFF -P this
+# -DNM_OUTPUT_FILE=... checks a recorded symbol listing instead of running nm,
+# so that other platforms' naming is tested everywhere.
 cmake_minimum_required(VERSION 3.18)
 set(failures "")
 set(files_checked 0)
@@ -26,9 +28,13 @@ endif()
 
 set(symbols_checked 0)
 if(CHECK_SYMBOLS)
-  execute_process(COMMAND ${NM} -P -u "${CORE_LIB}" OUTPUT_VARIABLE out RESULT_VARIABLE rc)
-  if(NOT rc EQUAL 0)
-    list(APPEND failures "nm failed on ${CORE_LIB}")
+  if(DEFINED NM_OUTPUT_FILE)
+    file(READ "${NM_OUTPUT_FILE}" out)
+  else()
+    execute_process(COMMAND ${NM} -P -u "${CORE_LIB}" OUTPUT_VARIABLE out RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+      list(APPEND failures "nm failed on ${CORE_LIB}")
+    endif()
   endif()
   # Everything the core may need from outside itself: allocation, memory moves
   # and compiler support. No threads, clocks, files or printing.
@@ -42,8 +48,10 @@ if(CHECK_SYMBOLS)
       continue()
     endif()
     set(symbol "${CMAKE_MATCH_1}")
-    if(APPLE_NAMES)
-      string(REGEX REPLACE "^_" "" symbol "${symbol}")
+    # Mach-O adds exactly one underscore. (REGEX REPLACE "^_" would strip them
+    # all on CMake before 4.1, turning __memset_chk into memset_chk.)
+    if(APPLE_NAMES AND symbol MATCHES "^_(.*)$")
+      set(symbol "${CMAKE_MATCH_1}")
     endif()
     math(EXPR symbols_checked "${symbols_checked} + 1")
     if(symbol STREQUAL "calloc")
@@ -67,6 +75,9 @@ if(failures)
     message("FAIL ${f}")
   endforeach()
   message(FATAL_ERROR "portability check failed")
+endif()
+if(DEFINED NM_OUTPUT_FILE)
+  return()
 endif()
 # Symbol references vary with the compiler, so they are a counter, not an
 # assertion count.

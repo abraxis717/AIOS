@@ -1,0 +1,2 @@
+_calloc U 0 0
+_pthread_create U 0 0

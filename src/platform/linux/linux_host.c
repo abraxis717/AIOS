@@ -225,6 +225,11 @@ int aios_host_sampler_sample(aios_host_sampler *s,aios_resource_sample *out,
        (read_text(g.quota_dir,"cpu.stat",text,sizeof(text))!=0 ||
         aios_linux_parse_key(text,"usage_usec",&group_usec)!=0))group_usec=0;
 
+    /* Counters that have not advanced are not a new measurement. Say so and
+       keep the baseline, unless something else must reach the FMS now. */
+    if(cpu_ok && s->primed && total==s->total && memory_ok && !g.broken &&
+       r.pressure==AIOS_PRESSURE_NORMAL)return AIOS_BUSY;
+
     if(cpu_ok){
         double capacity=(double)cpus;
         if(g.cpu_limited){

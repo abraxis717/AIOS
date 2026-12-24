@@ -91,10 +91,16 @@ int aios_host_sampler_sample(aios_host_sampler *s,aios_resource_sample *out,
         if(clock_gettime(CLOCK_PROCESS_CPUTIME_ID,&ts)!=0)cpu_ok=0;
         else self_ns=(uint64_t)ts.tv_sec*1000000000ull+(uint64_t)ts.tv_nsec;
     }
+    uint64_t busy=0,total=0;
+    if(cpu_ok && s->primed)aios_darwin_tick_delta(&ticks,&s->ticks,&busy,&total);
+    /* The kernel rate-limits host statistics and hands frequent callers a
+       cached answer. Unchanged counters are not a new measurement: say so and
+       keep the baseline, unless something else must reach the FMS now. */
+    if(cpu_ok && s->primed && !total && memory_ok &&
+       r.pressure==AIOS_PRESSURE_NORMAL)return AIOS_BUSY;
+
     if(cpu_ok){
         r.capacity_cores=(double)cpus;
-        uint64_t busy=0,total=0;
-        if(s->primed)aios_darwin_tick_delta(&ticks,&s->ticks,&busy,&total);
         if(s->primed && now>s->at_ns && total && self_ns>=s->self_ns){
             double self=(double)(self_ns-s->self_ns)/(double)(now-s->at_ns);
             r.external_busy_cores=aios_host_external_cores(
