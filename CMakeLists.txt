@@ -3,6 +3,8 @@ project(AIOS VERSION 0.1.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+# Every test is bounded, including those that set no limit of their own.
+set(DART_TESTING_TIMEOUT 300)
 include(CTest)
 find_package(Threads REQUIRED)
 set(AIOS_CORE_SOURCES

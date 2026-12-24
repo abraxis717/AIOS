@@ -25,7 +25,7 @@ Valgrind memcheck on Linux.
 |----------|----------|
 | Ubuntu 24.04 x86_64, GCC 13 and Clang 18 | `s1_receipt.json`. Clang sanitizer arms BLOCKED (no runtime on that host) |
 | Arch Linux x86_64, GCC 16 and Clang 23 | `s1_arch_receipt.json`. Arch userspace in a container on a non-Arch 6.18 kernel; no Valgrind arm |
-| macOS x86_64 and arm64 | The CI jobs on the pull request. Results belong to the run for a given commit; no macOS receipt is committed |
+| macOS x86_64 and arm64 | `DEFERRED_LOCAL_HOST`: no CI since S3; run [the local procedure](local-qualification.md). Historical: S2 passed in CI on both for source `7296fd0` |
 
 S1 as merged (`9ac5c02`), re-run before S2 on Ubuntu: `s2a_baseline_receipt.json`,
 18/18 tests and 898434 assertions per arm. Its source manifest
