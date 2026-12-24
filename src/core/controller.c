@@ -6,11 +6,18 @@
 struct aios_fms {
     aios_authority *authority;
     aios_fms_policy policy;
+    aios_fms_graduated graduated;
+    int graduated_on;
+    uint64_t stepped_ns;               /* sample time of the latest step */
+    aios_fms_demand demand;
 };
 
 static uint64_t sat_mul(uint64_t a,uint64_t b) {
     return b && a>UINT64_MAX/b?UINT64_MAX:a*b;
 }
+
+static uint64_t sat_add(uint64_t a,uint64_t b) {return a>UINT64_MAX-b?UINT64_MAX:a+b;}
+static uint64_t sat_sub(uint64_t a,uint64_t b) {return a>b?a-b:0;}
 
 int aios_fms_create(const aios_fms_config *config,aios_authority *a,aios_fms **out) {
     if(!out)return AIOS_INVALID;
@@ -43,26 +50,118 @@ int aios_fms_create(const aios_fms_config *config,aios_authority *a,aios_fms **o
     *out=f;return AIOS_OK;
 }
 
+/* Replace estimates by what the ledger holds. The governor computes
+ *   ceiling = min(cap, resident + scratch + available - reserve)
+ * where resident is the estimate for the drones present. Memory promised to
+ * them but not yet allocated is still part of "available", so it is added to
+ * the reserve, as is memory allocated so recently that the sample may not show
+ * it (fresh). Memory outside the estimate is taken off the cap. */
+static void account_ledger(const aios_ledger_usage *l,uint64_t fresh,aios_governor_config *c,
+                           aios_resource_usage *u) {
+    const uint64_t *r=l->reserved,*k=l->committed;
+    uint64_t estimate=sat_mul(u->drones,c->state_bytes_per_drone);
+    uint64_t scratch=k[AIOS_MEMORY_LANE_SCRATCH]+r[AIOS_MEMORY_LANE_SCRATCH];
+    uint64_t other_reserved=r[AIOS_MEMORY_SHARED_IMMUTABLE]+r[AIOS_MEMORY_RUNTIME_METADATA];
+    uint64_t other=k[AIOS_MEMORY_SHARED_IMMUTABLE]+k[AIOS_MEMORY_RUNTIME_METADATA]+other_reserved;
+    uint64_t private_reserved=r[AIOS_MEMORY_PRIVATE_CONTEXT];
+    uint64_t private_committed=k[AIOS_MEMORY_PRIVATE_CONTEXT];
+    uint64_t promised=sat_sub(estimate,private_committed);
+    if(private_reserved>promised)promised=private_reserved;
+    promised=sat_add(promised,r[AIOS_MEMORY_LANE_SCRATCH]+other_reserved);
+    promised=sat_add(promised,fresh);
+    u->resident_bytes=estimate;
+    u->scratch_bytes=scratch;
+    c->host_reserve_bytes=sat_add(c->host_reserve_bytes,promised);
+    c->memory_cap_bytes=sat_sub(c->memory_cap_bytes,
+        other+sat_sub(private_reserved+private_committed,estimate));
+}
+
+/* Graduated WARNING. On entry *e and *next hold the strict decision. Rewrites
+   them if a live grant may continue at a reduced ceiling. */
+static void contract_gradually(aios_fms *f,aios_fms_policy *next,const aios_resource_sample *sample,
+                               const aios_resource_usage *u,uint64_t at,aios_entitlement *e,
+                               aios_fms_demand *demand,uint64_t *stepped) {
+    const aios_entitlement *live=&f->authority->publication;
+    int warned=next->status.reason==AIOS_FMS_PRESSURE && next->status.pressure==AIOS_PRESSURE_WARNING;
+    int holding=demand->contracted && next->status.reason==AIOS_FMS_RECOVERING;
+    if(!f->graduated_on || !(warned || holding) || !live->permitted || at>=live->expires_ns) {
+        demand->contracted=0;demand->lane_limit=0;
+        return;
+    }
+    if(warned) {
+        int first=!demand->contracted;
+        if(first)demand->lane_limit=live->lane_ceiling;
+        if(first || sample->timestamp_ns-*stepped>=f->graduated.step_ns) {
+            *stepped=sample->timestamp_ns;
+            if(demand->lane_limit>f->graduated.floor_lanes){demand->lane_limit--;demand->steps++;}
+        }
+        demand->contracted=1;
+    }
+    /* The same arithmetic, asked what would fit if this sample were healthy. */
+    aios_governor g=f->policy.governor;
+    g.config=next->governor.config;
+    g.recovery_count=g.config.recovery_samples-1;
+    aios_resource_sample s=*sample;
+    uint64_t horizon=sat_add(s.timestamp_ns,f->policy.config.max_sample_age_ns);
+    if(s.valid_until_ns>horizon)s.valid_until_ns=horizon;
+    s.pressure=AIOS_PRESSURE_NORMAL;
+    aios_entitlement reduced;
+    if(!demand->lane_limit || aios_governor_evaluate(&g,&s,u,at,&reduced)!=AIOS_OK ||
+       !reduced.permitted) {
+        demand->contracted=0;demand->lane_limit=0;
+        return;
+    }
+    if(reduced.lane_ceiling>demand->lane_limit)reduced.lane_ceiling=demand->lane_limit;
+    if(reduced.resident_ceiling>u->drones)reduced.resident_ceiling=u->drones;
+    *e=reduced;
+    next->governor.previous=reduced;
+    next->status.reason=AIOS_FMS_CONTRACTED;
+    next->status.contractions=f->policy.status.contractions;
+}
+
 /* Caller holds the authority lock (and the registry lock, if bound). */
 static int evaluate_and_publish(aios_fms *f,const aios_resource_sample *sample,
                                 const aios_resource_usage *supplied,uint64_t now,
                                 aios_entitlement *e) {
     aios_authority *a=f->authority;
     const aios_registry *r=a->registry;
-    uint64_t state_bytes=f->policy.config.governor.state_bytes_per_drone;
+    const aios_governor_config *base=&f->policy.config.governor;
     /* Judge freshness at the latest time anyone has observed. */
     uint64_t at=now>a->last_now?now:a->last_now;
 
     aios_resource_usage u;memset(&u,0,sizeof(u));
     if(r) {
-        u.drones=r->count;u.resident_bytes=sat_mul(r->count,state_bytes);
+        u.drones=r->count;u.resident_bytes=sat_mul(r->count,base->state_bytes_per_drone);
     } else u=*supplied;
-    u.active_lanes=(uint32_t)a->executing;
-    u.scratch_bytes=sat_mul(u.active_lanes,f->policy.config.governor.scratch_bytes_per_lane);
+    /* Scratch in use is accounted. The number of busy lanes is not passed to the
+       governor, which would answer "more lanes busy than now fit" with a full
+       revocation: the authority already refuses new tickets until enough lanes
+       retire, so a lower ceiling is enough. */
+    u.active_lanes=0;
+    u.scratch_bytes=sat_mul(a->executing,base->scratch_bytes_per_lane);
 
     aios_fms_policy next;memcpy(&next,&f->policy,sizeof(next));
-    int rc=aios_fms_policy_evaluate(&next,sample,&u,at,e);
+    aios_ledger_usage held;memset(&held,0,sizeof(held));
+    uint64_t fresh=0;
+    int rc;
+    if(a->ledger) {
+        rc=aios_ledger_observe(a->ledger,&held,&fresh);
+        if(rc!=AIOS_OK)return rc;
+        account_ledger(&held,fresh,&next.governor.config,&u);
+    }
+    rc=aios_fms_policy_evaluate(&next,sample,&u,at,e);
     if(rc!=AIOS_OK)return rc;
+
+    aios_fms_demand demand=f->demand;
+    uint64_t stepped=f->stepped_ns;
+    contract_gradually(f,&next,sample,&u,at,e,&demand,&stepped);
+    aios_fms_reason reason=next.status.reason;
+    demand.reclaim_bytes=0;
+    if(reason==AIOS_FMS_PRESSURE || reason==AIOS_FMS_NO_HEADROOM || next.status.pressure==AIOS_PRESSURE_WARNING) {
+        if(demand.reclaim_requests<UINT64_MAX)demand.reclaim_requests++;
+        demand.reclaim_bytes=sat_sub(f->policy.config.warning_available_bytes,sample->available_bytes);
+    }
+
     /* Headroom measured before the latest admission may already be spent, so
        it cannot raise the resident ceiling. */
     if(r && sample && !e->drain && sample->timestamp_ns<=a->last_admission_ns) {
@@ -73,8 +172,40 @@ static int evaluate_and_publish(aios_fms *f,const aios_resource_sample *sample,
         }
     }
     rc=aios_authority_apply_locked(a,e,at);
-    if(rc==AIOS_OK)memcpy(&f->policy,&next,sizeof(next));
-    return rc;
+    if(rc!=AIOS_OK)return rc;
+    next.governor.config=*base;
+    memcpy(&f->policy,&next,sizeof(next));
+    f->demand=demand;f->stepped_ns=stepped;
+    if(a->ledger) {
+        /* Nobody can reserve before the authority lock is released. Reserved
+           bytes are not yet missing from the measured headroom, so they count
+           inside the budget. */
+        uint64_t used=0,budget=0;
+        for(int i=0;i<AIOS_MEMORY_CLASSES;i++)used+=held.committed[i];
+        used=sat_sub(used,fresh);
+        if(!e->drain && !demand.contracted) {
+            budget=sat_add(used,sat_sub(sample->available_bytes,base->host_reserve_bytes));
+            if(budget>base->memory_cap_bytes)budget=base->memory_cap_bytes;
+        }
+        /* Published but without a budget to match: grant nothing further. */
+        if(aios_ledger_settle(a->ledger,budget)!=AIOS_OK){a->poisoned=1;return AIOS_INTERNAL;}
+    }
+    return AIOS_OK;
+}
+
+int aios_fms_set_graduated(aios_fms *f,const aios_fms_graduated *g) {
+    if(!f || (g && (!g->step_ns || g->reserved)))return AIOS_INVALID;
+    int rc=aios_authority_lock(f->authority);if(rc!=AIOS_OK)return rc;
+    f->graduated_on=g!=NULL;
+    if(g)f->graduated=*g;
+    return aios_authority_unlock(f->authority,AIOS_OK);
+}
+int aios_fms_get_demand(aios_fms *f,aios_fms_demand *out) {
+    if(out)memset(out,0,sizeof(*out));
+    if(!f || !out)return AIOS_INVALID;
+    int rc=aios_authority_lock(f->authority);if(rc!=AIOS_OK)return rc;
+    *out=f->demand;
+    return aios_authority_unlock(f->authority,AIOS_OK);
 }
 
 int aios_fms_tick(aios_fms *f,const aios_resource_sample *sample,

@@ -89,9 +89,24 @@ int aios_registry_retire(aios_registry *r,aios_drone d) {
     if(!r)return AIOS_INVALID;
     int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
     entry *e;rc=resolve(r,d,&e);
-    if(rc==AIOS_OK && e->busy)rc=AIOS_BUSY;
+    if(rc==AIOS_OK && (e->busy || e->pins))rc=AIOS_BUSY;
     if(rc==AIOS_OK){e->resident=0;r->count--;bump(&r->counters.retirements);}
     return aios_registry_unlock(r,rc);
+}
+int aios_registry_pin(aios_registry *r,aios_drone d) {
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
+    entry *e;rc=resolve(r,d,&e);
+    if(rc==AIOS_OK && e->pins==UINT32_MAX)rc=AIOS_OVERFLOW;
+    int u=rc;
+    if(rc==AIOS_OK)e->pins++;
+    rc=aios_registry_unlock(r,rc);
+    if(rc!=AIOS_OK && u==AIOS_OK)e->pins--;
+    return rc;
+}
+void aios_registry_unpin(aios_registry *r,aios_drone d) {
+    if(aios_registry_lock(r)!=AIOS_OK)return;     /* the drone stays pinned */
+    r->entries[d.slot].pins--;
+    (void)aios_registry_unlock(r,AIOS_OK);
 }
 int aios_registry_count(aios_registry *r,uint32_t *out) {
     if(!r || !out)return AIOS_INVALID;
@@ -113,7 +128,7 @@ int aios_registry_destroy(aios_registry *r) {
     if(a) {
         /* Detach in lock order. An attached FMS accounts from this registry. */
         rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-        if(a->claimed)rc=AIOS_BUSY;
+        if(a->claimed || a->pool)rc=AIOS_BUSY;
         else {
             rc=aios_registry_lock(r);
             if(rc==AIOS_OK) {

@@ -7,7 +7,8 @@ set(failures "")
 set(files_checked 0)
 file(GLOB sources "${ROOT}/include/aios/*.h" "${ROOT}/src/core/*.[ch]")
 set(allowed_includes "<limits.h>" "<math.h>" "<stdatomic.h>" "<stddef.h>" "<stdint.h>"
-    "<stdlib.h>" "<string.h>" "\"internal.h\"" "\"aios/api.h\"" "\"aios/fms.h\"")
+    "<stdlib.h>" "<string.h>" "\"internal.h\"" "\"aios/api.h\"" "\"aios/fms.h\""
+    "\"aios/ledger.h\"" "\"aios/pool.h\"")
 foreach(path IN LISTS sources)
   math(EXPR files_checked "${files_checked} + 1")
   file(STRINGS "${path}" lines REGEX "^[ \t]*#[ \t]*(include|if|ifdef|ifndef|elif)")

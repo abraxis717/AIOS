@@ -12,6 +12,8 @@ set(AIOS_CORE_SOURCES
   src/core/fms.c
   src/core/controller.c
   src/core/admission.c
+  src/core/ledger.c
+  src/core/pool.c
 )
 add_library(aios_core STATIC ${AIOS_CORE_SOURCES})
 target_include_directories(aios_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -20,9 +22,9 @@ if(MSVC)
 else()
   target_compile_options(aios_core PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
-add_library(aios_posix STATIC src/platform/posix/platform_posix.c)
+add_library(aios_posix STATIC src/platform/posix/platform_posix.c
+  src/platform/posix/threads_posix.c)
 target_link_libraries(aios_posix PUBLIC aios_core Threads::Threads)
-target_compile_definitions(aios_posix PRIVATE _POSIX_C_SOURCE=200809L)
 if(NOT MSVC)
   target_compile_options(aios_posix PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
@@ -63,7 +65,8 @@ if(BUILD_TESTING)
   target_include_directories(aios_core_faultinject PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_compile_definitions(aios_core_faultinject PRIVATE
     AIOS_CALLOC=aios_test_calloc AIOS_FREE=aios_test_free
-    AIOS_REGISTRY_GENERATION_LIMIT=4u AIOS_PUBLISH_FAULT=aios_test_publish_fault)
+    AIOS_REGISTRY_GENERATION_LIMIT=4u AIOS_LANE_GENERATION_LIMIT=1000u
+    AIOS_PUBLISH_FAULT=aios_test_publish_fault)
   target_compile_options(aios_core_faultinject PRIVATE ${AIOS_WARNINGS})
 
   # aios_add_test(<name> <core library> [extra sources...])
@@ -90,23 +93,42 @@ if(BUILD_TESTING)
   aios_add_test(admission aios_core)
   aios_add_test(concurrency aios_core)
   aios_add_test(model aios_core)
+  aios_add_test(lanes aios_core)
+  aios_add_test(ledger aios_posix tests/support/test_rig.c)
+  aios_add_test(graduated aios_core)
+  aios_add_test(pool aios_posix tests/support/test_rig.c)
+  aios_add_test(pool_stress aios_posix tests/support/test_rig.c)
   aios_add_test(abi aios_posix)
   aios_add_test(timing aios_posix)
+  aios_add_test(runtime_timing aios_posix)
+  # Alone, so that other suites are not measured with it.
+  set_tests_properties(timing runtime_timing PROPERTIES RUN_SERIAL ON)
   aios_add_test(adapters aios_core)
   target_link_libraries(test_adapters PRIVATE aios_host_normalize)
   target_include_directories(test_adapters PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   if(AIOS_HOST_SOURCE)
     aios_add_test(host_smoke aios_host)
+    # The documented embedding, against the live host.
+    add_executable(aios_example examples/minimal_runtime.c)
+    target_link_libraries(aios_example PRIVATE aios_host)
+    target_compile_options(aios_example PRIVATE ${AIOS_WARNINGS})
+    add_test(NAME example COMMAND aios_example)
   endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     aios_add_test(host_linux aios_host)
+    aios_add_test(live_contraction aios_host)
+    set_tests_properties(live_contraction PROPERTIES RUN_SERIAL ON)
   endif()
   aios_add_test(fault_injection aios_core_faultinject tests/support/fault_alloc.c)
+  # The adapters are compiled in: linking aios_posix would bring the normal core.
+  aios_add_test(pool_faults aios_core_faultinject tests/support/test_rig.c
+    tests/support/fault_alloc.c src/platform/posix/platform_posix.c
+    src/platform/posix/threads_posix.c)
 
   # Every public header compiles on its own as strict C11, and as C++ when a
   # C++ compiler is available.
   set(header_sources)
-  foreach(header api fms host)
+  foreach(header api fms host ledger pool)
     set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/${header}.c)
     file(WRITE ${source}.in "#include \"aios/${header}.h\"\nint aios_header_${header};\n")
     configure_file(${source}.in ${source} COPYONLY)
@@ -121,7 +143,7 @@ if(BUILD_TESTING)
     enable_language(CXX)
     set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/all.cpp)
     file(WRITE ${source}.in
-      "#include \"aios/api.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\nint aios_headers_cxx;\n")
+      "#include \"aios/api.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\n#include \"aios/ledger.h\"\n#include \"aios/pool.h\"\nint aios_headers_cxx;\n")
     configure_file(${source}.in ${source} COPYONLY)
     add_library(aios_header_check_cxx OBJECT ${source})
     target_include_directories(aios_header_check_cxx PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)

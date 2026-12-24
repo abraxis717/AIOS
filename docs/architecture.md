@@ -1,9 +1,14 @@
-# AIOS substrate architecture
+# AIOS architecture
+
+The worker pool, ledger and graduated pressure policy are described in
+[runtime.md](runtime.md).
 
 ## Boundaries
 
 - **FMS**: freshness determination and conservative entitlement publication from normalized samples. Host collectors are separate platform adapters.
-- **C/RS**: bounded admission and exclusive acquisition/retirement of a batch under a monotonic entitlement. It is not a second OODA scheduler.
+- **C/RS**: bounded admission and acquisition/retirement of execution lanes under a monotonic entitlement, one exclusive ticket per lane. It does not order application work.
+- **Worker pool**: persistent threads that run application callbacks, each run under a C/RS ticket. It holds no entitlement of its own.
+- **Ledger**: transactional accounting of memory by ownership class. The FMS reads it.
 - **Drone registry**: logical identities and private state lifecycle; no cloning weights or CGC nodes.
 - **Elpis**: full model and session state, exact batching, cognitive dependency graph, HARP evidence, ERSA/APRA, Sophontic geometry, CGC and decoding. TBCC influences swarm time; no mandatory global per-byte barrier.
 - **Platform**: host clock/mutex/telemetry (Linux, macOS, future platforms). No platform-specific source in core.
@@ -15,12 +20,14 @@ typed host telemetry -> normalized resource sample
   -> FMS policy (freshness, classification, headroom, hysteresis)
   -> FMS controller: sole publisher, transactional
   -> C/RS authority: generation/expiry-ordered entitlement
-       -> registry admission (resident drones)
-       -> one exclusive ticket -> Elpis executes a compatible batch -> retire
+       -> registry admission (resident contexts, called drones)
+       -> worker pool: one ticket per lane -> application callback -> retire
+          (or the application acquires and retires tickets itself)
 ```
 
-The `src/core` layer is free of host clock and thread calls: callers pass
-monotonic timestamps and injected mutex operations.
+The `src/core` layer makes no host clock or thread calls of its own: callers pass
+monotonic timestamps, and mutexes, threads, condition variables and the pool's
+clock are injected operations.
 
 ## Publication kinds
 
@@ -37,14 +44,15 @@ drones. The three are independent.
 
 ## Ownership, locking and lifetime
 
-- One authority has at most one publisher (FMS) and one bound registry.
+- One authority has at most one publisher (FMS), one bound registry, one ledger
+  and one pool.
 - The authority's mutex makes publication, admission and ticket transitions
-  linearizable. Lock order is authority then registry. No lock is held while a
-  ticket is outstanding.
+  linearizable. Lock order is authority, registry, ledger, pool. No lock is held
+  while a callback runs.
 - An FMS tick evaluates a copy of the policy and commits it only if the
   authority accepts the publication. Evaluation is bounded arithmetic with no
   allocation, I/O or clock read; it runs under the authority lock.
-- Destroy order: FMS, registry, authority. Each refuses (`AIOS_BUSY`) while
+- Destroy order: pool, FMS, registry and ledger, authority. Each refuses (`AIOS_BUSY`) while
   something still depends on it. `close` stops new grants and admissions first.
 
 ## FMS policy
@@ -62,12 +70,11 @@ drones. The three are independent.
 
 - Parity with the historical Darwin FMS and C/RS artifacts is **not** claimed:
   their sources and digests are not in this repository.
-- One ticket per authority. Persistent worker lanes are the next stage (S2), so
-  a `lane_ceiling` above 1 is published but not yet enforced by multiple lanes.
-- Memory ceilings are accounting, not a physical allocation fence. The policy
-  assumes an admitted drone's state is materialised before later samples are
-  measured; until then only `memory_cap_bytes` and `max_drones` bound it.
-- The library owns no worker threads, GPU lanes or Elpis session objects.
+- Memory ceilings are accounting, not a physical allocation fence. Without a
+  ledger the policy assumes an admitted context's state is materialised before
+  later samples are measured. With one, memory promised but not committed is
+  held back.
+- The library owns no application state and no accelerator lanes.
 - An absurdly large caller timestamp makes later operations fail closed.
 - While residents exceed the budget, no lane is granted until headroom returns
   or the runtime retires drones. AIOS never evicts them itself.

@@ -1,22 +1,25 @@
 #include "fault_alloc.h"
+#include <stdatomic.h>
 #include <stdlib.h>
-static long remaining=-1,live=0;
-static unsigned long total=0;
+/* Atomic: pool workers allocate too. */
+static atomic_long remaining=-1,live=0;
+static atomic_ulong total=0;
 void *aios_test_calloc(size_t count,size_t size) {
-    total++;
-    if(remaining==0)return NULL;
-    if(remaining>0)remaining--;
+    atomic_fetch_add(&total,1);
+    long r=atomic_load(&remaining);
+    while(r>0 && !atomic_compare_exchange_weak(&remaining,&r,r-1)){}
+    if(r==0)return NULL;
     void *p=calloc(count,size);
-    if(p)live++;
+    if(p)atomic_fetch_add(&live,1);
     return p;
 }
 void aios_test_free(void *pointer) {
-    if(pointer)live--;
+    if(pointer)atomic_fetch_sub(&live,1);
     free(pointer);
 }
 static int publish_fault=0;
 int aios_test_publish_fault(void){int f=publish_fault;publish_fault=0;return f;}
 void fault_publish_fail_next(void){publish_fault=1;}
-void fault_alloc_fail_after(long successes){remaining=successes;}
-long fault_alloc_live(void){return live;}
-unsigned long fault_alloc_total(void){return total;}
+void fault_alloc_fail_after(long successes){atomic_store(&remaining,successes);}
+long fault_alloc_live(void){return atomic_load(&live);}
+unsigned long fault_alloc_total(void){return atomic_load(&total);}

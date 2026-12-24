@@ -1,8 +1,16 @@
-# AIOS — portable cognitive execution substrate
+# AIOS — portable native execution runtime
 
-AIOS is a portable C11 resource-governance and execution substrate for independently evolving Elpis drone sessions. This repository holds an **executable, tested platform-independent foundation**; historical Darwin-only FMS/C/RS source and trained Elpis checkpoints are **not** silently included or declared portable.
+AIOS is a userspace C11 library that decides how much work a process may do on
+the machine it is on, and runs that work on a small set of reusable threads. It
+measures host resources, publishes a bounded and expiring entitlement, admits
+logical contexts, and executes application callbacks on worker lanes.
 
-A **drone** is a complete Elpis cognitive session with private mutable state. Trained model parameters and immutable assets can be shared. CGC is a component, not a drone. The Elpis runtime owns cognitive dependency scheduling, exact batching, and state updates. AIOS owns bounded lifecycle admission and native execution authorization. TBCC may coordinate temporal evolution without a mandatory per-byte global barrier.
+It is not an operating system, kernel module or hypervisor. It does not know what
+the callbacks compute, does not order an application's internal dependencies, and
+does not enforce physical memory.
+
+Arch Linux x86_64 is the primary target and macOS a supported host. The core
+depends on neither. There is no GPU or Python requirement.
 
 ## Build and run
 
@@ -10,46 +18,51 @@ A **drone** is a complete Elpis cognitive session with private mutable state. Tr
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
+./build/aios_example
 ```
-
-Targets GCC and Clang on Linux and AppleClang on macOS. Linux is verified; macOS
-is not yet (see [docs/qualification.md](docs/qualification.md)). No GPU runtime
-and no Python are needed.
 
 ## Design
 
-- `include/aios/api.h` — C/RS: publication, exclusive tickets, drone registry, entitled admission.
-- `include/aios/fms.h` — FMS: resource policy and the single-publisher controller.
-- `include/aios/host.h` — optional host telemetry interface.
-- `src/core/` — the portable core. No OS headers, threads, clocks or file access.
-- `src/platform/posix/` — mutex and monotonic clock for macOS and Linux.
-- `src/platform/linux/`, `src/platform/darwin/` — host collectors ([differences](docs/platforms.md)).
-- `src/integration/elpis/`, `src/bindings/python/` — reserved; nothing there yet.
-- `tests/`, `qualification/` — synthetic qualification and receipts.
+| Part | Header | Owns |
+|------|--------|------|
+| FMS | `aios/fms.h` | Freshness, headroom, pressure, recovery; the only publisher |
+| C/RS authority | `aios/api.h` | Lanes, tickets, retirement, close |
+| Context registry | `aios/api.h` | Identities, admission, residency. Contexts are called drones |
+| Ledger | `aios/ledger.h` | Memory by ownership class, reserve/commit/release |
+| Worker pool | `aios/pool.h` | Threads, queues, ordering, cancellation, scratch |
+| Host collectors | `aios/host.h` | Linux and Darwin measurements ([differences](docs/platforms.md)) |
 
-Minimal flow: create an authority and a registry, `aios_registry_bind`, create an
-FMS, then per sample `aios_fms_tick`; admit with `aios_registry_admit_entitled`
-and execute between `aios_authority_acquire` and `aios_authority_retire`.
+`src/core` is ISO C11 with no OS headers. Threads, mutexes, clocks and telemetry
+come from adapters under `src/platform`. `src/integration` and `src/bindings` are
+reserved and empty.
+
+Typical use: create an authority with `aios_authority_create_lanes`, a registry
+and a ledger; bind both; create the FMS, then the pool. Give the FMS a sample
+periodically with `aios_fms_tick`, admit contexts, and submit tasks.
+[`examples/minimal_runtime.c`](examples/minimal_runtime.c) does all of it.
+[docs/runtime.md](docs/runtime.md) explains the behaviour and
+[docs/architecture.md](docs/architecture.md) the structure and limitations.
 
 ### Invariants
 
-1. The core reads no clock or host state. Timestamps and samples come from the caller.
-2. Publications are immutable, generation-ordered, expiring, and fail closed for
-   absent, stale, replayed, invalid or pressured samples.
-3. One outstanding ticket per authority. Revocation never blocks its retirement.
-   Batch width is not a lane count.
-4. Admission owns drone identities and private-state accounting, never model weights.
-   Contraction preserves residents and pending work.
-5. C/RS grants execution at a boundary; it does not replace the Elpis dependency scheduler.
-6. No logging, persistence, swap or reboot operations. No host-wide OOM prevention is claimed.
+1. Publications are immutable, generation-ordered and expiring, and fail closed
+   for absent, stale, replayed, invalid or pressured samples.
+2. Every run holds one exclusive ticket. Revocation stops new tickets and never
+   blocks the retirement of outstanding ones.
+3. Contraction keeps resident contexts and accepted tasks. Nothing is evicted.
+4. Contexts, worker threads, lanes and batch width are independent. No context
+   owns a thread.
+5. Every queue is bounded, `submit` never blocks, and each accepted task
+   finishes exactly once.
+6. No AIOS lock is held during a callback. Prohibited or idle workers sleep.
+7. No logging, persistence, swap or reboot operations. No host-wide OOM
+   prevention is claimed.
 
-## Qualification boundaries
+## Status
 
-This is **not production qualified**. The tests use synthetic resource samples,
-apart from a smoke test of the live collector. Not covered: parity with the
-historical Darwin FMS and C/RS artifacts, Elpis model execution or trajectories,
-worker lanes, accelerators and physical memory enforcement. The
-[architecture](docs/architecture.md) lists the current limitations.
+**Not production qualified.** See [docs/qualification.md](docs/qualification.md)
+for what was verified where. Not covered: parity with the historical unpublished
+sources, any external application, accelerators, and physical memory enforcement.
 
 ## Licensing
 
