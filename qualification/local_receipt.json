@@ -1,0 +1,57 @@
+{
+  "arms": [
+    {
+      "build": "PASS",
+      "name": "gcc-release",
+      "test": "PASS"
+    },
+    {
+      "build": "PASS",
+      "name": "clang-debug",
+      "test": "PASS"
+    },
+    {
+      "build": "PASS",
+      "name": "clang-asan-ubsan",
+      "test": "PASS"
+    }
+  ],
+  "checks_per_suite": 161,
+  "darwin_qualified": false,
+  "elpis_runtime_integrated": false,
+  "github_published": false,
+  "historical_source_parity_qualified": false,
+  "linux_host_collector_qualified": false,
+  "notes": [
+    "Synthetic normalized telemetry only",
+    "No worker pool / integrated admission yet",
+    "Concurrence test exercises one authority and registry independently",
+    "No licensing decision made"
+  ],
+  "phase": "AIOS_PORTABLE_S0",
+  "platform": "linux x86_64",
+  "production_qualified": false,
+  "source_head": "uncommitted generated artifact",
+  "source_sha256": {
+    ".github/workflows/portable.yml": "18de07b87d621df4fc51d822a387a880d64262ea17fae3d12080002aa00a1d50",
+    "CLAUDE.md": "956b857fe514df061c05994f27fc0c439327cc81349c5135bc462f6c01a8b77f",
+    "CMakeLists.txt": "6c604af941fc05fe88932fcb668ec1869e6191e448d1ca4d0fd93a81a6e47850",
+    "README.md": "991ff6488977e681f8cbda1455187023de05e37dcb507f17017232ed90f2697b",
+    "docs/architecture.md": "01d4a47ebdd33dcd492b8b0fb57f1a65ec4cddc365798a9a3f388a4960c46c77",
+    "docs/claude-handoff.md": "1fb1964a53a927158b3357cf7b011b4e74219772006060d3970b30819f267738",
+    "include/aios/api.h": "e9e01d6c63995c0723fda1f80ba87588bdf1f31b19f6f2cffcbea9c74823a6ec",
+    "qualification/receipt.schema.json": "d332c8350a790590fb170cd8226b207ab38e680971311afc35b4295f05162dd8",
+    "src/core/authority.c": "f00b18d8c69ca9570a8d1a92dc2d30917f515c0bf6cc352eef7b51a39668b4a6",
+    "src/core/governor.c": "945ae0473ee7d2eb425ee1345df044275fdce6ca2467fc826cf1608bcbed8f1e",
+    "src/core/registry.c": "948c4dd1796d7cfd87d7c0787d164704589382f0209db9c1d9c09a48b4beab1b",
+    "src/platform/posix/platform_posix.c": "a08aea9412e80cbcffd92911e1071c724aa9bc9394cf4737d9092730319835ff",
+    "tests/test_substrate.c": "0ad573de63303f61a792973feabb97526e6a72a99f3182ee2ce7080569c83393"
+  },
+  "status": "PASS_BOUNDED_LINUX_PORTABLE_FOUNDATION",
+  "test_suites": [
+    "governor_authority",
+    "fail_closed_resources",
+    "drone_registry",
+    "concurrent_ticket_replay"
+  ]
+}

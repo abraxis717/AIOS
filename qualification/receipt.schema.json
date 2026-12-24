@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AIOS source and qualification receipt",
+  "type": "object",
+  "required": ["phase", "status", "source_head", "platform", "production_qualified", "arms"],
+  "properties": {
+    "phase": {"type": "string"},
+    "status": {"enum": ["PASS", "HOLD", "FAIL", "PARTIAL"]},
+    "source_head": {"type": "string"},
+    "platform": {"type": "string"},
+    "source_sha256": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "production_qualified": {"type": "boolean"},
+    "arms": {"type": "array", "items": {"type": "object"}}
+  },
+  "additionalProperties": true
+}

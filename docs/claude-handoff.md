@@ -1,0 +1,30 @@
+# AIOS DEV — Claude implementation contract
+
+Repository: `abraxis717/AIOS`. Initial artifact: portable foundation, **not** a production-qualified cognitive operating system. Work in a dedicated development branch and open a PR; do not merge autonomously.
+
+## Objective
+
+Build a native **platform-independent** C/RS + FMS substrate for Elpis swarm execution. The core is ISO C11, using an injected clock, locks, memory and telemetry boundary. The canonical targets are Arch Linux x86_64 and macOS x86_64, neither architecture making the other a dependency. Build and test both. Optional accelerators must be isolated from the core.
+
+## Architecture constraints
+
+1. A drone is a full Elpis session, not a CGC cell. Trained weights may be shared; HARP/ERSA/APRA/Sophontic/CGC/Decode mutable states are per drone.
+2. C/RS grants bounded execution rights, handles life cycle and retirement; Elpis owns cognitive dependency scheduling, exact batching, ready work and private session semantics.
+3. FMS owns resource entitlements and contraction/recovery; no host sampling/IO/allocations/logging on the byte-critical path. Never imply host-wide OOM prevention from sample arithmetic.
+4. Preserve pending work, suspended tickets, private state and completion semantics when entitlement falls to zero. A revoked publication prevents new acquisition but does not prevent retirement of an already granted ticket.
+5. Keep lanes, batch width and logical drone count distinct. No per-drone model-weight clones or implicit reinitialization of trained components.
+6. Core has no Darwin/Arch/POSIX runtime dependencies. Platform backends provide telemetry and mutex/clock implementations, including controlled degradation when unavailable.
+7. Avoid system-wide installations, reboot, swap changes, disk-backed cognitive state or uncontrolled output. Build/evidence under the user's selected workspace. Never silently alter `Elpis_DEV` or promote to production.
+
+## Immediate stages
+
+- **S0**: audit scaffold for API/concurrency arithmetic defects, build Linux/macOS, compile `include/aios` and `src/core` on both, preserve reproducible receipts; fix defects with regression tests.
+- **S1**: obtain exact historical native FMS and C/RS artifacts (R1E1A/B/C), migrate verified logic behind injected platform interfaces, pin hashes, replay inherited native qualification. Existing synthetic tests are insufficient for parity.
+- **S2**: establish a native integrated authority: atomic entitlement-to-admission semantics, bounded registry, persistent reusable execution lanes, drained retirement, rejection/recovery and invariant-preserving shutdown. No second cognitive scheduler.
+- **S3**: expose a compact stable FFI API, connect the actual `Elpis_DEV` `SwarmRuntime.step()` execution boundary, test trained direct and mixed trajectories, exception-safe retirement, publish revocation and exact equality.
+- **S4**: implement Linux and Darwin host collectors separately, cover PSI/cgroups and Darwin VM pressure, qualify with actual host variability and freshness horizons. Preserve CPU reference mode.
+- **S5**: run matched operating-system qualification and report per-arm status, source SHA256, tests/assertions, allocation/lane/drone counters, p50/p95/p99, exact quality, full pending-state conservation, source/runtime authority pins, and production flags.
+
+## SEND BACK
+
+Return a compact terminal receipt with `PHASE`, `SOURCE_HEAD`, `STATUS`, `PLATFORMS`, `BUILD_EXIT`, `TEST_COUNTS`, `ARM_RESULT`, `SHAS`, `BLOCKERS`, `PRODUCTION_QUALIFIED=false` unless comprehensively demonstrated, and `NEXT`. Retain verbose logs and archives locally; no user-upload requirement. No invented PASS or parity claims.
