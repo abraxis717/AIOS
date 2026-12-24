@@ -1,7 +1,7 @@
 # Platform adapters
 
-Arch Linux x86_64 and macOS x86_64 are equal targets. The core is the same code
-on both; only `aios_host_platform` and the collector behind `aios/host.h`
+Arch Linux x86_64 is the primary target, macOS x86_64 a compatibility target that
+is qualified [locally](local-qualification.md). The core is the same code on both; only `aios_host_platform` and the collector behind `aios/host.h`
 differ. Both produce the same `aios_resource_sample`, but the numbers behind it
 are not identical measurements.
 

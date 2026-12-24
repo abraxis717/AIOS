@@ -19,6 +19,7 @@ set(AIOS_CORE_SOURCES
   src/core/memory.c
   src/core/resource.c
   src/core/context.c
+  src/core/control.c
   src/core/pool.c
 )
 add_library(aios_core STATIC ${AIOS_CORE_SOURCES})
@@ -56,7 +57,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
   set(AIOS_HOST_SOURCE src/platform/darwin/darwin_host.c)
 endif()
 if(AIOS_HOST_SOURCE)
-  add_library(aios_host STATIC ${AIOS_HOST_SOURCE})
+  add_library(aios_host STATIC ${AIOS_HOST_SOURCE} src/platform/common/host_source.c)
   target_link_libraries(aios_host PUBLIC aios_posix aios_host_normalize)
   target_compile_options(aios_host PRIVATE ${AIOS_WARNINGS})
   if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
@@ -108,6 +109,7 @@ if(BUILD_TESTING)
   aios_add_test(resource aios_posix tests/support/test_rig.c)
   aios_add_test(scratch aios_posix tests/support/test_rig.c)
   aios_add_test(memory_stress aios_posix tests/support/test_rig.c)
+  aios_add_test(control aios_posix tests/support/test_rig.c)
   aios_add_test(abi aios_posix)
   aios_add_test(timing aios_posix)
   aios_add_test(runtime_timing aios_posix)
@@ -128,7 +130,8 @@ if(BUILD_TESTING)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     aios_add_test(host_linux aios_host)
     aios_add_test(live_contraction aios_host)
-    set_tests_properties(live_contraction PROPERTIES RUN_SERIAL ON)
+    aios_add_test(live_governance aios_host)
+    set_tests_properties(live_contraction live_governance PROPERTIES RUN_SERIAL ON)
   endif()
   aios_add_test(fault_injection aios_core_faultinject tests/support/fault_alloc.c)
   # The adapters are compiled in: linking aios_posix would bring the normal core.
@@ -141,7 +144,7 @@ if(BUILD_TESTING)
   # Every public header compiles on its own as strict C11, and as C++ when a
   # C++ compiler is available.
   set(header_sources)
-  foreach(header api context fms host ledger memory pool resource)
+  foreach(header api context control fms host ledger memory pool resource)
     set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/${header}.c)
     file(WRITE ${source}.in "#include \"aios/${header}.h\"\nint aios_header_${header};\n")
     configure_file(${source}.in ${source} COPYONLY)
@@ -156,7 +159,7 @@ if(BUILD_TESTING)
     enable_language(CXX)
     set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/all.cpp)
     file(WRITE ${source}.in
-      "#include \"aios/api.h\"\n#include \"aios/context.h\"\n#include \"aios/memory.h\"\n#include \"aios/resource.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\n#include \"aios/ledger.h\"\n#include \"aios/pool.h\"\nint aios_headers_cxx;\n")
+      "#include \"aios/api.h\"\n#include \"aios/context.h\"\n#include \"aios/control.h\"\n#include \"aios/memory.h\"\n#include \"aios/resource.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\n#include \"aios/ledger.h\"\n#include \"aios/pool.h\"\nint aios_headers_cxx;\n")
     configure_file(${source}.in ${source} COPYONLY)
     add_library(aios_header_check_cxx OBJECT ${source})
     target_include_directories(aios_header_check_cxx PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)

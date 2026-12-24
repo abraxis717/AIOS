@@ -235,6 +235,7 @@ int aios_fms_tick(aios_fms *f,const aios_resource_sample *sample,
     return rc;
 }
 
+aios_authority *aios_fms_authority(const aios_fms *f){return f->authority;}
 int aios_fms_get_status(aios_fms *f,aios_fms_status *out) {
     if(!f || !out)return AIOS_INVALID;
     int rc=aios_authority_lock(f->authority);if(rc!=AIOS_OK)return rc;
@@ -246,7 +247,7 @@ int aios_fms_destroy(aios_fms *f) {
     if(!f)return AIOS_INVALID;
     aios_authority *a=f->authority;
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-    rc=aios_authority_revoke_locked(a);
+    rc=a->control?AIOS_BUSY:aios_authority_revoke_locked(a);
     if(rc==AIOS_OK)a->claimed=0;
     rc=aios_authority_unlock(a,rc);
     if(rc!=AIOS_OK)return rc;

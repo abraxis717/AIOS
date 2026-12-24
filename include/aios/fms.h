@@ -114,7 +114,8 @@ typedef struct {
     uint64_t reclaim_requests,reclaim_bytes;
 } aios_fms_demand;
 int aios_fms_get_demand(aios_fms *,aios_fms_demand *);
-/* Publishes a final revocation and releases the claim. */
+/* Publishes a final revocation and releases the claim. AIOS_BUSY while a control
+ * service uses it. */
 int aios_fms_destroy(aios_fms *);
 #ifdef __cplusplus
 }

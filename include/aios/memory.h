@@ -101,8 +101,8 @@ typedef struct {
     uint32_t internal_permille,external_permille;
 } aios_memory_stats;
 int aios_memory_get_stats(aios_memory *,aios_memory_stats *);
-/* AIOS_BUSY while a block or a budget is outstanding, or a pool or directory is
- * attached. */
+/* AIOS_BUSY while a block or a budget is outstanding, or a pool, directory or
+ * control service is attached. */
 int aios_memory_destroy(aios_memory *);
 #ifdef __cplusplus
 }

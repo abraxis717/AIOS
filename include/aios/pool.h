@@ -165,8 +165,8 @@ typedef enum {
  * AIOS_BUSY while tasks are unfinished. */
 int aios_pool_close(aios_pool *,aios_pool_close_mode);
 /* Needs close and no unfinished task (AIOS_BUSY otherwise). Joins every worker.
- * Never race it with other calls. Destroy order: pool, FMS, ledger and
- * registry, authority. */
+ * Never race it with other calls. Destroy order: control service, pool, FMS,
+ * directory, memory, ledger and registry, authority. */
 int aios_pool_destroy(aios_pool *);
 #ifdef __cplusplus
 }

@@ -379,8 +379,9 @@ static int attach(aios_pool *p,aios_authority *a) {
 }
 static int detach(aios_pool *p) {
     int rc=aios_authority_lock(p->authority);if(rc!=AIOS_OK)return rc;
-    p->authority->pool=NULL;
-    return aios_authority_unlock(p->authority,AIOS_OK);
+    if(p->authority->control)rc=AIOS_BUSY;        /* it would keep using the pool */
+    else p->authority->pool=NULL;
+    return aios_authority_unlock(p->authority,rc);
 }
 int aios_pool_create(const aios_thread_ops *ops,const aios_pool_config *c,
                      aios_authority *a,aios_pool **out) {

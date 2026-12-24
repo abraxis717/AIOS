@@ -2,6 +2,7 @@
 #ifndef AIOS_CORE_INTERNAL_H
 #define AIOS_CORE_INTERNAL_H
 #include "aios/api.h"
+#include "aios/control.h"
 #include "aios/ledger.h"
 #include "aios/memory.h"
 #include "aios/pool.h"
@@ -54,6 +55,7 @@ struct aios_authority {
     aios_pool *pool;              /* notified of every capacity change */
     aios_memory *memory;          /* told when growth is permitted, and until when */
     aios_directory *directory;
+    aios_control *control;
     aios_lane_slot lanes[];
 };
 
@@ -75,6 +77,9 @@ int aios_authority_revoke_locked(aios_authority *);
 int aios_authority_time_locked(aios_authority *,const uint64_t *supplied,uint64_t *now);
 /* Caller holds the authority lock. Until when memory may grow; 0: not at all. */
 uint64_t aios_authority_growth_locked(const aios_authority *);
+
+/* The authority an FMS governs. */
+aios_authority *aios_fms_authority(const aios_fms *);
 
 /* Pinned drones cannot be retired. AIOS_STALE or AIOS_FOREIGN if not resident,
    AIOS_BUSY if being retired. */

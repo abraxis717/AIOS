@@ -411,7 +411,7 @@ int aios_memory_destroy(aios_memory *m) {
     if(!m)return AIOS_INVALID;
     aios_authority *a=m->authority;
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-    rc=a->pool || a->directory?AIOS_BUSY:AIOS_OK;
+    rc=a->pool || a->directory || a->control?AIOS_BUSY:AIOS_OK;
     if(rc==AIOS_OK)rc=lock(m);
     if(rc==AIOS_OK) {
         rc=unlock(m,m->stats.blocks || m->granted || m->trimming?AIOS_BUSY:AIOS_OK);
