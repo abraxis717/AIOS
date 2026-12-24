@@ -1,0 +1,230 @@
+#define _GNU_SOURCE
+#include "aios/diagnostics.h"
+#include "aios/version.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+struct aios_diagnostics {
+    aios_platform platform;
+    aios_diagnostics_config config;
+    char name[33];
+    struct sockaddr_un address;
+    int listener,wake[2];
+    uint64_t started_ns;
+    pthread_t thread;
+};
+typedef struct {char *at;size_t left;int full;} text;
+static void add(text *t,const char *format,...) {
+    va_list v;va_start(v,format);
+    int n=t->full?0:vsnprintf(t->at,t->left,format,v);
+    va_end(v);
+    if(n<0 || (size_t)n>=t->left)t->full=1;else{t->at+=n;t->left-=(size_t)n;}
+}
+#define U(name,value) add(&t,"%s\"%s\":%llu",sep,name,(unsigned long long)(value)),sep=","
+#define OPEN(name) add(&t,"%s\"%s\":{",sep,name),sep=""
+#define CLOSE() add(&t,"}"),sep=","
+#define ABSENT(name) add(&t,"%s\"%s\":null",sep,name),sep=","
+
+static const char *const reasons[]={"not evaluated","granted","admission only","recovering","no sample","untrusted sample",
+    "expired sample","replayed sample","pressure","no headroom","contracted"};
+static const char *pressure_name(aios_pressure p) {
+    return p==AIOS_PRESSURE_NORMAL?"normal":p==AIOS_PRESSURE_WARNING?"warning":p==AIOS_PRESSURE_CRITICAL?"critical":"unknown";
+}
+static const char *const phases[]={"idle","steady","contracting","contracted","recovering"};
+
+int aios_diagnostics_snapshot(aios_diagnostics *d,char *buffer,size_t capacity,size_t *length) {
+    if(length)*length=0;
+    if(!d || !buffer || !capacity || !length)return AIOS_INVALID;
+    const aios_diagnostics_config *c=&d->config;
+    text t={buffer,capacity,0};const char *sep="";
+    uint64_t now=0;
+    if(d->platform.monotonic_ns(d->platform.context,&now)!=0)return AIOS_INTERNAL;
+    add(&t,"{\"format\":%d,\"name\":\"%s\"",AIOS_DIAGNOSTICS_FORMAT,d->name);sep=",";
+    add(&t,",\"version\":\"%s\"",aios_version());
+    U("pid",getpid());U("uptime_ms",(now-d->started_ns)/1000000);
+
+    aios_entitlement e;aios_counters n;uint32_t executing;aios_lane_status l;
+    int rc=aios_authority_snapshot(c->authority,&e,&n,&executing);
+    if(rc==AIOS_OK)rc=aios_authority_lanes(c->authority,&l);
+    if(rc!=AIOS_OK)return rc;
+    OPEN("entitlement");
+    int live=e.expires_ns>now;
+    U("generation",e.generation);U("live",live);U("permitted",live && e.permitted);U("draining",!live || e.drain);
+    U("lanes",live?e.lane_ceiling:0);U("contexts",live?e.resident_ceiling:0);U("batch",live?e.batch_ceiling:0);
+    U("memory_ceiling_bytes",e.memory_ceiling_bytes);U("expires_in_ms",live?(e.expires_ns-now)/1000000:0);
+    aios_fms_status f;aios_fms_demand want;
+    if(c->fms && aios_fms_get_status(c->fms,&f)==AIOS_OK && aios_fms_get_demand(c->fms,&want)==AIOS_OK) {
+        unsigned r=(unsigned)f.reason;
+        add(&t,",\"reason\":\"%s\",\"pressure\":\"%s\"",r<sizeof(reasons)/sizeof(reasons[0])?reasons[r]:"unknown",
+            pressure_name(f.pressure));
+        U("evaluations",f.evaluations);U("contractions",f.contractions);U("reclaim_bytes",want.reclaim_bytes);
+    }
+    CLOSE();
+    OPEN("lanes");
+    U("capacity",l.capacity);U("executing",l.executing);U("peak",l.peak);
+    U("granted",n.acquisitions);U("retired",n.retirements);U("operations",n.operations);
+    CLOSE();
+    aios_admission_counters a;uint32_t resident;
+    if(c->registry && aios_registry_count(c->registry,&resident)==AIOS_OK &&
+       aios_registry_counters(c->registry,&a)==AIOS_OK) {
+        OPEN("contexts");
+        U("resident",resident);U("admitted",a.admissions);U("refused",a.refusals);U("retired",a.retirements);
+        CLOSE();
+    } else ABSENT("contexts");
+    aios_pool_stats p;
+    if(c->pool && aios_pool_get_stats(c->pool,&p)==AIOS_OK) {
+        OPEN("pool");
+        U("workers",p.workers);U("parked",p.workers_parked);U("running",p.running);U("ready",p.ready);
+        U("held",p.held);U("deferred",p.deferred);U("accepted",p.accepted);U("completed",p.completed);
+        U("failed",p.failed);U("cancelled",p.cancelled);U("runs",p.runs);U("scratch_blocks",p.scratch_total);
+        CLOSE();
+    } else ABSENT("pool");
+    aios_async_stats s;
+    if(c->async && aios_async_get_stats(c->async,&s)==AIOS_OK) {
+        OPEN("requests");
+        U("accepted",s.accepted);U("completed",s.completed);U("failed",s.failed);U("cancelled",s.cancelled);
+        U("pending",s.pending);U("ready",s.ready);U("capacity",s.capacity);U("duplicates",s.duplicates);
+        CLOSE();
+    } else ABSENT("requests");
+    if(c->ledger) {
+        static const char *const names[]={"shared","private","scratch","metadata","communication"};
+        aios_ledger_usage u;
+        OPEN("accounts");
+        for(unsigned i=0;i<=AIOS_MEMORY_CLASS_COUNT;i++) {
+            aios_ledger_class k;unsigned id=i<AIOS_MEMORY_CLASS_COUNT?i:AIOS_MEMORY_ALL;
+            rc=aios_ledger_get_class(c->ledger,id,&k);if(rc!=AIOS_OK)return rc;
+            OPEN(i<AIOS_MEMORY_CLASS_COUNT?names[i]:"total");
+            U("reserved",k.reserved);U("committed",k.committed);U("peak_reserved",k.peak_reserved);U("peak_committed",k.peak_committed);
+            CLOSE();
+        }
+        rc=aios_ledger_get_usage(c->ledger,&u);if(rc!=AIOS_OK)return rc;
+        U("limit_bytes",u.limit_bytes);U("budget_bytes",u.budget_bytes);U("refusals",u.refusals);
+        CLOSE();
+    } else ABSENT("accounts");
+    aios_memory_stats m;
+    if(c->memory && aios_memory_get_stats(c->memory,&m)==AIOS_OK) {
+        OPEN("arena");
+        U("capacity_bytes",m.capacity_bytes);U("allocated_bytes",m.allocated_bytes);U("free_bytes",m.free_bytes);
+        U("largest_free_bytes",m.largest_free_bytes);U("peak_allocated_bytes",m.peak_allocated_bytes);
+        U("blocks",m.blocks);U("allocations",m.allocations);U("releases",m.releases);
+        U("internal_permille",m.internal_permille);U("external_permille",m.external_permille);
+        U("refused",m.refused_entitlement+m.refused_budget+m.refused_space+m.refused_blocks);
+        CLOSE();
+    } else ABSENT("arena");
+    aios_directory_stats r;
+    if(c->resources && aios_directory_get_stats(c->resources,&r)==AIOS_OK) {
+        OPEN("resources");
+        U("count",r.resources);U("bytes",r.resource_bytes);U("references",r.references);U("created",r.created);
+        U("destroyed",r.destroyed);U("acquired",r.acquired);U("released",r.released);
+        CLOSE();
+    } else ABSENT("resources");
+    aios_exchange_stats x;
+    if(c->exchange && aios_exchange_get_stats(c->exchange,&x)==AIOS_OK) {
+        OPEN("messages");
+        U("ports",x.ports);U("queued",x.messages_queued);U("accepted",x.messages_accepted);U("delivered",x.messages_delivered);
+        U("discarded",x.messages_discarded);U("expired",x.messages_expired);U("refused",x.messages_refused);
+        U("versions_published",x.versions_published);U("versions_retained",x.versions_retained);
+        CLOSE();
+    } else ABSENT("messages");
+    aios_control_stats g;
+    if(c->control && aios_control_get_stats(c->control,&g)==AIOS_OK) {
+        OPEN("control");
+        U("cycles",g.cycles);U("samples",g.samples);U("failures",g.failures);U("publications",g.publications);
+        U("contractions",g.contractions);U("recoveries",g.recoveries);U("reclaim_requests",g.requests);
+        U("last_publishing_ns",g.publishing.last_ns);U("max_reaction_ns",g.reaction.max_ns);
+        add(&t,",\"phase\":\"%s\"",g.phase<sizeof(phases)/sizeof(phases[0])?phases[g.phase]:"unknown");
+        CLOSE();
+    } else ABSENT("control");
+    add(&t,"}\n");
+    if(t.full)return AIOS_NOMEM;
+    *length=capacity-t.left;return AIOS_OK;
+}
+static int may_ask(int fd) {
+    struct ucred who;socklen_t n=sizeof(who);
+    return getsockopt(fd,SOL_SOCKET,SO_PEERCRED,&who,&n)==0 && (who.uid==geteuid() || who.uid==0);
+}
+static void *serve(void *user) {
+    aios_diagnostics *d=user;
+    char *buffer=malloc(AIOS_DIAGNOSTICS_MAX);
+    struct pollfd p[2]={{d->listener,POLLIN,0},{d->wake[0],POLLIN,0}};
+    for(;buffer;) {
+        if(poll(p,2,-1)<0 && errno!=EINTR)break;
+        if(p[1].revents)break;
+        if(!(p[0].revents&POLLIN))continue;
+        int fd=accept4(d->listener,NULL,NULL,SOCK_CLOEXEC);
+        if(fd<0)continue;
+        /* One answer, at most a second to take it; nothing is ever read. */
+        struct timeval limit={1,0};size_t n,sent=0;
+        (void)setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&limit,sizeof(limit));
+        if(may_ask(fd) && aios_diagnostics_snapshot(d,buffer,AIOS_DIAGNOSTICS_MAX,&n)==AIOS_OK)
+            while(sent<n) {
+                ssize_t w=send(fd,buffer+sent,n-sent,MSG_NOSIGNAL);
+                if(w<=0)break;
+                sent+=(size_t)w;
+            }
+        (void)close(fd);
+    }
+    free(buffer);return NULL;
+}
+static int prepare(const char *directory) {
+    struct stat s;
+    if(mkdir(directory,0700)!=0 && errno!=EEXIST)return 0;
+    return lstat(directory,&s)==0 && S_ISDIR(s.st_mode) && s.st_uid==geteuid() && !(s.st_mode&(S_IRWXG|S_IRWXO));
+}
+int aios_diagnostics_create(const aios_platform *platform,const aios_diagnostics_config *c,aios_diagnostics **out) {
+    if(out)*out=NULL;
+    if(!platform || !platform->monotonic_ns || !c || !out || !c->authority || !c->name)return AIOS_INVALID;
+    size_t n=strlen(c->name);
+    if(!n || n>32 || strspn(c->name,"abcdefghijklmnopqrstuvwxyz0123456789-")!=n)return AIOS_INVALID;
+    aios_diagnostics *d=calloc(1,sizeof(*d));if(!d)return AIOS_NOMEM;
+    d->platform=*platform;d->config=*c;memcpy(d->name,c->name,n);
+    d->config.name=d->name;d->config.directory=NULL;
+    d->listener=d->wake[0]=d->wake[1]=-1;
+    char directory[sizeof(d->address.sun_path)];
+    const char *base=c->directory?c->directory:getenv("XDG_RUNTIME_DIR");
+    int rc=AIOS_REFUSED,length=base && *base=='/'?snprintf(directory,sizeof(directory),"%s%s",base,c->directory?"":"/aios"):-1;
+    if(length<0 || (size_t)length>=sizeof(directory) || !prepare(directory))goto fail;
+    d->address.sun_family=AF_UNIX;
+    length=snprintf(d->address.sun_path,sizeof(d->address.sun_path),"%s/%s.%ld.sock",directory,d->name,(long)getpid());
+    if(length<0 || (size_t)length>=sizeof(d->address.sun_path)){d->address.sun_path[0]=0;goto fail;}
+    rc=AIOS_INTERNAL;
+    if(d->platform.monotonic_ns(d->platform.context,&d->started_ns)!=0)goto fail;
+    d->listener=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK,0);
+    if(d->listener<0 || pipe2(d->wake,O_CLOEXEC)!=0)goto fail;
+    /* Only a second diagnostics object of this process under the same name could be here,
+       or the remains of a dead one that had our process id. */
+    int probe=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);
+    if(probe>=0) {
+        int alive=connect(probe,(struct sockaddr*)&d->address,sizeof(d->address))==0;
+        (void)close(probe);
+        if(alive){d->address.sun_path[0]=0;rc=AIOS_BUSY;goto fail;}
+    }
+    (void)unlink(d->address.sun_path);
+    if(bind(d->listener,(struct sockaddr*)&d->address,sizeof(d->address))!=0){d->address.sun_path[0]=0;goto fail;}
+    if(chmod(d->address.sun_path,0600)!=0 || listen(d->listener,8)!=0)goto fail;
+    if(pthread_create(&d->thread,NULL,serve,d)!=0)goto fail;
+    *out=d;return AIOS_OK;
+fail:
+    if(d->address.sun_path[0] && d->listener>=0)(void)unlink(d->address.sun_path);
+    if(d->listener>=0)(void)close(d->listener);
+    if(d->wake[0]>=0){(void)close(d->wake[0]);(void)close(d->wake[1]);}
+    free(d);return rc;
+}
+int aios_diagnostics_destroy(aios_diagnostics *d) {
+    if(!d)return AIOS_INVALID;
+    (void)unlink(d->address.sun_path);
+    (void)close(d->wake[1]);                    /* the thread sees the hang-up */
+    int rc=pthread_join(d->thread,NULL);
+    (void)close(d->wake[0]);(void)close(d->listener);
+    free(d);return rc==0?AIOS_OK:AIOS_INTERNAL;
+}

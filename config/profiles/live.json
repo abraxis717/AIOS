@@ -1,0 +1,18 @@
+{
+  "$schema": "../schemas/runtime.schema.json",
+  "format": 1,
+  "name": "live",
+  "description": "Live session from removable media: small, because memory also holds the session's files.",
+  "lanes": 2,
+  "contexts": 32,
+  "queue": {"ready": 256, "deferrable": 64, "completions": 128},
+  "objects": {"resources": 64, "references": 256, "ports": 32},
+  "memory": {
+    "arena_mib": 16, "cap_mib": 64, "host_reserve_mib": 256,
+    "scratch_kib": 64, "context_kib": 64,
+    "warning_available_mib": 384, "critical_available_mib": 256
+  },
+  "cpu": {"reserved_cores": 0, "cores_per_lane": 0.25},
+  "sampling": {"interval_ms": 500, "validity_ms": 2000, "recovery_samples": 2},
+  "diagnostics": true
+}

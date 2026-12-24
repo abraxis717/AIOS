@@ -1,0 +1,64 @@
+# Runtime configuration and diagnostics
+
+Nothing here is needed to use the library: an application can create every object
+itself. A *profile* is a file with the limits for a complete set, which
+`aios_instance_open` creates and `aios_instance_close` takes down in the documented
+order ([`aios/instance.h`](../include/aios/instance.h)).
+
+## Profiles
+
+`aiosctl` looks for `NAME.json` in `~/.config/aios/profiles`, `/etc/aios/profiles` and
+`/usr/share/aios/profiles`, in this order. An application names a file.
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `name` | `default` | also the instance's name in diagnostics |
+| `lanes` | 2 | callbacks that may run at once, and worker threads |
+| `contexts` | 32 | contexts that may be resident |
+| `queue.ready`, `.deferrable`, `.completions` | 256, 64, 128 | bounds; a full queue refuses |
+| `objects.resources`, `.references`, `.ports` | 64, 256, 32 | handles |
+| `memory.arena_mib` | 16 | fixed size of the arena |
+| `memory.cap_mib` | 64 | everything obtained from the runtime |
+| `memory.host_reserve_mib` | 256 | available memory never counted on |
+| `memory.scratch_kib`, `.context_kib` | 64, 64 | per lane; expected per context |
+| `memory.warning_available_mib`, `.critical_available_mib` | off | below: fewer lanes; none |
+| `cpu.reserved_cores`, `.cores_per_lane` | 0, 0.25 | processors left alone; needed per lane |
+| `sampling.interval_ms`, `.validity_ms`, `.recovery_samples` | 500, 2000, 2 | measuring the host |
+| `diagnostics` | `true` | serve snapshots |
+
+What is absent keeps its default. An unknown name, a number out of range or a
+contradiction is an error with the line, and nothing of the file is applied.
+`aiosctl config validate FILE` checks a file, `aiosctl config show NAME` prints the
+result. The schema is `config/schemas/runtime.schema.json`.
+
+## Seeing what an instance does
+
+An instance with diagnostics on listens on `$XDG_RUNTIME_DIR/aios/NAME.PID.sock` and
+answers every connection with one JSON snapshot, at most 16 KiB. It reads nothing, so
+it cannot be told to do anything. The directory belongs to you alone, and the
+instance also checks who asks: only the same user and root get an answer. There is no
+network access. The cost is one sleeping thread and, per question, the time to read
+the counters.
+
+| Command | Shows |
+|---------|-------|
+| `aiosctl status` | instances of your applications: what they may do and why |
+| `aiosctl contexts`, `lanes`, `memory` | one aspect of them |
+| `aiosctl resources` | the host, the limits of your session, each instance's share |
+| `aiosctl snapshot NAME` | the JSON |
+| `aiosctl doctor` | whether the runtime can work on this machine |
+| `aiosctl demo` | an instance in `aiosctl` itself with made-up work, to look at |
+
+`status` exits with 3 if no instance answers. That is normal: no service runs in the
+background, and an application need not serve diagnostics.
+
+## Limits by the operating system
+
+```sh
+aios-run --memory 2G --cpus 4 --processes 200 -- my-application
+```
+
+puts the command into a control group of its own through your systemd user manager.
+No privileges are needed and nothing remains afterwards. The kernel enforces these
+limits on everything the command does, while a profile limits only what the runtime
+gives out. Set the profile's `memory.cap_mib` below `--memory`.

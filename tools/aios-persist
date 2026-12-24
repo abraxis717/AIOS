@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Optional persistence of the live system. Off unless you start it from the boot
+# entry "with persistence" AND a filesystem labelled AIOS_PERSIST exists.
+#
+# On that filesystem each kind of data has a directory of its own, and each is
+# switched on by itself:
+#   settings       desktop preferences: ~/.config/aios
+#   documents      ~/Documents
+#   applications   the rest of ~/.config, and ~/.local/share
+#   diagnostics    ~/Diagnostics, for reports you save there
+#   appdata        ~/AppData, free for applications that keep data of their own
+# The runtime itself saves nothing. This tool never partitions or formats.
+set -euo pipefail
+label=AIOS_PERSIST
+kinds=(settings documents applications diagnostics appdata)
+user=${AIOS_PERSIST_USER:-aios}; home=${AIOS_PERSIST_HOME:-/home/$user}
+mount_point=${AIOS_PERSIST_ROOT:-/run/aios/persist}; state=aios-persist
+usage() { cat <<'U'
+usage: aios-persist status               what is on, and whether this session persists
+       aios-persist init                 set up the filesystem labelled AIOS_PERSIST
+       aios-persist enable KIND...       settings documents applications diagnostics appdata
+       aios-persist disable KIND...      keeps what is already stored
+       aios-persist forget KIND          deletes what is stored of one kind; asks first
+Prepare a filesystem yourself, on a partition you choose (docs/usb-deployment.md):
+       mkfs.ext4 -L AIOS_PERSIST /dev/<partition>
+U
+}
+target_of() { case "$1" in settings) echo "$home/.config/aios";; documents) echo "$home/Documents";; applications) echo "$home/.config $home/.local/share";;
+    diagnostics) echo "$home/Diagnostics";; appdata) echo "$home/AppData";; *) echo "aios-persist: unknown kind: $1" >&2; exit 2;; esac; }
+die() { echo "aios-persist: $*" >&2; exit 1; }
+root_needed() { [ "$(id -u)" = 0 ] || exec sudo -- "$(realpath "$0")" "$@"; }
+attached() { [ -n "${AIOS_PERSIST_ROOT:-}" ] || mountpoint -q "$mount_point"; }
+attach() {
+    attached && return 0
+    [ -e "/dev/disk/by-label/$label" ] || die "no filesystem is labelled $label"
+    mkdir -p "$mount_point"
+    mount -o nosuid,nodev "/dev/disk/by-label/$label" "$mount_point"
+}
+set_up() { [ -d "$mount_point/$state" ]; }
+is_on() { [ -e "$mount_point/$state/$1.on" ]; }
+case "${1:-status}" in
+    status)
+        if ! attached; then
+            echo "This session does not persist: everything in it is gone after shutdown."
+            [ ! -e "/dev/disk/by-label/$label" ] || echo "A filesystem labelled $label is present but was not asked for at boot."
+            exit 0
+        fi
+        set_up || { echo "The filesystem $label is attached but not set up: aios-persist init"; exit 0; }
+        for k in "${kinds[@]}"; do printf '%-14s %-4s %s\n' "$k" "$(is_on "$k" && echo on || echo off)" "$(target_of "$k")"; done;;
+    init)
+        root_needed "$@"; attach; set_up && die "already set up"
+        [ -z "$(find "$mount_point" -mindepth 1 -maxdepth 1 ! -name lost+found -print -quit)" ] || die "the filesystem is not empty; use an empty one"
+        mkdir "$mount_point/$state"; echo 1 > "$mount_point/$state/format"
+        for k in "${kinds[@]}"; do install -d -m 700 -o "$user" -g "$user" "$mount_point/$k"; done
+        echo "Set up. Nothing is persistent yet: choose with aios-persist enable KIND...";;
+    enable|disable)
+        action=$1; [ $# -gt 1 ] || { usage >&2; exit 2; }
+        for k in "${@:2}"; do target_of "$k" >/dev/null; done
+        root_needed "$@"; attach; set_up || die "not set up: aios-persist init"
+        for k in "${@:2}"; do
+            if [ "$action" = enable ]; then : > "$mount_point/$state/$k.on"
+            else rm -f "${mount_point:?}/${state:?}/${k:?}.on"; fi
+        done
+        echo "Takes effect at the next start with persistence.";;
+    forget)
+        [ $# = 2 ] || { usage >&2; exit 2; }
+        target_of "$2" >/dev/null; root_needed "$@"; attach; set_up || die "not set up"
+        ! is_on "$2" || die "$2 is switched on; disable it and restart first"
+        for t in $(target_of "$2"); do ! mountpoint -q "$t" || die "$2 is in use in this session; restart first"; done
+        du -sh "${mount_point:?}/${2:?}"; read -r -p "Type $2 to delete this: " answer; [ "$answer" = "$2" ] || { echo "Kept."; exit 1; }
+        find "${mount_point:?}/${2:?}" -xdev -mindepth 1 -delete; echo "Deleted.";;
+    boot)    # by aios-persist.service, only with aios.persist=on on the kernel command line
+        [ "$(id -u)" = 0 ] || die "only for the boot service"
+        attach
+        set_up || { echo "aios-persist: $label is not set up; this session does not persist"; exit 0; }
+        [ "$(cat "$mount_point/$state/format")" = 1 ] || die "unknown format on $label"
+        for k in applications settings documents diagnostics appdata; do      # .config before .config/aios
+            is_on "$k" || continue
+            for t in $(target_of "$k"); do
+                from=$mount_point/$k; [ "$k" != applications ] || from=$mount_point/$k/$(basename "$t")
+                install -d -m 700 -o "$user" -g "$user" "$from"
+                sudo -u "$user" mkdir -p "$t"
+                mount --bind "$from" "$t"
+            done
+            echo "aios-persist: $k is persistent"
+        done;;
+    -h|--help) usage;;
+    *) usage >&2; exit 2;;
+esac

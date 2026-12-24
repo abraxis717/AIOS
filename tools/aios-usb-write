@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Writes an image to a USB medium that you name. Everything on it is lost.
+#
+# It never picks a target, and refuses anything that is not a whole, removable or
+# USB-attached disk, is mounted or otherwise in use, or carries the running system.
+set -euo pipefail
+usage() { cat <<'U'
+usage: aios-usb-write --list
+       aios-usb-write --check DEVICE
+       aios-usb-write IMAGE DEVICE
+
+  --list     shows disks that could be written
+  --check    says whether DEVICE would be accepted, and why not; writes nothing
+  IMAGE DEVICE
+             asks you to type the device name, writes, and reads everything back
+
+A file IMAGE.sha256 next to the image is checked first.
+U
+}
+# Tests point these at a made-up system. Writing then only works on ordinary files.
+sys=${AIOS_USB_SYSFS:-/sys}; proc=${AIOS_USB_PROC:-/proc}; dev=${AIOS_USB_DEV:-/dev}
+refuse() { echo "refused: $*" >&2; exit 1; }
+attribute() { local v; v=$(cat "$sys/class/block/$1/$2" 2>/dev/null) || v=; echo "$v" | sed 's/[[:space:]]*$//'; }
+parent() {   # the disk a partition belongs to, or itself
+    if [ -e "$sys/class/block/$1/partition" ]; then basename "$(dirname "$(realpath "$sys/class/block/$1")")"; else echo "$1"; fi
+}
+human() { awk -v b="$1" 'BEGIN{split("B kB MB GB TB",u);i=1;while(b>=1000&&i<5){b/=1000;i++}printf "%.1f %s",b,u[i]}'; }
+size_of() { local s; s=$(attribute "$1" size); echo $(( ${s:-0} * 512 )); }
+is_usb() { [[ "$(realpath "$sys/class/block/$1")" == */usb[0-9]*/* ]]; }
+describe() {
+    local n=$1; printf '%s  %s  %s %s  %s%s\n' "$dev/$n" "$(human "$(size_of "$n")")" "$(attribute "$n" device/vendor)" \
+        "$(attribute "$n" device/model)" "$(is_usb "$n" && echo USB || echo "not USB")" "$([ "$(attribute "$n" removable)" = 1 ] && echo ", removable")"
+}
+disks() { local d; for d in "$sys"/class/block/*; do d=$(basename "$d"); [ -e "$sys/class/block/$d/partition" ] || [ ! -e "$sys/class/block/$d/device" ] || echo "$d"; done; }
+# Every disk below a block device, through device mapper and RAID.
+backing() {
+    local n=$1 s; n=$(parent "$n"); echo "$n"
+    for s in "$sys/class/block/$1"/slaves/* "$sys/class/block/$n"/slaves/*; do [ -e "$s" ] && backing "$(basename "$s")"; done; true
+}
+mounts() {   # "number mountpoint source" for everything mounted
+    awk '{ i=0; for (k=7; k<=NF; k++) if ($k == "-") {i=k; break} print $3, $5, $(i+2) }' "$proc/self/mountinfo"
+}
+number_of() { attribute "$1" dev; }
+name_of_number() { local l; l=$(readlink "$sys/dev/block/$1" 2>/dev/null) && basename "$l"; }
+system_disks() {   # behind /, /boot, /usr and the live medium
+    local number point source n
+    while read -r number point source; do
+        case "$point" in /|/usr|/usr/*|/boot|/boot/*|/efi|/efi/*|/run/archiso/*|/home|/var)
+            n=$(name_of_number "$number") || n=
+            [ -n "$n" ] || { [[ "$source" == /dev/* ]] && n=$(basename "$(realpath -m "$source")") && [ -e "$sys/class/block/$n" ] || n=; }
+            [ -z "$n" ] || backing "$n";;
+        esac
+    done < <(mounts)
+    # A live system keeps running from loop devices on the medium.
+    for n in "$sys"/class/block/loop*; do
+        [ -e "$n/loop/backing_file" ] || continue
+        number=$(stat -c %Hd:%Ld "$(cat "$n/loop/backing_file")" 2>/dev/null) || continue
+        n=$(name_of_number "$number") && backing "$n"
+    done
+    return 0
+}
+check() {   # prints nothing if the device is acceptable
+    local name=$1 p s
+    [ -n "$name" ] && [ -e "$sys/class/block/$name" ] || refuse "$dev/$name is not a block device here"
+    [ ! -e "$sys/class/block/$name/partition" ] || refuse "$dev/$name is a partition; name the whole disk, $dev/$(parent "$name")"
+    [ -e "$sys/class/block/$name/device" ] || refuse "$dev/$name is not a physical disk"
+    ! system_disks | grep -xF "$name" >/dev/null || refuse "$dev/$name carries the running system"
+    is_usb "$name" || [ "$(attribute "$name" removable)" = 1 ] || refuse "$dev/$name is neither USB nor removable"
+    [ "$(attribute "$name" ro)" != 1 ] || refuse "$dev/$name is write-protected"
+    [ "$(size_of "$name")" -gt 0 ] || refuse "$dev/$name has no medium in it"
+    for p in "$name" $(cd "$sys/class/block/$name/" && for s in "$name"*; do [ -e "$s/partition" ] && echo "$s"; done; true); do
+        s=$(mounts | awk -v n="$(number_of "$p")" '$1 == n && !f {print $2; f=1}')
+        [ -z "$s" ] || refuse "$dev/$p is mounted on $s; unmount it first"
+        ! grep -q "^$dev/$p[[:space:]]" "$proc/swaps" 2>/dev/null || refuse "$dev/$p is in use as swap"
+        for s in "$sys/class/block/$p"/holders/*; do [ ! -e "$s" ] || refuse "$dev/$p is in use by $(basename "$s")"; done
+    done
+}
+case "${1:-}" in
+    --list) [ $# = 1 ] || { usage >&2; exit 2; }
+        found=0; for d in $(disks); do if (check "$d") 2>/dev/null; then describe "$d"; found=1; fi; done
+        [ $found = 1 ] || echo "No disk here could be written."; exit 0;;
+    --check) [ $# = 2 ] || { usage >&2; exit 2; }
+        name=${2#"$dev"/}; [[ "$name" != */* ]] || refuse "$2 is not a name in $dev"
+        check "$name"; describe "$name"; echo "This disk would be accepted. Nothing was written."; exit 0;;
+    -h|--help) usage; exit 0;;
+esac
+[ $# = 2 ] || { usage >&2; exit 2; }
+image=$1; name=${2#"$dev"/}
+[ -f "$image" ] && [ -r "$image" ] || refuse "cannot read $image"
+# Links such as /dev/disk/by-id/... are welcome: they are resolved once, here.
+[ ! -L "$2" ] || name=$(basename "$(realpath "$2")")
+[[ "$name" != */* ]] || refuse "$2 is not a name in $dev"
+check "$name"
+bytes=$(stat -c %s "$image")
+[ "$bytes" -gt 0 ] || refuse "$image is empty"
+[ "$bytes" -le "$(size_of "$name")" ] || refuse "the image ($(human "$bytes")) does not fit on $dev/$name ($(human "$(size_of "$name")"))"
+if [ -f "$image.sha256" ]; then
+    echo "Checking the image..."
+    [ "$(cut -d' ' -f1 "$image.sha256")" = "$(sha256sum "$image" | cut -d' ' -f1)" ] || refuse "the image does not match $image.sha256"
+fi
+echo; echo "Image:  $image ($(human "$bytes"))"; echo -n "Target: "; describe "$name"
+echo; echo "ALL DATA on $dev/$name will be lost."
+[ -t 0 ] || [ -n "${AIOS_USB_SYSFS:-}" ] || refuse "this must be confirmed by hand on a terminal"
+read -r -p "Type $name to go on, anything else to stop: " answer || answer=
+[ "$answer" = "$name" ] || { echo "Stopped. Nothing was written."; exit 1; }
+check "$name"                         # it may have been mounted meanwhile
+target=$dev/$name
+if [ -n "${AIOS_USB_SYSFS:-}" ]; then [ -f "$target" ] || refuse "a test may only write to a file"; else [ -b "$target" ] || refuse "$target vanished"; fi
+flags=(conv=fsync,notrunc); [ -f "$target" ] || flags+=(oflag=direct,excl status=progress)
+dd if="$image" of="$target" bs=4M "${flags[@]}"
+echo "Reading back..."
+if cmp -n "$bytes" -- "$image" "$target"; then echo "Written and verified. The medium can be removed."
+else echo "The medium does not hold what was written. Do not use it." >&2; exit 1; fi
