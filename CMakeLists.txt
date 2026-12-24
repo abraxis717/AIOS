@@ -116,6 +116,8 @@ if(BUILD_TESTING)
   endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     aios_add_test(host_linux aios_host)
+    aios_add_test(live_contraction aios_host)
+    set_tests_properties(live_contraction PROPERTIES RUN_SERIAL ON)
   endif()
   aios_add_test(fault_injection aios_core_faultinject tests/support/fault_alloc.c)
   # The adapters are compiled in: linking aios_posix would bring the normal core.

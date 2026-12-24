@@ -139,8 +139,10 @@ static void walk(uint64_t seed) {
         now+=draw(4);
         switch(draw(6)) {
         case 0: {
-            aios_entitlement next=draw(4)?grant(e.generation+1,now,now+1+draw(60),1+draw(CAP+2),1+draw(8)):
-                                          revocation(e.generation+1,now);
+            /* One draw per statement: argument evaluation order is unspecified. */
+            uint32_t permit=draw(4),life=draw(60),lanes=draw(CAP+2),batch=draw(8);
+            aios_entitlement next=permit?grant(e.generation+1,now,now+1+life,1+lanes,1+batch):
+                                         revocation(e.generation+1,now);
             CHECK(aios_authority_publish(a,&next,now)==AIOS_OK);e=next;
             break;
         }

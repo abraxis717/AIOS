@@ -32,6 +32,34 @@ S1 as merged (`9ac5c02`), re-run before S2 on Ubuntu: `s2a_baseline_receipt.json
 (`3dc68007...`) is the one the CI jobs for `f69ad70` reported on Ubuntu (Clang
 sanitizers included), Arch and macOS x86_64 (17/17).
 
+### S2 status
+
+| Stage | State | Evidence |
+|-------|-------|----------|
+| S2A baseline | PASS | `s2a_baseline_receipt.json`; S1 CI runs |
+| S2B multi-lane authority | PASS | `lanes`, `pool_faults` (generation exhaustion) |
+| S2C worker pool | PASS | `pool`, `pool_faults`, `pool_stress` |
+| S2D dynamic entitlement | PASS | `pool`, `pool_stress`; `live_contraction` on Linux |
+| S2E ownership and pressure | PASS | `ledger`, `graduated`, `live_contraction` |
+| S2F independent progress | PASS | `pool`, `pool_stress` |
+| S2G qualification | PASS on Linux and macOS x86_64 | `s2_receipt.json` and the CI jobs |
+| Clang sanitizers on the development host | BLOCKED | No runtime installed there; they run in CI |
+| Contraction under operating-system pressure (PSI, Darwin levels) | HOLD | Only synthetic samples and recorded files |
+| Physical memory enforcement | HOLD | The ledger accounts; it is not a fence |
+| Historical source parity | BLOCKED | No authenticated source available |
+| Production | false | |
+
+`live_contraction` allocates 384 MiB, sees `MemAvailable` fall below a floor set
+128 MiB under the starting value, and checks that a running pool drops to one
+lane and returns to two after the memory is freed. It prints `result=NOT_RUN` if
+less than 1 GiB is available.
+
+A longer soak of the lifecycle stress:
+
+```sh
+AIOS_STRESS_ROUNDS=400 ./build/test_pool_stress
+```
+
 ## Coverage
 
 | Requirement | Suites |
@@ -46,9 +74,23 @@ sanitizers included), Arch and macOS x86_64 (17/17).
 | Source and ABI compatibility | `aios_substrate` (S0 test, unmodified), `abi`, header checks |
 | Platform independence | `portability`, `adapters` |
 | Host collectors | `host_linux` (recorded files), `host_smoke` (live machine) |
-| Bounded timing | `timing` |
+| Bounded timing | `timing`, `runtime_timing` |
+| Lanes: identity, exhaustion, contraction, revocation and close races | `lanes`, `pool_faults` |
+| Capacity 1-2-1-0-1-2, expiry while running, revocation while queued | `pool` |
+| Backpressure, ordering, deferral, cancellation, shutdown while contracted | `pool` |
+| Producers, resumes, cancels, context churn and capacity changes together | `pool_stress` |
+| Creation, allocation and thread failure rollback | `pool_faults` |
+| Reservation conservation, ledger-based headroom | `ledger` |
+| Graduated contraction, independence from sampling rate | `graduated` |
+| Public embedding | `example` |
 
-All resource samples outside `host_smoke` are synthetic. Nothing here measures
+`runtime_timing` keeps callback time (`callback_ns`) apart from the runtime's own.
+`dispatch_queued` is the whole cost between two callbacks on a busy lane;
+`dispatch_from_idle` and `recovery_first_run` include the operating system waking
+a thread.
+
+All resource samples outside `host_smoke`, `live_contraction` and `example` are
+synthetic. Nothing here measures
 physical resource enforcement or runs a model.
 
 ## Receipts
@@ -60,3 +102,4 @@ physical resource enforcement or runs a model.
 | `qualification/s1_receipt.json` | S1 final on Ubuntu, pinned to its source commit |
 | `qualification/s1_arch_receipt.json` | The same source commit on Arch Linux |
 | `qualification/s2a_baseline_receipt.json` | S1 as merged, the S2 baseline, on Ubuntu |
+| `qualification/s2_receipt.json` | S2 on Ubuntu, pinned to its source commit |

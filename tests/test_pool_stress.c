@@ -2,7 +2,8 @@
  * and an FMS that keeps changing its mind, over many contexts and few lanes.
  * Every run re-checks exclusivity and order; every round ends with a shutdown
  * during contraction and full conservation. Operations are seeded; the
- * interleaving is not, so only totals that must hold are counted as assertions. */
+ * interleaving is not, so only totals that must hold are counted as assertions.
+ * AIOS_STRESS_ROUNDS in the environment makes it a soak. */
 #include "support/aios_test.h"
 #include "support/test_rig.h"
 #include <pthread.h>
@@ -188,8 +189,11 @@ static void round_trip(uint64_t seed) {
     rig_shut(&g);
 }
 int main(void) {
-    for(uint64_t i=0;i<ROUNDS;i++)round_trip(2026+i);
-    CHECK(total_accepted==ROUNDS*PRODUCERS*TASKS);
+    const char *soak=getenv("AIOS_STRESS_ROUNDS");
+    uint64_t rounds=soak?strtoull(soak,NULL,10):0;
+    if(!rounds)rounds=ROUNDS;
+    for(uint64_t i=0;i<rounds;i++)round_trip(2026+i);
+    CHECK(total_accepted==rounds*PRODUCERS*TASKS);
     CHECK(total_completed+total_failed+total_cancelled==total_accepted);
     CHECK(total_cancelled && total_deferrals && total_yields && atomic_load(&transitions)>10);
     printf("CONCURRENCY_ARM=runtime_lifecycle RESULT=PASS contexts=%d submitted=%" PRIu64

@@ -5,6 +5,8 @@
 #include "aios/api.h"
 #include "aios/fms.h"
 #include "aios/host.h"
+#include "aios/ledger.h"
+#include "aios/pool.h"
 #include "support/aios_test.h"
 #include <stddef.h>
 
@@ -20,6 +22,14 @@ AT(aios_resource_sample,pressure,40);AT(aios_resource_sample,quality,44);
 AT(aios_governor_config,reserved_cores,48);AT(aios_governor_config,max_batch,64);
 AT(aios_entitlement,resident_ceiling,32);AT(aios_entitlement,drain,48);
 AT(aios_governor,previous,72);AT(aios_governor,recovery_count,144);
+AT(aios_ticket,reserved,28);
+/* Added in S2. */
+SIZE(aios_lane,16);SIZE(aios_lane_status,16);SIZE(aios_fms_graduated,16);SIZE(aios_fms_demand,32);
+SIZE(aios_reservation,32);SIZE(aios_ledger_usage,144);SIZE(aios_thread_ops,72);
+SIZE(aios_task_id,24);SIZE(aios_lane_view,96);SIZE(aios_task,48);SIZE(aios_pool_config,24);
+SIZE(aios_pool_stats,184);
+AT(aios_lane_view,operations,68);AT(aios_lane_view,scratch,72);AT(aios_task,run,16);
+AT(aios_task,flags,44);AT(aios_ledger_usage,reservations,80);AT(aios_pool_stats,workers,136);
 AT(aios_ticket,width,24);AT(aios_drone,registry_id,8);
 #endif
 _Static_assert(AIOS_ABI_VERSION==1u,"ABI version");
@@ -30,6 +40,11 @@ _Static_assert(AIOS_PRESSURE_UNKNOWN==0 && AIOS_PRESSURE_NORMAL==1 &&
                AIOS_PRESSURE_WARNING==2 && AIOS_PRESSURE_CRITICAL==4,"pressure values");
 _Static_assert(AIOS_SAMPLE_INVALID==0 && AIOS_SAMPLE_PENDING==1 &&
                AIOS_SAMPLE_FRESH==2 && AIOS_SAMPLE_STALE==3,"quality values");
+
+_Static_assert(AIOS_MEMORY_SHARED_IMMUTABLE==0 && AIOS_MEMORY_PRIVATE_CONTEXT==1 &&
+               AIOS_MEMORY_LANE_SCRATCH==2 && AIOS_MEMORY_RUNTIME_METADATA==3,"memory classes");
+_Static_assert(AIOS_TASK_DONE==0 && AIOS_TASK_DEFER==1 && AIOS_TASK_YIELD==2 &&
+               AIOS_TASK_COMPLETED==0 && AIOS_TASK_FAILED==1 && AIOS_TASK_CANCELLED==2,"task values");
 
 int main(void) {
     /* The optional POSIX adapter fills every operation. */
