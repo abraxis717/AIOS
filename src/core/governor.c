@@ -43,7 +43,6 @@ int aios_governor_evaluate(aios_governor *g,const aios_resource_sample *s,
             s->available_bytes-c->host_reserve_bytes:0;
         e.memory_ceiling_bytes=sat_add(u->resident_bytes,sat_add(u->scratch_bytes,slack));
         if(e.memory_ceiling_bytes>c->memory_cap_bytes)e.memory_ceiling_bytes=c->memory_cap_bytes;
-        e.resident_ceiling=clamp32(e.memory_ceiling_bytes/c->state_bytes_per_drone,c->max_drones);
         double available=s->capacity_cores-s->external_busy_cores-c->reserved_cores;
         uint32_t cpu_lanes=0;
         if(available>0) {
@@ -53,25 +52,38 @@ int aios_governor_evaluate(aios_governor *g,const aios_resource_sample *s,
         uint64_t free_mem=e.memory_ceiling_bytes>u->resident_bytes?
             e.memory_ceiling_bytes-u->resident_bytes:0;
         uint32_t mem_lanes=clamp32(free_mem/c->scratch_bytes_per_lane,c->max_lanes);
-        uint32_t target=min32(c->max_lanes,min32(cpu_lanes,mem_lanes));
-        target=min32(target,u->drones);
-        if(u->resident_bytes>e.memory_ceiling_bytes || u->drones>e.resident_ceiling ||
-           u->scratch_bytes>free_mem || u->active_lanes>target) {
-            target=0;
+        /* Residents may not consume the scratch in use, nor the scratch one
+           lane needs to make progress. */
+        uint64_t scratch_hold=u->scratch_bytes>c->scratch_bytes_per_lane?
+            u->scratch_bytes:c->scratch_bytes_per_lane;
+        uint64_t resident_budget=e.memory_ceiling_bytes>scratch_hold?
+            e.memory_ceiling_bytes-scratch_hold:0;
+        uint32_t residents=clamp32(resident_budget/c->state_bytes_per_drone,c->max_drones);
+        uint32_t host_lanes=min32(c->max_lanes,min32(cpu_lanes,mem_lanes));
+        if(u->resident_bytes>e.memory_ceiling_bytes || u->drones>residents ||
+           u->scratch_bytes>free_mem || u->active_lanes>host_lanes) {
+            host_lanes=0;
         }
-        if(target>0) {
+        /* Health is a property of the host and the budget, not of demand:
+           hysteresis must be able to complete with no resident drone, or the
+           first admission could never happen. */
+        if(host_lanes>0) {
             if(next.recovery_count<c->recovery_samples)next.recovery_count++;
-            /* lane_ceiling bounds TOTAL concurrent lanes, in-flight included.
-               Full utilisation (active == ceiling) is not a revocation. */
             if(next.recovery_count>=c->recovery_samples) {
-                e.lane_ceiling=target;
-                e.batch_ceiling=c->max_batch;
+                e.resident_ceiling=residents;
                 e.expires_ns=s->valid_until_ns;
-                e.permitted=1;e.drain=0;
+                e.drain=0;
+                /* lane_ceiling bounds TOTAL concurrent lanes, in-flight
+                   included. Full utilisation is not a revocation. */
+                uint32_t lanes=min32(host_lanes,u->drones);
+                if(lanes>0) {
+                    e.lane_ceiling=lanes;
+                    e.batch_ceiling=c->max_batch;
+                    e.permitted=1;
+                }
             }
         } else next.recovery_count=0;
     } else next.recovery_count=0;
-    if(!e.permitted) {e.drain=1;e.batch_ceiling=0;e.lane_ceiling=0;}
     next.previous=e;next.generation=e.generation;
     *g=next;*out=e;return AIOS_OK;
 }

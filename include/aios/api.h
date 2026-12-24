@@ -93,7 +93,12 @@ int aios_governor_init(aios_governor *g,const aios_governor_config *cfg);
 /* This function is deterministic and has no OS calls. A single publisher owns g.
  * A failed call leaves g unchanged. Missing, stale, replayed, malformed or
  * non-NORMAL samples yield a revocation (permitted=0, drain=1), returned with
- * AIOS_OK. lane_ceiling bounds total concurrent lanes, in-flight ones included. */
+ * AIOS_OK. lane_ceiling bounds total concurrent lanes, in-flight ones included.
+ * Publication kinds:
+ *   permitted=1 drain=0  execution and admission up to resident_ceiling
+ *   permitted=0 drain=0  admission only (healthy, no resident drone to run)
+ *   permitted=0 drain=1  contraction: no admission, no new execution; in-flight
+ *                        work still retires and resident state is kept */
 int aios_governor_evaluate(aios_governor *g,const aios_resource_sample *sample,
                            const aios_resource_usage *usage,uint64_t now_ns,
                            aios_entitlement *out);
