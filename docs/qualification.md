@@ -158,23 +158,25 @@ own matrix stays separate, as above.
 Each has an internal disk with an EFI partition, swap and files, and compares it byte by byte
 afterwards.
 
-### Results
+### Results for commit `5d7905a`
 
 All suites passed: `s7_environment_receipt.json` has the digests of packages, image and
 pictures, `s7_runtime_receipt.json` the runtime's matrix. S7 changed no source of the core or
 the platform adapters; it added three headers and the files in `src/service`.
+The runtime receipt says `PARTIAL` because the development host has no Clang sanitizers; CI
+has them and passed every arm on Ubuntu and Arch with the same source digest.
 
 | Measurement | Value | Conditions |
 |---|---|---|
 | Image | 1,633,009,664 bytes, 401 packages, 2.2 GB unpacked | |
 | Desktop at rest | 64 MB resident, no measurable processor time in 10 s | Xvfb, without the X server |
-| Metro with live widgets | 5 measurements in 10 s, no measurable processor time | the same |
+| Metro with live widgets | 5 measurements in 10 s, 0.1 % of a processor, which is one clock tick | the same |
 | Chat at rest | 44 MB resident | the same |
 | Runtime at rest | 2.5 MB resident, 0.5 MB of it the instance; 0.04 % of a processor | profile `live` |
-| Start a program from the desktop | 29 ms | a small Qt program |
-| Read the configuration again | 17 ms | |
-| Kernel to console, to desktop | 66 s, 92 s | QEMU without hardware virtualization, 2 processors, 3 GB; says nothing about a real computer |
-| Memory of the running live system | 467 MB | the same, desktop open |
+| Start a program from the desktop | 31 ms | a small Qt program |
+| Read the configuration again | 22 ms | |
+| Kernel to console, to desktop | 73 s, 99 s | QEMU without hardware virtualization, 2 processors, 3 GB; says nothing about a real computer |
+| Memory of the running live system | 471 MB | the same, desktop open |
 
 What the tests found before that, each now covered by one: letters in the wrong place on 16 bit
 displays, windows changing places in the taskbar, Alt+F4 closing the taskbar, and persistence
