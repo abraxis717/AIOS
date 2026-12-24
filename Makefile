@@ -5,15 +5,16 @@ export AIOS_BUILD_DIR ?= $(CURDIR)/build-arch
 export AIOS_OUT_DIR ?= $(AIOS_BUILD_DIR)/out
 export AIOS_CACHE_DIR ?= $(AIOS_BUILD_DIR)/cache
 
-.PHONY: help builder packages packages-check desktop-check live-image live-image-check qemu-test clean-build
+.PHONY: help builder packages packages-check packages-check-only desktop-check live-image live-image-check qemu-test clean-build
 help:
 	@echo "make builder           isolated Arch root with all build tools (needs root, 6 GB)"
 	@echo "make packages          Arch packages of the committed source"
 	@echo "make packages-check    ... and install, use and remove them in another root"
+	@echo "make packages-check-only   ... for packages that are there"
 	@echo "make desktop-check     desktop tests and screenshots on a virtual display"
 	@echo "make live-image        bootable image from the packages (8 GB more)"
 	@echo "make live-image-check  examine the image without starting it"
-	@echo "make qemu-test         start the image in a virtual machine and test it"
+	@echo "make qemu-test         start the image in virtual machines and use it (ONLY=scenario,...)"
 	@echo "make clean-build       remove $(AIOS_BUILD_DIR), after asking"
 builder:
 	$(scripts)/builder.sh create
@@ -21,6 +22,8 @@ packages:
 	$(scripts)/packages.sh
 packages-check:
 	$(scripts)/packages.sh --check
+packages-check-only:
+	$(scripts)/builder.sh run bash /aios/$(scripts)/package_check.sh
 desktop-check:
 	$(scripts)/desktop_check.sh
 live-image:
@@ -28,6 +31,6 @@ live-image:
 live-image-check:
 	$(scripts)/builder.sh run python3 /aios/$(scripts)/image_check.py
 qemu-test:
-	$(scripts)/builder.sh run python3 /aios/$(scripts)/qemu_test.py
+	$(scripts)/builder.sh run python3 /aios/$(scripts)/qemu_test.py $(if $(ONLY),--only $(ONLY))
 clean-build:
 	$(scripts)/clean.sh

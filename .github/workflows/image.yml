@@ -1,0 +1,55 @@
+# Started by hand: builds the live image, looks into it and boots it in QEMU.
+# Takes long and needs much space, so no push or pull request starts it.
+name: Live image
+on:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: Scenarios of distribution/arch/scripts/qemu_test.py
+        default: desktop_uefi,desktop_bios,console_bios,persist_uefi,safe_uefi,safe_bios
+      keep_image:
+        description: Keep the image as an artifact for three days
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  image:
+    name: build and boot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      AIOS_BUILD_DIR: ${{ github.workspace }}/../aios-build
+      SCENARIOS: ${{ inputs.scenarios }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Isolated Arch root
+        run: |
+          mkdir -p "$AIOS_BUILD_DIR"; df -h "$AIOS_BUILD_DIR"
+          sudo --preserve-env=AIOS_BUILD_DIR make builder
+      - name: Build
+        run: sudo --preserve-env=AIOS_BUILD_DIR make live-image
+      - name: Look into it
+        run: sudo --preserve-env=AIOS_BUILD_DIR make live-image-check
+      - name: Boot and use it
+        run: |
+          case "$SCENARIOS" in ''|*[!a-z_,]*) echo "::error::scenarios are names with commas"; exit 1 ;; esac
+          sudo --preserve-env=AIOS_BUILD_DIR make qemu-test ONLY="$SCENARIOS"
+      - name: Collect
+        if: always()
+        run: |
+          mkdir -p results
+          sudo cp -r "$AIOS_BUILD_DIR/out/qemu" results/ || true
+          sudo find "$AIOS_BUILD_DIR/out/image" -maxdepth 1 -type f ! -name '*.iso' -exec cp {} results/ \; || true
+          [ "${{ inputs.keep_image }}" != true ] || sudo mv "$AIOS_BUILD_DIR"/out/image/*.iso results/
+          sudo chown -R "$(id -u)" results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-image
+          path: results
+          retention-days: 3
+          compression-level: 1

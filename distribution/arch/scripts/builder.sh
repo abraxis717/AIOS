@@ -22,6 +22,7 @@
 # AIOS_MIRROR      default https://geo.mirror.pkgbuild.com
 # AIOS_SNAPSHOT    YYYY/MM/DD: use that day of archive.archlinux.org instead, so
 #                  that a later build sees the same package versions
+# AIOS_BUILDER_TOOLS  "packages": without what images and virtual machines need
 # AIOS_EXTRA_CA    a PEM file to trust inside the builder, for networks that
 #                  inspect TLS. It never reaches a package or an image
 set -euo pipefail
@@ -30,9 +31,8 @@ build=$(realpath -m "${AIOS_BUILD_DIR:-$repo/build-arch}")
 cache=$(realpath -m "${AIOS_CACHE_DIR:-$build/cache}"); out=$(realpath -m "${AIOS_OUT_DIR:-$build/out}")
 mirror=${AIOS_MIRROR:-https://geo.mirror.pkgbuild.com}
 root=$build/root.x86_64
-tools=(base-devel cmake ninja git python rust namcap archiso
-       qt6-base qt6-tools fvwm3 xorg-server xorg-server-xvfb xorg-xprop xorg-xwininfo xdotool
-       ttf-liberation qemu-system-x86 qemu-img edk2-ovmf clang compiler-rt)
+tools=(base-devel cmake ninja git python qt6-base)
+[ "${AIOS_BUILDER_TOOLS:-all}" = packages ] || tools+=(archiso qemu-system-x86 qemu-img edk2-ovmf dosfstools)
 die() { echo "builder: $*" >&2; exit 1; }
 
 servers() {
@@ -117,5 +117,5 @@ case "${1:-}" in
     as-builder) shift; enter 1000:1000 "$@";;
     shell) enter 0:0 bash -l;;
     path) echo "$root";;
-    *) sed -n '2,28s/^# \{0,1\}//p' "$0"; exit 2;;
+    *) sed -n '2,29s/^# \{0,1\}//p' "$0"; exit 2;;
 esac

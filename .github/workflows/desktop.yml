@@ -1,0 +1,52 @@
+# Packages and desktop, in the same isolated Arch root that docs/arch-packages.md
+# describes. The runtime has its own workflow (linux.yml); images are built by hand
+# (image.yml). No macOS jobs.
+name: Arch packages and desktop
+on:
+  pull_request:
+    paths-ignore: ["docs/**", "**.md", "qualification/*_receipt.json"]
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md", "qualification/*_receipt.json"]
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  desktop:
+    name: packages and desktop (Arch root)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      AIOS_BUILD_DIR: ${{ github.workspace }}/../aios-build
+      AIOS_BUILDER_TOOLS: packages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Isolated Arch root
+        run: |
+          mkdir -p "$AIOS_BUILD_DIR"
+          sudo --preserve-env=AIOS_BUILD_DIR,AIOS_BUILDER_TOOLS make builder
+      - name: Build the packages, with their tests
+        run: sudo --preserve-env=AIOS_BUILD_DIR make packages
+      - name: Install, use and remove them; sessions on virtual displays
+        run: |
+          sudo --preserve-env=AIOS_BUILD_DIR make packages-check-only > install.log 2>&1 & install=$!
+          sudo --preserve-env=AIOS_BUILD_DIR make desktop-check && desktop=0 || desktop=$?
+          wait $install && installed=0 || installed=$?
+          cat install.log
+          exit $((desktop || installed))
+      - name: Collect
+        if: always()
+        run: |
+          mkdir -p results
+          sudo cp -r "$AIOS_BUILD_DIR/out/desktop" "$AIOS_BUILD_DIR/out/packages/logs" "$AIOS_BUILD_DIR/out/source/revision" results/ || true
+          sudo chown -R "$(id -u)" results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop
+          path: results
+          retention-days: 14

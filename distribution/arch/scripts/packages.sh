@@ -29,15 +29,20 @@ archive=$out/source/aios-$version.tar.gz
 git -C "$repo" archive --format=tar --mtime="@$epoch" --prefix="aios-$version/" "$tree" | gzip -n >"$archive"
 printf 'commit %s\nstate %s\ntree %s\nepoch %s\narchive_sha256 %s\n' "$commit" "$state" \
     "$(git -C "$repo" rev-parse "$tree^{tree}")" "$epoch" "$(sha256sum "$archive" | cut -d' ' -f1)" >"$out/source/revision"
-# None needs another to be built, so all at once; each has a root of its own.
-logs=$out/packages/logs; mkdir -p "$logs"; jobs=() failed=0
+# None needs another to be built, and each has a root of its own. The runtime comes
+# first and alone, because its live suites measure this computer and need it quiet.
+logs=$out/packages/logs; mkdir -p "$logs"; failed=0
+make_one() { "$builder" run bash /aios/distribution/arch/scripts/package_build.sh "$1" "$version" "$epoch" >"$logs/$1.log" 2>&1; }
+report() {   # NAME STATUS
+    if [ "$2" = 0 ]; then echo "built: $1"; grep -E '^SUITE=|tests passed' "$logs/$1.log" || true
+    else echo "FAILED: $1, see $logs/$1.log" >&2; tail -30 "$logs/$1.log" >&2; failed=1; fi
+}
+jobs=() others=()
 for name in "${names[@]}"; do
-    "$builder" run bash /aios/distribution/arch/scripts/package_build.sh "$name" "$version" "$epoch" >"$logs/$name.log" 2>&1 & jobs+=($!)
+    if [ "$name" = aios-runtime ]; then make_one "$name" && report "$name" 0 || report "$name" 1; else others+=("$name"); fi
 done
-for i in "${!names[@]}"; do
-    if wait "${jobs[$i]}"; then echo "built: ${names[$i]}"; grep -E '^SUITE=|tests passed' "$logs/${names[$i]}.log" || true
-    else echo "FAILED: ${names[$i]}, see $logs/${names[$i]}.log" >&2; tail -30 "$logs/${names[$i]}.log" >&2; failed=1; fi
-done
+for name in "${others[@]}"; do make_one "$name" & jobs+=($!); done
+for i in "${!others[@]}"; do wait "${jobs[$i]}" && report "${others[$i]}" 0 || report "${others[$i]}" 1; done
 [ $failed = 0 ] || exit 1
 (cd "$out/packages" && sha256sum -- *.pkg.tar.zst >SHA256SUMS)
 if [ $check = 1 ]; then "$builder" run bash /aios/distribution/arch/scripts/package_check.sh "${names[@]}"; fi
