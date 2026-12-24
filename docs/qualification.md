@@ -27,6 +27,11 @@ Valgrind memcheck on Linux.
 | Arch Linux x86_64, GCC 16 and Clang 23 | `s1_arch_receipt.json`. Arch userspace in a container on a non-Arch 6.18 kernel; no Valgrind arm |
 | macOS x86_64 and arm64 | The CI jobs on the pull request. Results belong to the run for a given commit; no macOS receipt is committed |
 
+S1 as merged (`9ac5c02`), re-run before S2 on Ubuntu: `s2a_baseline_receipt.json`,
+18/18 tests and 898434 assertions per arm. Its source manifest
+(`3dc68007...`) is the one the CI jobs for `f69ad70` reported on Ubuntu (Clang
+sanitizers included), Arch and macOS x86_64 (17/17).
+
 ## Coverage
 
 | Requirement | Suites |
@@ -54,3 +59,4 @@ physical resource enforcement or runs a model.
 | `qualification/s1a_receipt.json` | S1A, pinned to its source commit |
 | `qualification/s1_receipt.json` | S1 final on Ubuntu, pinned to its source commit |
 | `qualification/s1_arch_receipt.json` | The same source commit on Arch Linux |
+| `qualification/s2a_baseline_receipt.json` | S1 as merged, the S2 baseline, on Ubuntu |
