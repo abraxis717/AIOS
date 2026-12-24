@@ -1,0 +1,35 @@
+# Platform adapters
+
+Arch Linux x86_64 and macOS x86_64 are equal targets. The core is the same code
+on both; only `aios_host_platform` and the collector behind `aios/host.h`
+differ. Both produce the same `aios_resource_sample`, but the numbers behind it
+are not identical measurements.
+
+| Signal | Linux (`src/platform/linux`) | Darwin (`src/platform/darwin`) |
+|--------|------------------------------|--------------------------------|
+| Available memory | `MemAvailable`, further limited by cgroup v2 `memory.max`/`memory.high` minus working set, at every ancestor | Free pages plus `min(inactive, file-backed)` pages. An AIOS estimate; compressor and swap are not counted |
+| Pressure | PSI `avg10`: some >= 10 % or full >= 1 % is WARNING, full >= 10 % is CRITICAL | `kern.memorystatus_vm_pressure_level` (1, 2, 4) |
+| Pressure signal missing | PSI absent or disabled: NORMAL, signal bit clear (a normal configuration) | sysctl unreadable: UNKNOWN (an anomaly) |
+| Pressure signal garbled | UNKNOWN | UNKNOWN |
+| CPU capacity | Processors in the affinity mask, or the tightest cgroup `cpu.max` quota | `hw.activecpu` |
+| External load | `/proc/stat` ticks on the allowed processors, minus this process; steal is busy, iowait is idle; same-quota neighbours from `cpu.stat` | `HOST_CPU_LOAD_INFO` ticks (32-bit, wrap handled), minus this process |
+| Clock | `CLOCK_BOOTTIME` | `CLOCK_MONOTONIC` |
+
+Both clocks advance while the machine sleeps, so an entitlement cannot survive a
+suspend.
+
+Policy is deliberately not in the adapters: memory floors, the freshness horizon
+and hysteresis are `aios_fms_config`, and apply identically on both.
+
+## Limits of the collectors
+
+- cgroup **v1** limits are not read. On a v1 host a container limit is invisible
+  to the sample.
+- Child processes of the calling process count as external load.
+- CPU figures have tick granularity. Use a measurement window of at least 100 ms.
+  A call inside the window returns `AIOS_BUSY` and no sample.
+- Available memory is an estimate on both systems, and neither is an allocation
+  fence.
+
+PSI and cgroup v2 are optional: the collector compiles and runs without them.
+The CPU-only reference path needs no accelerator runtime on either system.

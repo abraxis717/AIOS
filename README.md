@@ -1,6 +1,6 @@
 # AIOS — portable cognitive execution substrate
 
-AIOS is a portable C11 resource-governance and execution substrate for independently evolving Elpis drone sessions. This repository starts with an **executable, tested platform-independent foundation**; historical Darwin-only FMS/C/RS source and trained Elpis checkpoints are **not** silently included or declared portable.
+AIOS is a portable C11 resource-governance and execution substrate for independently evolving Elpis drone sessions. This repository holds an **executable, tested platform-independent foundation**; historical Darwin-only FMS/C/RS source and trained Elpis checkpoints are **not** silently included or declared portable.
 
 A **drone** is a complete Elpis cognitive session with private mutable state. Trained model parameters and immutable assets can be shared. CGC is a component, not a drone. The Elpis runtime owns cognitive dependency scheduling, exact batching, and state updates. AIOS owns bounded lifecycle admission and native execution authorization. TBCC may coordinate temporal evolution without a mandatory per-byte global barrier.
 
@@ -12,32 +12,43 @@ cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
 ```
 
-This works with clang/AppleClang/GCC on macOS and Linux using a POSIX platform adapter. **The core headers and implementation contain no OS-dependent headers or calls.** The POSIX adapter uses pthreads and CLOCK_MONOTONIC; there are no Darwin-specific headers or frameworks. No GPU runtime is required.
+GCC, Clang and AppleClang on Linux and macOS. No GPU runtime and no Python are
+needed. Full qualification: [docs/qualification.md](docs/qualification.md).
 
 ## Design
 
-- `include/aios/` — public, versioned C11 API, opaque authority and registry handles.
-- `src/core/` — deterministic governor, exclusive ticket authority, bounded drone registry.
-- `src/platform/posix/` — injectable host mutex and monotonic clock implementation for macOS and Linux.
-- `src/platform/linux/`, `src/platform/darwin/` — reserved for *optional* verified native telemetry adapters (none currently imported).
-- `src/integration/elpis/` — reserved for Elpis cognitive/runtime adapter; no weights or model copies.
-- `src/bindings/python/` — reserved for future Python wrappers; native ABI first.
-- `tests/` — synthetic resource and lifecycle qualification; no trained model execution.
-- `qualification/` — manifest and structured SEND BACK requirements.
+- `include/aios/api.h` — C/RS: publication, exclusive tickets, drone registry, entitled admission.
+- `include/aios/fms.h` — FMS: resource policy and the single-publisher controller.
+- `include/aios/host.h` — optional host telemetry interface.
+- `src/core/` — the portable core. No OS headers, threads, clocks or file access.
+- `src/platform/posix/` — mutex and monotonic clock for macOS and Linux.
+- `src/platform/linux/`, `src/platform/darwin/` — host collectors ([differences](docs/platforms.md)).
+- `src/integration/elpis/`, `src/bindings/python/` — reserved; nothing there yet.
+- `tests/`, `qualification/` — synthetic qualification and receipts.
+
+Minimal flow: create an authority and a registry, `aios_registry_bind`, create an
+FMS, then per sample `aios_fms_tick`; admit with `aios_registry_admit_entitled`
+and execute between `aios_authority_acquire` and `aios_authority_retire`.
 
 ### Invariants
 
-1. No platform headers, filesystem I/O, host telemetry or clock calls inside core authorization. All timestamps and resource samples are supplied at the boundary.
-2. Entitlement publications are immutable, generation-ordered, expire at an explicit monotonic deadline and fail closed for absent, stale, invalid or critical samples.
-3. Exactly one outstanding ticket is allowed per authority. Revocation does not invalidate retirement of an already granted ticket. A batch width is **not** a worker-lane count.
-4. Admission owns bounded drone identities and **private** mutable state accounting, not copies of shared model weights. Retire refuses a busy drone.
-5. A ready compatible batch is granted at an actual execution boundary; C/RS must not replace the Elpis dependency scheduler.
-6. No routine logging, disk persistence or autonomous checkpointing, no hidden swaps or reboot operations. No host-wide OOM prevention is claimed.
-7. Capacity, arithmetic, ticket, generation, timestamp and stale-handle failures have explicit return codes; source lineage must be verified before historical code migration.
+1. The core reads no clock or host state. Timestamps and samples come from the caller.
+2. Publications are immutable, generation-ordered, expiring, and fail closed for
+   absent, stale, replayed, invalid or pressured samples.
+3. One outstanding ticket per authority. Revocation never blocks its retirement.
+   Batch width is not a lane count.
+4. Admission owns drone identities and private-state accounting, never model weights.
+   Contraction preserves residents and pending work.
+5. C/RS grants execution at a boundary; it does not replace the Elpis dependency scheduler.
+6. No logging, persistence, swap or reboot operations. No host-wide OOM prevention is claimed.
 
 ## Qualification boundaries
 
-This initial version qualifies only the included synthetic tests on the platform where they are run. It does **not** yet qualify Linux PSI/cgroups, Darwin VM pressure, model execution, concurrent revocation in Elpis, physical memory accounting, worker threads, portability of the pre-existing R1E1A/B/C artifacts, or production readiness. See [docs/architecture.md](docs/architecture.md) and [docs/claude-handoff.md](docs/claude-handoff.md).
+This is **not production qualified**. The tests use synthetic resource samples,
+apart from a smoke test of the live collector. Not covered: parity with the
+historical Darwin FMS and C/RS artifacts, Elpis model execution or trajectories,
+worker lanes, accelerators and physical memory enforcement. The
+[architecture](docs/architecture.md) lists the current limitations.
 
 ## Licensing
 
