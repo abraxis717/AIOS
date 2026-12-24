@@ -49,8 +49,9 @@ sanitizers included), Arch and macOS x86_64 (17/17).
 | Historical source parity | BLOCKED | No authenticated source available |
 | Production | false | |
 
-`live_contraction` allocates 384 MiB, sees `MemAvailable` fall below a floor set
-128 MiB under the starting value, and checks that a running pool drops to one
+`live_contraction` allocates an eighth of the available memory (384 MiB to
+1.5 GiB), sees `MemAvailable` fall below a floor set a third of that under the
+starting value, and checks that a running pool drops to one
 lane and returns to two after the memory is freed. It prints `result=NOT_RUN` if
 less than 1 GiB is available.
 

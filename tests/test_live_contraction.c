@@ -17,8 +17,10 @@
 
 #define LANES 2
 #define CONTEXTS 6
-#define BALLAST (384*MIB)
-#define MARGIN  (128*MIB)
+/* An eighth of what is available, within these bounds; the floor lies a third of
+ * it down. MemAvailable of a virtual machine was seen to wander by 250 MiB. */
+#define BALLAST_MIN (384*MIB)
+#define BALLAST_MAX (1536*MIB)
 #define SECOND UINT64_C(1000000000)
 static aios_platform platform;
 static aios_authority *a;static aios_registry *r;static aios_ledger *l;static aios_fms *f;
@@ -95,7 +97,9 @@ static int scenario(const aios_thread_ops *ops) {
         .state_bytes_per_drone=4096,.scratch_bytes_per_lane=65536,.max_drones=CONTEXTS,
         .max_lanes=LANES,.recovery_samples=2,.cores_per_lane=0.01,.max_batch=1};
     c.max_sample_age_ns=20*SECOND;
-    c.warning_available_bytes=floor_bytes=first.available_bytes-MARGIN;
+    size_t size=(size_t)(first.available_bytes/8);
+    size=size<BALLAST_MIN?BALLAST_MIN:size>BALLAST_MAX?BALLAST_MAX:size;
+    c.warning_available_bytes=floor_bytes=first.available_bytes-size/3;
     CHECK(aios_authority_create_lanes(&platform,LANES,&a)==AIOS_OK);
     CHECK(aios_registry_create(&platform,CONTEXTS,&r)==AIOS_OK && aios_registry_bind(r,a)==AIOS_OK);
     CHECK(aios_ledger_create(&platform,32,64*MIB,&l)==AIOS_OK && aios_ledger_bind(l,a)==AIOS_OK);
@@ -128,9 +132,9 @@ static int scenario(const aios_thread_ops *ops) {
     aios_pool_stats q;
     if(shown) {
         before=available;
-        unsigned char *ballast=mmap(NULL,BALLAST,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+        unsigned char *ballast=mmap(NULL,size,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
         CHECK(ballast!=MAP_FAILED);
-        for(size_t i=0;i<BALLAST;i+=4096)ballast[i]=(unsigned char)(i>>12)|1;
+        for(size_t i=0;i<size;i+=4096)ballast[i]=(unsigned char)(i>>12)|1;
         shown=until(1,&contraction);
         low=available;
         if(shown) {
@@ -148,7 +152,7 @@ static int scenario(const aios_thread_ops *ops) {
             CHECK(aios_registry_count(r,&residents)==AIOS_OK && residents==CONTEXTS);
         }
         /* The application answers the reclamation request; the FMS never would. */
-        CHECK(munmap(ballast,BALLAST)==0);
+        CHECK(munmap(ballast,size)==0);
         if(shown)shown=until(LANES,&recovery);
     }
     atomic_store(&stop,1);
@@ -167,8 +171,9 @@ static int scenario(const aios_thread_ops *ops) {
     }
     CHECK(aios_pool_get_stats(p,&q)==AIOS_OK && q.runs==steps && q.completed+q.cancelled==n && (!shown || !q.cancelled));
     if(shown)printf("COUNTERS live_contraction result=RUN available_before=%" PRIu64 " available_low=%" PRIu64
-           " contraction_ns=%" PRIu64 " recovery_ns=%" PRIu64 " steps=%" PRIu64 "\n",
-           before,low,contraction,recovery,steps);
+           " contraction_ns=%" PRIu64 " recovery_ns=%" PRIu64 " steps=%" PRIu64
+           " ballast_bytes=%zu\n",
+           before,low,contraction,recovery,steps,size);
     if(shown)CHECK(aios_pool_close(p,AIOS_POOL_DRAIN)==AIOS_OK);
     CHECK(aios_pool_destroy(p)==AIOS_OK);
     for(uint32_t i=0;i<n;i++)CHECK(aios_registry_retire(r,d[i])==AIOS_OK);
