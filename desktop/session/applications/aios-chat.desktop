@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Chat
+Comment=Talk to a conversational service that you configure
+Exec=aios-chat
+Icon=aios-chat
+Categories=Network;Chat;
+Keywords=message;assistant;

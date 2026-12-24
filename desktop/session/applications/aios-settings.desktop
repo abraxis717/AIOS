@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Desktop, taskbar, Metro, chat, display and input
+Exec=aios-settings
+Icon=aios-settings
+Categories=Settings;DesktopSettings;
+Keywords=theme;colour;clock;resolution;keyboard;mouse;

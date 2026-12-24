@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=System Properties
+Comment=This computer, its resources and AIOS runtimes
+Exec=aios-properties
+Icon=aios-properties
+Categories=System;Monitor;
+Keywords=hardware;memory;runtime;about;

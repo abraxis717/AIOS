@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Runtime Diagnostics
+Comment=Check whether AIOS runtimes can work here
+Exec=sh -c "aiosctl doctor; aiosctl resources; printf 'Press Return to close.'; read -r x"
+Icon=aios-tools
+Categories=System;Monitor;
+Keywords=aiosctl;doctor;
+Terminal=true
+TryExec=aiosctl

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# The AIOS desktop on a running X server: window manager and shell. Ends when the
+# shell is told to log out.
+#
+# If the shell stops by itself it is started again. If that happens repeatedly it
+# goes on with factory settings, and at last with only a terminal, so that a mistake
+# in a configuration never locks anybody out.
+set -u
+: "${DISPLAY:?needs an X display}" "${XDG_RUNTIME_DIR:?needs XDG_RUNTIME_DIR}"
+if [ "${1:-}" = --factory ] || [ "${AIOS_FACTORY:-0}" = 1 ]; then export AIOS_FACTORY=1; else unset AIOS_FACTORY; fi
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ ! -S "$XDG_RUNTIME_DIR/bus" ] && [ -z "${AIOS_SESSION_BUS:-}" ] && command -v dbus-run-session >/dev/null; then
+    exec env AIOS_SESSION_BUS=1 dbus-run-session -- "$0" "$@"
+fi
+say() { echo "aios-session: $*" >&2; }
+directory=$XDG_RUNTIME_DIR/aios-session; mkdir -p -m 700 "$directory"
+export XDG_CURRENT_DESKTOP=AIOS XDG_SESSION_DESKTOP=aios QT_QPA_PLATFORM=xcb QT_STYLE_OVERRIDE=aios QT_QPA_PLATFORMTHEME=
+export XDG_SESSION_TYPE=x11 GTK_CSD=0
+scale=$(aios-config show desktop theme.scale 2>/dev/null) || scale=1
+export QT_SCALE_FACTOR=${scale:-1} QT_SCALE_FACTOR_ROUNDING_POLICY=PassThrough QT_ENABLE_HIGHDPI_SCALING=1
+background=$(aios-config show desktop theme.palette.desktop_background 2>/dev/null | tr -d '"')
+! command -v xsetroot >/dev/null || xsetroot -solid "${background:-#008080}" -cursor_name left_ptr
+! command -v systemctl >/dev/null || [ -n "${AIOS_SESSION_BUS:-}" ] ||
+    systemctl --user import-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP 2>/dev/null
+# Keyboard, pointer and display as chosen in the settings, for this person.
+if [ -z "${AIOS_FACTORY:-}" ] && [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/aios/devices.json" ]; then
+    aios-settings --apply-devices || say "not every device setting was applied"
+fi
+
+if manager_config=$(aios-theme fvwm "$directory/fvwm"); then
+    fvwm3 -f "$manager_config" 2>"$directory/fvwm.log" & manager=$!
+else say "no configuration for the window manager; using its own"; fvwm3 2>"$directory/fvwm.log" & manager=$!; fi
+trap 'kill "$manager" 2>/dev/null' EXIT
+trap 'exit 0' TERM INT HUP
+restarts=0
+while :; do
+    began=$SECONDS
+    aios-shell & shell=$!; wait $shell; code=$?
+    [ $code != 0 ] || break                       # logged out
+    [ $code != 2 ] || break                       # another desktop has this login
+    [ $((SECONDS - began)) -lt 60 ] || restarts=0
+    restarts=$((restarts + 1))
+    say "the shell stopped (status $code), restart $restarts"
+    kill -0 "$manager" 2>/dev/null || break       # the display is gone
+    if [ $restarts = 3 ]; then say "going on with factory settings"; export AIOS_FACTORY=1; fi
+    if [ $restarts -gt 5 ]; then
+        say "the shell does not run; here is a terminal"
+        for terminal in xterm qterminal; do ! command -v "$terminal" >/dev/null || { "$terminal"; break; }; done
+        break
+    fi
+done

@@ -27,3 +27,4 @@ if(BUILD_TESTING)
   target_link_libraries(grab PRIVATE Qt6::Gui)
 endif()
 
+include(install.cmake)
