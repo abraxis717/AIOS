@@ -1,0 +1,40 @@
+{
+  "$schema": "../schemas/desktop.schema.json",
+  "format": 1,
+  "theme": {
+    "palette": {
+      "desktop_background": "#008080",
+      "surface": "#C0C0C0",
+      "surface_light": "#FFFFFF",
+      "surface_highlight": "#DFDFDF",
+      "surface_shadow": "#808080",
+      "surface_dark": "#404040",
+      "text": "#000000",
+      "field": "#FFFFFF"
+    },
+    "font": {"family": "Liberation Sans", "monospace": "Liberation Mono", "pixels": 11},
+    "scale": 1
+  },
+  "desktop": {
+    "icons": [
+      {"name": "System Properties", "icon": "aios-computer", "open": "aios-properties.desktop"},
+      {"name": "Files", "icon": "aios-folder", "open": "pcmanfm-qt.desktop"},
+      {"name": "Terminal", "icon": "aios-terminal", "open": "qterminal.desktop"},
+      {"name": "Settings", "icon": "aios-settings", "open": "aios-settings.desktop"},
+      {"name": "Chat", "icon": "aios-chat", "open": "aios-chat.desktop"}
+    ]
+  },
+  "taskbar": {
+    "height": 28,
+    "order": ["start", "quick", "tasks", "tray", "clock", "chat"],
+    "quick_launch": ["pcmanfm-qt.desktop", "qterminal.desktop"],
+    "chat": "aios-chat.desktop"
+  },
+  "start": {
+    "label": "Start",
+    "logo": "start-logo.png",
+    "shortcuts": ["aios-settings.desktop", "pcmanfm-qt.desktop", "qterminal.desktop"]
+  },
+  "clock": {"hours": 24, "seconds": false, "date": false, "format": ""},
+  "telemetry": {"interval_ms": 2000}
+}

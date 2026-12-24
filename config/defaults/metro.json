@@ -1,0 +1,30 @@
+{
+  "$schema": "../schemas/metro.schema.json",
+  "format": 1,
+  "mode": "panel",
+  "tile": {"width": 92, "height": 64, "gap": 6},
+  "pages": [
+    {
+      "name": "Main",
+      "tiles": [
+        {"widget": "clock", "size": [2, 1], "interval_ms": 1000},
+        {"app": "pcmanfm-qt.desktop", "size": [1, 1]},
+        {"app": "qterminal.desktop", "size": [1, 1]},
+        {"widget": "calendar", "size": [2, 2], "interval_ms": 60000},
+        {"app": "aios-chat.desktop", "size": [2, 1]},
+        {"app": "aios-properties.desktop", "size": [1, 1]},
+        {"app": "aios-settings.desktop", "size": [1, 1]}
+      ]
+    },
+    {
+      "name": "System",
+      "tiles": [
+        {"widget": "cpu", "size": [2, 1], "interval_ms": 2000},
+        {"widget": "memory", "size": [2, 1], "interval_ms": 2000},
+        {"widget": "entitlement", "size": [2, 1], "interval_ms": 2000},
+        {"widget": "lanes", "size": [2, 1], "interval_ms": 2000},
+        {"widget": "service", "size": [2, 1], "interval_ms": 30000}
+      ]
+    }
+  ]
+}
