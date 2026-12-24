@@ -3,6 +3,7 @@
 #include <QGuiApplication>
 #include <QPainter>
 #include <QScreen>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -64,6 +65,13 @@ void X11::read() {
         now << OtherWindow{w, text, QString::fromLatin1(property(w, "WM_CLASS").split('\0').value(0)), w == active,
                            states.contains(atom("_NET_WM_STATE_HIDDEN")), states.contains(atom("_NET_WM_STATE_DEMANDS_ATTENTION")) || (hints.value(0) & 256)};
     }
+    // In the order they appeared, for as long as they are there. fvwm lists the newest first.
+    std::reverse(now.begin(), now.end());
+    auto place = [this](const OtherWindow &w) {
+        for (qsizetype i = 0; i < windows_.size(); i++) if (windows_[i].id == w.id) return i;
+        return windows_.size();
+    };
+    std::stable_sort(now.begin(), now.end(), [&](const auto &a, const auto &b) { return place(a) < place(b); });
     for (auto it = icons_.begin(); it != icons_.end();) it = ids.contains(it.key()) ? ++it : icons_.erase(it);
     if (now != windows_) { windows_ = now; emit windowsChanged(); }
 }

@@ -42,7 +42,7 @@ class Picture:
 class Session:
     checks = 0
 
-    def __init__(self, name, size=(1024, 768), scale=1, files=None, config=None, arguments=()):
+    def __init__(self, name, size=(1024, 768), scale=1, files=None, config=None, arguments=(), depth=24):
         self.name, self.size, self.scale, self.failures, self.metrics = name, size, scale, [], {}
         self.home = pathlib.Path(tempfile.mkdtemp(prefix='aios-session-'))
         self.run_directory = self.home / 'run'
@@ -57,7 +57,7 @@ class Session:
         for f, t in (files or {}).items():
             self.write(f, t)
         read, write = os.pipe()
-        self.x = subprocess.Popen(['Xvfb', '-displayfd', str(write), '-screen', '0', '%dx%dx24' % size, '-crtcs', '1@%dx%d' % size, '-nolisten', 'tcp'], pass_fds=[write], stderr=subprocess.DEVNULL)
+        self.x = subprocess.Popen(['Xvfb', '-displayfd', str(write), '-screen', '0', '%dx%dx%d' % (*size, depth), '-crtcs', '1@%dx%d' % size, '-nolisten', 'tcp'], pass_fds=[write], stderr=subprocess.DEVNULL)
         os.close(write)
         number = os.fdopen(read).readline().strip()
         if not number:
@@ -256,6 +256,13 @@ def shell():
     s.key('alt+F4')
     s.check(s.until(lambda: not s.window('Two')), 'Alt+F4 closes it')
     s.check(s.until(lambda: not s.state()['windows']) is not None and not [k for k in s.surface('taskbar')['parts'] if k.startswith('task:')], 'the taskbar follows')
+
+    # Nothing has the keyboard now: Alt+F4 has nothing to close, and waits for nothing.
+    s.key('alt+F4')
+    s.click([w // 2, h // 2, 2, 2])
+    s.key('alt+F4')
+    time.sleep(0.3)
+    s.check({'desktop', 'taskbar'} <= {x['name'] for x in s.state()['surfaces']}, 'Alt+F4 does not close the desktop')
 
     # The Start menu, by mouse.
     began = time.monotonic()
@@ -486,6 +493,8 @@ def recovery():
     time.sleep(0.2)
     s.check(s.look().at(700, 300) == (0x33, 0x66, 0x99), 'another background')
     # A shell that crashes comes back; one that keeps crashing with factory settings.
+    for n in ('One', 'Two'):
+        s.start(helpers / 'window', n).stdout.readline()
     pid = lambda: next((int(q.name) for q in pathlib.Path('/proc').glob('[0-9]*') if comm(q) == 'aios-shell' and mine(q, s)), 0)
     for i in range(3):
         old = pid()
@@ -493,6 +502,7 @@ def recovery():
         s.check(s.until(lambda: pid() not in (0, old) and s.state(), 10), f'the shell returns ({i + 1})')
     st = s.state()
     s.check(st['factory'] and s.surface('taskbar')['at'][3] == 28, 'at last with factory settings')
+    s.check([w['title'] for w in st['windows']] == ['One', 'Two'], 'open windows stay, in their order')
     s.check(s.run('aios-config', 'show', 'desktop', 'taskbar.order').stdout.count('"') == 6, 'the person\'s settings are still there')
     s.end()
     # A session with factory settings from the beginning.
@@ -578,6 +588,23 @@ def scales():
         s.check(c and all_inside([c], [0, 0, *size]), f'inside the screen: {c}')
         s.end()
         all.append(s)
+    # Displays with 16 bits per pixel, as firmware may set up: letters are whole, and only
+    # where they belong.
+    marks = {}
+    for depth in (24, 16):
+        s = Session(f'depth-{depth}', depth=depth)
+        s.click(s.part('taskbar', 'start'))
+        s.check(s.until(lambda: s.surface('start-menu')), 'the menu opens')
+        s.move(700, 20)
+        v = s.look(f'depth-{depth}')
+        bar = s.device(s.surface('taskbar')['at'])
+        s.check(len(v.colours([220, 40, s.size[0] - 220, bar[1] - 40])) == 1, 'nothing is drawn beside the icons')
+        entry = s.part('start-menu', 'Settings')
+        dark = [(x, y) for y in range(entry[1] + 2, entry[1] + entry[3] - 2) for x in range(entry[0] + 28, entry[0] + entry[2] - 2) if sum(v.at(x, y)) < 200]
+        marks[depth] = [max(a) - min(a) + 1 for a in zip(*dark)] if dark else [0, 0]
+        s.end()
+        all.append(s)
+    all[0].check(all_close(marks[16], marks[24], 4), f'an entry has the same extent with 24 and 16 bits: {marks}')
     # The same twice gives the same picture.
     pictures = []
     for i in range(2):
@@ -585,7 +612,7 @@ def scales():
         s.click(s.part('taskbar', 'start'))
         s.until(lambda: s.surface('start-menu'))
         s.over(s.part('start-menu', 'Settings'))
-        time.sleep(0.2)
+        time.sleep(1.5)                 # past the moment (0.7 s) at which the entry's hint appears
         pictures.append(s.look().data)
         s.end()
         all.append(s)
@@ -593,6 +620,10 @@ def scales():
     all[0].checks = sum(s.checks for s in all)
     all[0].failures = [f'{s.name}: {f}' for s in all for f in s.failures]
     return all[0]
+
+
+def all_close(a, b, by):
+    return min(a) > 0 and all(abs(x - y) <= by for x, y in zip(a, b))
 
 
 def all_inside(rs, o):
