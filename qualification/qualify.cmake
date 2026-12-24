@@ -132,8 +132,8 @@ function(record_output arm text)
       math(EXPR assertions "${assertions} + ${CMAKE_MATCH_1}")
     elseif(line MATCHES "CONCURRENCY_ARM=([a-z0-9_]+) RESULT=PASS ?(.*)$")
       set(name "${CMAKE_MATCH_1}")
-      json_string(counters "${CMAKE_MATCH_2}")
-      string(APPEND concurrency "{\"name\": \"${name}\", \"counters\": ${counters}}, ")
+      json_string(arm_counts "${CMAKE_MATCH_2}")
+      string(APPEND concurrency "{\"name\": \"${name}\", \"counters\": ${arm_counts}}, ")
     elseif(line MATCHES "COUNTERS ([a-z0-9_]+) (.*)$")
       set(name "${CMAKE_MATCH_1}")
       json_string(values "${CMAKE_MATCH_2}")
@@ -331,6 +331,12 @@ ${arm_json}  ],
 ${hash_json}  }
 }
 ")
+# A receipt that does not parse is a failed run.
+file(READ "${OUT}" written)
+string(JSON parsed ERROR_VARIABLE json_error GET "${written}" phase)
+if(json_error)
+  message(FATAL_ERROR "receipt is not valid JSON: ${json_error}")
+endif()
 set(header "PHASE=${PHASE}\nSTATUS=${overall}\nSOURCE_HEAD=${head}\nTREE_CLEAN=${tree_clean}\nSOURCE_SHA256=${manifest_digest}\nPLATFORM=${platform}\n")
 file(WRITE "${WORK}/logs/summary.txt" "${header}${summary}")
 message("${header}${summary}RECEIPT=${OUT}")
