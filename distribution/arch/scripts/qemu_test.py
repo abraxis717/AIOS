@@ -400,7 +400,7 @@ def console_bios():
 def safe_uefi():
     """UEFI, safe mode: no driver for the graphics card, factory settings."""
     m = Machine('safe-uefi')
-    m.menu('AIOS, safe mode', '3')
+    m.menu('AIOS, safe mode', 'down', 'down', 'ret')
     m.up()
     if m.desktop():
         m.check((m.state() or {}).get('factory') is True, 'factory settings')
@@ -426,13 +426,13 @@ def persist_uefi():
     subprocess.run(['truncate', '-s', '200M', f], check=True)
     subprocess.run(['mkfs.ext4', '-q', '-L', 'AIOS_PERSIST', f], check=True)
     m = Machine('persist-uefi', persist=f, limit=1500)
-    m.menu('AIOS, text console', '4')            # not asked for in this entry
+    m.menu('AIOS, text console', 'down', 'down', 'down', 'ret')           # not asked for in this entry
     m.up()
     m.check('was not asked for' in m.sh('aios-persist status'), 'a filesystem that is there is not used unasked')
     m.check('Nothing is persistent yet' in m.sh('aios-persist init') and m.sh('aios-persist enable settings documents') and m.code == 0, 'set up by hand')
     m.text = b''
     m.sh('umount /run/aios/persist; systemctl --no-block reboot')
-    m.menu('AIOS with persistence', '2')
+    m.menu('AIOS with persistence', 'down', 'ret')
     m.up()
     if m.desktop():
         m.check(m.sh('systemctl is-active aios-persist.service') == 'active', 'attached at the start')
@@ -440,7 +440,7 @@ def persist_uefi():
         m.check(m.code == 0, 'settings and a document written')
         m.text = b''
         m.sh('systemctl --no-block reboot')
-        m.menu('AIOS with persistence', '2')
+        m.menu('AIOS with persistence', 'down', 'ret')
         m.up()
         if m.desktop():
             m.check(m.sh('aios-config show desktop clock.seconds', user=True) == 'true', 'the setting is back')

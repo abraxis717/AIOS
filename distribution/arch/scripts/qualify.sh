@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Everything, from the last commit: packages, desktop, image, virtual machines.
+#
+#   qualify.sh [--no-image]
+#
+# Logs go to $AIOS_OUT_DIR/results, and receipt.json there says what came out
+# (environment_receipt.py). Every stage runs even if an earlier one failed, as far as
+# it can. The runtime's own matrix is separate: qualification/qualify.cmake.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../../.." && pwd)
+export AIOS_BUILD_DIR=${AIOS_BUILD_DIR:-$repo/build-arch}; out=${AIOS_OUT_DIR:-$AIOS_BUILD_DIR/out}
+image=1; case "${1:-}" in "") ;; --no-image) image=0;; *) sed -n '2,10p' "$0"; exit 2;; esac
+[ -z "$(git -C "$repo" status --porcelain)" ] || { echo "qualify: commit first; the source must be a commit" >&2; exit 1; }
+results=$out/results; mkdir -p "$results"; find "$results" -maxdepth 1 -type f -delete
+bad=0
+stage() {   # NAME COMMAND...
+    local name=$1 status; shift
+    "$@" >"$results/$name.log" 2>&1; status=$?
+    echo "EXIT=$status" >>"$results/$name.log"
+    grep -E '^(SUITE|SCENARIO)=|^built: |tests passed' "$results/$name.log"; echo "$name: exit $status"
+    return $status
+}
+inside() { "$here/builder.sh" run "$@"; }
+stage packages "$here/packages.sh" || bad=1
+stage package_check inside bash /aios/distribution/arch/scripts/package_check.sh & one=$!
+stage desktop "$here/desktop_check.sh" & two=$!
+wait $one || bad=1; wait $two || bad=1
+if [ $image = 1 ]; then
+    stage image "$here/live_image.sh" || bad=1
+    stage image_check inside python3 /aios/distribution/arch/scripts/image_check.py || bad=1
+    stage qemu inside python3 /aios/distribution/arch/scripts/qemu_test.py || bad=1
+fi
+python3 "$here/environment_receipt.py" "$out" "$results/receipt.json" || bad=1
+exit $bad

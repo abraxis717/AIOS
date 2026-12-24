@@ -39,6 +39,9 @@ ok "C programs built with find_package(AIOS) run, shared and static"
 in_root "$root" bash -c 'cd /tmp/examples/rust_consumer && CARGO_HOME=/tmp/cargo cargo build --offline --quiet --release && ./target/release/aios-rust-consumer &&
     ldd target/release/aios-rust-consumer | grep -q "libaios.so.1 => /usr/lib/libaios.so.1"'
 ok "Rust program runs over the C ABI"
+cp /aios/distribution/arch/tests/idle.c "$root/tmp/"
+in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror idle.c $(pkg-config --cflags --libs aios) -o idle && ./idle /usr/share/aios/profiles/live.json 10' | tee /out/packages/runtime-idle.json
+ok "the cost of an idle runtime is measured"
 in_root "$root" aiosctl version; in_root "$root" aiosctl doctor | tail -1 | grep -q 'works here'; ok "aiosctl doctor"
 in_root "$root" aiosctl config list | grep -q '^live '; ok "profiles are found where they are installed"
 
