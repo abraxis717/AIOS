@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Inside the builder: writes what the image is made of next to it.
 
-    image_manifest.py ROOT OUT ISO SECONDS
+    image_manifest.py ROOT OUT ISO PROFILE SECONDS
 
 packages.txt      name, version, size, licenses, repository of every package
 dependencies.txt  what each package needs
@@ -9,8 +9,8 @@ build.json        source revision, tools, options and sizes
 """
 import hashlib, json, os, pathlib, subprocess, sys
 
-root, out, iso = map(pathlib.Path, sys.argv[1:4])
-seconds = int(sys.argv[4])
+root, out, iso, profile = map(pathlib.Path, sys.argv[1:5])
+seconds = int(sys.argv[5])
 
 def fields(text):
     result, name = {}, None
@@ -41,7 +41,6 @@ def digest(path):
 def version_of(name):
     return (subprocess.run(['pacman', '-Q', name], capture_output=True, text=True).stdout.split() or [''])[-1]
 revision = dict(line.split(' ', 1) for line in open('/out/source/revision').read().splitlines())
-profile = pathlib.Path('/aios/distribution/arch/archiso')
 build = dict(
     image=iso.name, image_bytes=iso.stat().st_size, image_sha256=digest(iso),
     source=revision,

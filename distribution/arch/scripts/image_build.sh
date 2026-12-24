@@ -15,7 +15,10 @@ done
 repo-add -q "$work/repo/aios.db.tar.zst" "$work"/repo/*.pkg.tar.zst
 # The local packages must not come from an earlier build in the shared cache.
 find /var/cache/pacman/pkg -maxdepth 1 -name 'aios-*' -delete
-cp -r /aios/distribution/arch/archiso "$work/profile"
+# The profile of the same source as the packages, whatever the directory holds now.
+tar -xzf "/out/source/aios-$version.tar.gz" -C "$work"
+mv "$work/aios-$version/distribution/arch/archiso" "$work/profile"
+cp -r "$work/profile" "$work/profile.source"
 grep -vE '^\s*(#|$)' "$work/profile/packages.x86_64" >"$work/packages" && mv "$work/packages" "$work/profile/packages.x86_64"
 iso=$out/aios-$version-x86_64.iso
 find "$out" -mindepth 1 -maxdepth 1 -type f -delete
@@ -25,7 +28,7 @@ if ! mkarchiso -v -w "$work/work" -o "$out" "$work/profile" >"$out/build.log" 2>
 fi
 [ -f "$iso" ] || { echo "no image: $iso" >&2; exit 1; }
 root=$work/work/x86_64/airootfs
-python3 "$scripts/image_manifest.py" "$root" "$out" "$iso" "$((SECONDS - began))"
+python3 "$scripts/image_manifest.py" "$root" "$out" "$iso" "$work/profile.source" "$((SECONDS - began))"
 (cd "$out" && sha256sum -- * >SHA256SUMS)
 rm -rf --one-file-system -- "${work:?}"
 ls -l "$out"
