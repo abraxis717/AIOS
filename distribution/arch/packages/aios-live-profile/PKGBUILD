@@ -1,0 +1,26 @@
+# What makes an Arch system the AIOS live session. Everything in it stays inactive
+# on a system that was not started from a live image. Accounts, passwordless rights
+# and automatic login are not in here but in the image (distribution/arch/archiso).
+pkgname=aios-live-profile
+pkgver=0.7.0
+pkgrel=1
+pkgdesc='Session, persistence and protection of the host for the AIOS live system'
+arch=(any)
+url='https://github.com/abraxis717/AIOS'
+license=('LicenseRef-AIOS-none')   # the project has not chosen one; not for redistribution
+depends=("aios-desktop>=$pkgver" "aios-tools>=$pkgver" bash systemd util-linux pam)
+optdepends=('pcmanfm-qt: files' 'qterminal: terminal')
+options=(!debug)
+backup=(etc/xdg/pcmanfm-qt/default/settings.conf etc/xdg/qterminal.org/qterminal.ini etc/pam.d/aios-desktop)
+source=("aios-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+check() {
+    bash "aios-$pkgver/distribution/arch/packages/$pkgname/check.sh" "aios-$pkgver/distribution/arch/packages/$pkgname/files"
+}
+package() {
+    cp -r "aios-$pkgver/distribution/arch/packages/$pkgname/files/." "$pkgdir/"
+    find "$pkgdir" -type d -exec chmod 755 {} +; find "$pkgdir" -type f -exec chmod 644 {} +
+    chmod 755 "$pkgdir/usr/lib/systemd/system-generators/aios-live-generator" "$pkgdir/usr/lib/aios/live-session"
+    install -Dm644 "aios-$pkgver/distribution/arch/packages/LICENSE-NOTICE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

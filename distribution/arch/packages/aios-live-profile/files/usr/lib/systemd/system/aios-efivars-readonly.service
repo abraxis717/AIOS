@@ -1,0 +1,11 @@
+[Unit]
+Description=Protect the EFI variables of this computer
+DefaultDependencies=no
+Before=sysinit.target systemd-boot-random-seed.service systemd-pstore.service
+ConditionPathIsMountPoint=/sys/firmware/efi/efivars
+ConditionPathExists=/run/archiso
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/mount -o remount,ro /sys/firmware/efi/efivars

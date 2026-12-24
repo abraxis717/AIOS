@@ -1,0 +1,504 @@
+#!/usr/bin/env python3
+"""Boots the live image in QEMU and uses it: menus of both kinds of firmware, console,
+desktop by mouse and keyboard, the runtime, network, persistence, shutdown.
+
+    qemu_test.py [--only NAME,...] [--jobs N] [--iso FILE] [--out DIRECTORY]
+
+Runs inside the builder (make qemu-test). Uses KVM if the builder has it and software
+emulation otherwise, where a scenario takes some minutes. Every machine has 2 processors
+and 3 GB, is stopped after its time limit, and has a disk of its own that stands for the
+computer's: it must be the same, byte by byte, when the machine is off. This says nothing
+about real computers or USB sticks.
+"""
+import argparse, base64, concurrent.futures, hashlib, json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, threading, time, traceback
+
+FIRMWARE = pathlib.Path('/usr/share/edk2/x64')
+started = time.monotonic()
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+class Lines:
+    """A socket with one JSON object per line."""
+    def __init__(self, path, seconds=30):
+        end = time.monotonic() + seconds
+        while True:
+            self.s = socket.socket(socket.AF_UNIX)
+            try:
+                self.s.connect(str(path))
+                break
+            except OSError:
+                self.s.close()
+                if time.monotonic() > end:
+                    raise
+                time.sleep(0.1)
+        self.rest = b''
+
+    def send(self, o):
+        self.s.sendall(json.dumps(o).encode() + b'\n')
+
+    def read(self, seconds):
+        end = time.monotonic() + seconds
+        while b'\n' not in self.rest:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise TimeoutError
+            self.s.settimeout(left)
+            got = self.s.recv(65536)
+            if not got:
+                raise ConnectionError
+            self.rest += got
+        line, self.rest = self.rest.split(b'\n', 1)
+        return json.loads(line.lstrip(b'\xff'))
+
+
+class Machine:
+    def __init__(self, name, uefi=True, usb=True, card='VGA', persist=None, limit=900):
+        self.name, self.uefi, self.checks, self.failures, self.numbers = name, uefi, 0, [], {}
+        self.dir = work / name
+        shutil.rmtree(self.dir, ignore_errors=True)
+        self.dir.mkdir(parents=True)
+        self.disk = self.dir / 'computer.img'
+        make_computer_disk(self.disk)
+        self.before = digest(self.disk)
+        d = self.dir
+        c = ['qemu-system-x86_64', '-name', name, '-machine', 'q35', '-smp', '2', '-m', '3072', '-display', 'none', '-no-reboot' if not persist else '-no-shutdown',
+             '-accel', 'kvm' if kvm else 'tcg,thread=multi', '-cpu', 'host' if kvm else 'max',
+             '-qmp', f'unix:{d}/qmp,server=on,wait=off', '-serial', f'unix:{d}/serial,server=on,wait=off',
+             '-device', 'virtio-serial-pci', '-chardev', f'socket,path={d}/agent,server=on,wait=off,id=agent', '-device', 'virtserialport,chardev=agent,name=org.qemu.guest_agent.0',
+             '-device', 'qemu-xhci', '-device', 'usb-kbd', '-device', 'usb-tablet', '-device', card,
+             # A network without a way out: what the machine needs to get an address.
+             '-netdev', 'user,id=net,restrict=on', '-device', 'e1000e,netdev=net',
+             '-drive', f'file={self.disk},format=raw,if=none,id=computer', '-device', 'ide-hd,drive=computer,bus=ide.0',
+             '-drive', f'file={iso},format=raw,if=none,id=medium,readonly=on' + (',media=cdrom' if not usb else '')]
+        c += ['-device', 'usb-storage,drive=medium,bootindex=1,removable=on'] if usb else ['-device', 'ide-cd,drive=medium,bus=ide.1,bootindex=1']
+        if uefi:
+            shutil.copy(FIRMWARE / 'OVMF_VARS.4m.fd', d / 'vars')
+            c += ['-drive', f'if=pflash,format=raw,readonly=on,file={FIRMWARE}/OVMF_CODE.4m.fd', '-drive', f'if=pflash,format=raw,file={d}/vars']
+        if persist:
+            c += ['-drive', f'file={persist},format=raw,if=none,id=persist', '-device', 'usb-storage,drive=persist,removable=on']
+        self.power = time.monotonic()
+        self.q = subprocess.Popen(c, stdout=open(d / 'qemu.log', 'w'), stderr=subprocess.STDOUT)
+        self.timer = threading.Timer(limit, self.q.kill)
+        self.timer.start()
+        self.qmp = Lines(d / 'qmp')
+        self.qmp.read(30)
+        self.do('qmp_capabilities')
+        self.text = b''
+        self.serial = socket.socket(socket.AF_UNIX)
+        self.serial.connect(str(d / 'serial'))
+        threading.Thread(target=self.listen, daemon=True).start()
+        self.agent = None
+
+    def listen(self):
+        try:
+            while got := self.serial.recv(4096):
+                self.text += got
+        except OSError:
+            pass
+
+    def say(self, what):
+        print(f'{time.monotonic() - started:6.0f} {self.name}: {what}', flush=True)
+
+    def check(self, ok, what):
+        self.checks += 1
+        self.say(('ok: ' if ok else 'FAILED: ') + what)
+        if not ok:
+            self.failures.append(what)
+        return ok
+
+    def do(self, command, **arguments):
+        self.qmp.send({'execute': command, 'arguments': arguments})
+        while True:
+            r = self.qmp.read(30)
+            if 'return' in r:
+                return r['return']
+            if 'error' in r:
+                raise RuntimeError(r['error'])
+
+    def until(self, done, seconds, pause=0.5):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and self.q.poll() is None:
+            if r := done():
+                return r
+            time.sleep(pause)
+        return None
+
+    # --- outside: screen, keyboard, mouse
+    def picture(self, name):
+        if getattr(self, 'size', None):        # the pointer out of the way
+            self.do('input-send-event', events=[{'type': 'abs', 'data': {'axis': a, 'value': v}} for a, v in (('x', 22000), ('y', 3000))])
+            time.sleep(0.5)
+        f = out / f'{self.name}-{name}.png'
+        self.do('screendump', filename=str(f), format='png')
+        return f
+
+    def key(self, *keys):
+        self.do('send-key', keys=[{'type': 'qcode', 'data': k} for k in keys])
+        time.sleep(0.3)
+
+    def type(self, text):
+        names = {' ': 'spc', '\n': 'ret', '-': 'minus', '.': 'dot', '/': 'slash'}
+        for c in text:
+            self.key(names.get(c, c))
+
+    def click(self, x, y):
+        at = [{'type': 'abs', 'data': {'axis': a, 'value': round((v + 0.5) * 32767 / n)}} for a, v, n in (('x', x, self.size[0]), ('y', y, self.size[1]))]
+        self.do('input-send-event', events=at)
+        time.sleep(0.4)
+        for down in (True, False):
+            self.do('input-send-event', events=[{'type': 'btn', 'data': {'down': down, 'button': 'left'}}])
+            time.sleep(0.3)
+
+    def menu(self, words, *keys):
+        """Waits for the boot menu, which both loaders also show on the serial line."""
+        if self.check(bool(self.until(lambda: words.encode() in re.sub(rb'\x1b\[[0-9;]*[A-Za-z]', b'', self.text), 120, 0.1)), 'the boot menu appears'):
+            self.numbers['firmware_to_menu_ms'] = round(1000 * (time.monotonic() - self.power))
+            time.sleep(0.5)
+            self.picture('boot-menu')
+            for k in keys:
+                self.key(k)
+
+    # --- inside, through the guest agent
+    def up(self, seconds=600):
+        def ping():
+            try:
+                self.agent = Lines(self.dir / 'agent', 1)
+                self.agent.send({'execute': 'guest-sync', 'arguments': {'id': 4711}})
+                while self.agent.read(3).get('return') != 4711:
+                    pass
+                return True
+            except (OSError, ValueError, TimeoutError):
+                if self.agent:
+                    self.agent.s.close()
+                return False
+        self.check(bool(self.until(ping, seconds, 1)), 'the system answers')
+        self.numbers['power_on_to_answer_ms'] = round(1000 * (time.monotonic() - self.power))
+
+    def ask(self, command, **arguments):
+        self.agent.send({'execute': command, 'arguments': arguments})
+        r = self.agent.read(60)
+        if 'error' in r:
+            raise RuntimeError(r['error'])
+        return r['return']
+
+    def sh(self, command, seconds=90, user=False):
+        """The output of a shell command in the machine; self.code is its status."""
+        command = 'exec 2>&1\n' + command
+        if user:
+            path, arg = '/usr/bin/runuser', ['-u', 'aios', '--', 'env', 'XDG_RUNTIME_DIR=/run/user/1000', 'HOME=/home/aios', 'DISPLAY=:0', 'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus', 'bash', '-c', command]
+        else:
+            path, arg = '/usr/bin/bash', ['-c', command]
+        pid = self.ask('guest-exec', **{'path': path, 'arg': arg, 'capture-output': True})['pid']
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            r = self.ask('guest-exec-status', pid=pid)
+            if r['exited']:
+                self.code = r.get('exitcode', -1)
+                return base64.b64decode(r.get('out-data', '')).decode(errors='replace').strip()
+            time.sleep(0.3)
+        raise TimeoutError(command)
+
+    def state(self):
+        r = self.sh('aios-shellctl state', user=True)
+        try:
+            return json.loads(r)
+        except ValueError:
+            return None
+
+    def part(self, surface, name):
+        s = next((s for s in (self.state() or {}).get('surfaces', []) if s['name'] == surface), None)
+        r = (s or {}).get('parts', {}).get(name)
+        return r and (r[0] + r[2] // 2, r[1] + r[3] // 2)
+
+    def press(self, surface, name):
+        at = self.until(lambda: self.part(surface, name), 30)
+        if self.check(bool(at), f'{name} is there'):
+            self.click(*at)
+
+    def window(self, title):
+        return next((w for w in (self.state() or {}).get('windows', []) if re.search(title, w['title'])), None)
+
+    # --- what is true for every start
+    def common(self, mode):
+        s = self.sh
+        self.check((s('[ -d /sys/firmware/efi ] && echo uefi || echo bios')) == ('uefi' if self.uefi else 'bios'), 'started by ' + ('UEFI' if self.uefi else 'BIOS'))
+        self.check(s('systemctl is-system-running --wait', 240) in ('running', 'degraded'), 'the start is complete')
+        failed = s('systemctl --failed --plain --no-legend')
+        self.check(failed == '', 'no service failed: ' + failed)
+        times = s('systemd-analyze time')
+        self.say(times.splitlines()[0] if times else 'no times')
+        self.numbers['systemd_analyze'] = times.splitlines()[0] if times else ''
+        disk = s('basename $(realpath /dev/disk/by-label/COMPUTER)').rstrip('0123456789')
+        self.check(disk.startswith('sd') and s(f'grep "^/dev/{disk}" /proc/mounts; true') == '', f"the computer's disk ({disk}) is seen and not attached")
+        self.check(s('tail -n +2 /proc/swaps') == '', "the computer's swap is not used")
+        self.check(' ro,' in s('grep " /run/archiso/bootmnt " /proc/mounts'), 'the medium is attached read-only')
+        self.check(s('findmnt -no FSTYPE /') == 'overlay' and s('findmnt -no FSTYPE /run/archiso/cowspace') == 'tmpfs', 'changes are kept in memory')
+        if self.uefi:
+            self.check('ro' in s('findmnt -no OPTIONS /sys/firmware/efi/efivars').split(','), 'EFI variables are read-only')
+        self.check(s('ss -tlnH') == '', 'nothing listens on the network: ' + s('ss -tlnH'))
+        self.check(bool(self.until(lambda: s('nmcli -t -f STATE general').startswith('connected'), 60)) and s('ip -4 -br addr show scope global').find('10.0.2.') > 0, 'wired network has an address')
+        self.check(s('id aios').startswith('uid=1000(aios)') and s('runuser -u aios -- sudo -n id -u') == '0' and s('getent shadow aios').split(':')[1].startswith('!'), 'user aios, without a password, may use sudo')
+        doctor = s('aiosctl doctor', user=True)
+        self.check(self.code == 0 and 'works here' in doctor, 'aiosctl doctor')
+        self.check(s('aiosctl version') == 'aiosctl %s\nlibaios %s, ABI 1' % (version, version), 'aiosctl version')
+        seen = s('aiosctl demo --seconds 12 >/tmp/demo 2>&1 & sleep 5; aiosctl status; aiosctl lanes; wait', user=True)
+        self.check(self.code == 0 and 'demo' in seen, 'a runtime instance runs and is seen by aiosctl')
+        if mode == 'full':
+            group = s('timeout 60 aios-run --memory 256M --cpus 1 -- aiosctl resources', user=True)
+            self.check(self.code == 0 and '256' in group, 'aios-run: the kernel limits a command, and the runtime sees it')
+            too_much = s('timeout 60 aios-run --memory 64M -- bash -c \'x=$(head -c 200M /dev/zero | tr "\\0" a); echo ${#x}\'', user=True)
+            self.check(self.code != 0 and '209715200' not in too_much, 'aios-run: a command that takes more is stopped')
+            self.numbers['memory_used_bytes'] = int(s("free -b | awk '/^Mem/{print $3}'"))
+        (out / f'{self.name}-journal.txt').write_text(s('journalctl -b --no-pager -o short-monotonic | tail -n 1500'))
+
+    def desktop(self):
+        got = self.until(lambda: self.state(), 300, 1)
+        if not self.check(bool(got), 'the desktop answers'):
+            self.picture('no-desktop')
+            print(self.sh('journalctl -b --no-pager -u aios-desktop@tty1 | tail -40; tail -40 /home/aios/.local/share/xorg/Xorg.0.log'))
+            return False
+        began = float(self.sh("awk '{print $1}' /proc/uptime"))
+        self.numbers['kernel_to_desktop_ms_at_most'] = round(1000 * began)
+        self.numbers['kernel_to_desktop_ms'] = int(self.sh('''p=$(pgrep -o -x aios-shell); awk -v t=$(getconf CLK_TCK) '{print int($22 * 1000 / t)}' /proc/$p/stat''') or 0)
+        at = next(s for s in got['surfaces'] if s['name'] == 'desktop')['at']
+        self.size = at[2:]
+        names = {s['name'] for s in got['surfaces']}
+        self.check({'desktop', 'taskbar'} <= names, 'desktop and taskbar')
+        self.check(self.sh('ps -o user= -C Xorg') == 'aios', 'the display server runs without privileges')
+        time.sleep(3)
+        self.picture('desktop')
+        return True
+
+    def off(self, how=None):
+        """Waits for the machine to turn itself off, then compares the computer's disk."""
+        began = time.monotonic()
+        if how:
+            how()
+        try:
+            self.q.wait(180)
+        except subprocess.TimeoutExpired:
+            self.picture('not-off')
+        self.numbers['shutdown_ms'] = round(1000 * (time.monotonic() - began))
+        self.check(self.q.poll() == 0, 'the system turns the machine off')
+        self.end()
+
+    def end(self):
+        self.timer.cancel()
+        if self.q.poll() is None:
+            self.q.kill()
+            self.q.wait()
+        self.check(digest(self.disk) == self.before, "the computer's disk is the same, byte by byte")
+        (out / f'{self.name}-serial.txt').write_bytes(self.text)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def make_computer_disk(f):
+    """What an installed computer has: EFI partition, a root filesystem of the type that
+    systemd would find by itself, and swap."""
+    subprocess.run(['truncate', '-s', '256M', f], check=True)
+    table = 'label: gpt\nstart=2048, size=98304, type=U\nstart=100352, size=204800, type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709\nstart=305152, size=204800, type=S\n'
+    subprocess.run(['sfdisk', '--quiet', f], input=table, text=True, check=True)
+    quiet = dict(check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(['mkfs.fat', '-n', 'EFI', '--offset', '2048', f, '49152'], **quiet)
+    subprocess.run(['mke2fs', '-q', '-t', 'ext4', '-L', 'COMPUTER', '-E', f'offset={100352 * 512}', f, '100M'], **quiet)
+    subprocess.run(['mkswap', '-L', 'SWAP', '--offset', str(305152 * 512), f, str(100 * 1024)], **quiet)
+
+
+def desktop_uefi():
+    """UEFI, from a USB stick: the desktop, used by mouse and keyboard, and turned off from its menu."""
+    m = Machine('desktop-uefi')
+    m.menu('AIOS with persistence', 'ret')
+    m.up()
+    if m.desktop():
+        m.press('taskbar', 'start')
+        m.check(bool(m.until(lambda: m.part('start-menu', 'Settings'), 20)), 'a click on Start opens the menu')
+        m.picture('start-menu')
+        m.key('esc')
+        m.sh('aios-shellctl launch aios-properties.desktop', user=True)
+        m.check(bool(m.until(lambda: m.window('System Properties'), 60)), 'System Properties opens')
+        time.sleep(4)
+        m.picture('system-properties')
+        m.key('alt', 'f4')
+        m.check(bool(m.until(lambda: not m.window('System Properties'), 20)), 'and closes')
+        m.sh('aios-shellctl launch pcmanfm-qt.desktop', user=True)
+        m.check(bool(m.until(lambda: any(w['class'].startswith('pcmanfm') for w in (m.state() or {}).get('windows', [])), 90)), 'the file manager opens')
+        m.sh('aios-shellctl launch qterminal.desktop', user=True)
+        if m.check(bool(m.until(lambda: any(w['class'] == 'qterminal' and w['active'] for w in (m.state() or {}).get('windows', [])), 90)), 'the terminal opens'):
+            time.sleep(5)
+            m.type('aiosctl doctor\n')
+            m.type('touch typed\n')
+            m.check(bool(m.until(lambda: m.sh('ls /home/aios/typed; true') == '/home/aios/typed', 30)), 'what is typed arrives in the terminal')
+            m.picture('files-and-terminal')
+            m.sh('echo "udisksctl mount --no-user-interaction -b /dev/disk/by-label/COMPUTER >~/mount 2>&1; echo done >>~/mount" >/tmp/m')
+            m.type('sh /tmp/m\n')
+            answer = m.until(lambda: (lambda a: a if a.endswith('done') else None)(m.sh('cat /home/aios/mount')), 40) or ''
+            m.check('NotAuthorized' in answer, "the person at the desktop cannot attach the computer's disk by a click: " + answer.splitlines()[0][:160])
+        m.common('full')
+        m.sh('pkill -x qterminal; pkill -x pcmanfm-qt; true')
+        time.sleep(3)
+        names = 'aios-shell|fvwm3|aios-session'
+        usage = f"ps -eo comm=,rss= | awk '/^({names})/{{s+=$2}} END{{print s*1024}}'"
+        m.numbers['desktop_rss_bytes'] = int(m.sh(usage))
+        m.numbers['display_server_rss_bytes'] = int(m.sh("ps -C Xorg -o rss= | awk '{print $1*1024}'"))
+        ticks = f"cat /proc/[0-9]*/stat 2>/dev/null | awk '/\\(({names})/{{s+=$14+$15}} END{{print s}}'"
+        first = int(m.sh(ticks)); time.sleep(20); m.numbers['desktop_cpu_ticks_in_20_s'] = int(m.sh(ticks)) - first
+        m.press('taskbar', 'start')
+        m.press('start-menu', 'Session')
+        time.sleep(1.5)
+        m.key('up')                       # the last entry: Shut down
+        m.key('ret')
+        if m.check(bool(m.until(lambda: any(s['name'] == 'session-question' for s in (m.state() or {}).get('surfaces', [])), 30)), 'shutting down asks first'):
+            m.picture('shut-down')
+            m.off(lambda: m.key('alt', 's'))
+            return m
+    m.end()
+    return m
+
+
+def desktop_bios():
+    """BIOS, from a CD: the default entry by itself, with another graphics card."""
+    m = Machine('desktop-bios', uefi=False, usb=False, card='virtio-vga')
+    m.menu('text console')
+    m.up()
+    if m.desktop():
+        m.sh('aios-shellctl metro', user=True)
+        m.check(bool(m.until(lambda: any(s['name'] == 'metro' for s in (m.state() or {}).get('surfaces', [])), 30)), 'Metro opens')
+        time.sleep(3)
+        m.picture('metro')
+        m.sh('aios-shellctl show-desktop', user=True)
+        m.common('short')
+        m.off(lambda: m.sh('systemctl --no-block poweroff', user=True))
+        return m
+    m.end()
+    return m
+
+
+def console_bios():
+    """BIOS, from a USB stick: the entry without a desktop."""
+    m = Machine('console-bios', uefi=False)
+    m.menu('text console', 'c', 'ret')
+    m.up()
+    m.check(bool(m.until(lambda: m.sh('ps -o user= -C bash').find('aios') >= 0, 120)), 'somebody is logged in on the console')
+    m.numbers['kernel_to_console_ms'] = round(int(m.sh('systemctl show -P ExecMainStartTimestampMonotonic getty@tty1')) / 1000)
+    m.common('short')
+    m.check(m.sh('pgrep -x Xorg; true') == '', 'no display server')
+    m.type('aiosctl version\n')
+    m.type('touch typed\n')
+    m.check(bool(m.until(lambda: m.sh('ls /home/aios/typed; true') == '/home/aios/typed', 30)), 'what is typed arrives')
+    m.picture('console')
+    m.off(lambda: m.type('sudo poweroff\n'))
+    return m
+
+
+def safe_uefi():
+    """UEFI, safe mode: no driver for the graphics card, factory settings."""
+    m = Machine('safe-uefi')
+    m.menu('AIOS, safe mode', '3')
+    m.up()
+    if m.desktop():
+        m.check((m.state() or {}).get('factory') is True, 'factory settings')
+        m.check('simpledrm' in m.sh('readlink /sys/class/drm/card0/device/driver; ls -l /sys/class/drm/card0/device/; dmesg | grep -i simpledrm'), 'the picture comes from the firmware')
+    m.off(lambda: m.sh('systemctl --no-block poweroff'))
+    return m
+
+
+def safe_bios():
+    m = Machine('safe-bios', uefi=False)
+    m.menu('text console', 's', 'ret')
+    m.up()
+    if m.desktop():
+        m.check((m.state() or {}).get('factory') is True, 'factory settings')
+    m.off(lambda: m.sh('systemctl --no-block poweroff'))
+    return m
+
+
+def persist_uefi():
+    """Persistence: set up by hand, and there again after a restart. Only what was chosen."""
+    f = work / 'persist.img'
+    f.unlink(missing_ok=True)
+    subprocess.run(['truncate', '-s', '200M', f], check=True)
+    subprocess.run(['mkfs.ext4', '-q', '-L', 'AIOS_PERSIST', f], check=True)
+    m = Machine('persist-uefi', persist=f, limit=1500)
+    m.menu('AIOS, text console', '4')            # not asked for in this entry
+    m.up()
+    m.check('was not asked for' in m.sh('aios-persist status'), 'a filesystem that is there is not used unasked')
+    m.check('Nothing is persistent yet' in m.sh('aios-persist init') and m.sh('aios-persist enable settings documents') and m.code == 0, 'set up by hand')
+    m.text = b''
+    m.sh('umount /run/aios/persist; systemctl --no-block reboot')
+    m.menu('AIOS with persistence', '2')
+    m.up()
+    if m.desktop():
+        m.check(m.sh('systemctl is-active aios-persist.service') == 'active', 'attached at the start')
+        m.sh('aios-config set desktop clock.seconds true; echo letter >~/Documents/letter; echo gone >~/gone; sync', user=True)
+        m.check(m.code == 0, 'settings and a document written')
+        m.text = b''
+        m.sh('systemctl --no-block reboot')
+        m.menu('AIOS with persistence', '2')
+        m.up()
+        if m.desktop():
+            m.check(m.sh('aios-config show desktop clock.seconds', user=True) == 'true', 'the setting is back')
+            m.check(m.sh('cat /home/aios/Documents/letter') == 'letter', 'the document is back')
+            m.check(m.sh('ls /home/aios/gone 2>/dev/null; true') == '', 'the rest is gone')
+            m.check(m.sh('cat /run/aios-persist/active') == 'settings documents', 'and System Properties can tell')
+    m.sh('systemctl --no-block poweroff')
+    m.until(lambda: m.do('query-status')['status'] == 'shutdown', 120)
+    m.check(m.do('query-status')['status'] == 'shutdown', 'the system turns the machine off')
+    m.do('quit')
+    m.q.wait(30)
+    check = subprocess.run(['e2fsck', '-fn', f], capture_output=True, text=True)
+    m.check(check.returncode == 0, 'the filesystem was closed properly')
+    m.end()
+    f.unlink()
+    return m
+
+
+scenarios = {f.__name__: f for f in (desktop_uefi, desktop_bios, console_bios, persist_uefi, safe_uefi, safe_bios)}
+
+
+def run(name):
+    try:
+        return name, scenarios[name](), None
+    except Exception:
+        return name, None, traceback.format_exc()
+
+
+if __name__ == '__main__':
+    a = argparse.ArgumentParser()
+    a.add_argument('--only', default=','.join(scenarios))
+    a.add_argument('--jobs', type=int, default=2)
+    a.add_argument('--iso')
+    a.add_argument('--out', default='/out/qemu')
+    a = a.parse_args()
+    version = re.search(r'^pkgver=(.*)$', open('/aios/distribution/arch/packages/aios-runtime/PKGBUILD').read(), re.M)[1]
+    iso = pathlib.Path(a.iso or f'/out/image/aios-{version}-x86_64.iso')
+    out = pathlib.Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    if not iso.exists():
+        sys.exit(f'no image {iso}; build it first (make live-image)')
+    work = pathlib.Path(tempfile.mkdtemp(prefix='qemu-', dir='/build'))
+    kvm = os.access('/dev/kvm', os.W_OK)
+    print('acceleration:', 'KVM' if kvm else 'none, software emulation', flush=True)
+    total, bad, numbers = 0, False, {'acceleration': 'kvm' if kvm else 'tcg', 'processors': 2, 'memory_mb': 3072, 'iso_sha256': digest(iso)}
+    try:
+        with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+            for name, m, error in pool.map(run, a.only.split(',')):
+                if error:
+                    print(error, file=sys.stderr)
+                ok = not error and not m.failures
+                bad |= not ok
+                total += m.checks if m else 0
+                numbers[name] = m.numbers if m else {}
+                print(f'SCENARIO={name} ASSERTIONS={m.checks if m else 0} RESULT={"PASS" if ok else "FAIL"}', flush=True)
+    finally:
+        subprocess.run(['pkill', '-P', str(os.getpid()), 'qemu-system'], check=False)
+        shutil.rmtree(work, ignore_errors=True)
+    (out / 'measurements.json').write_text(json.dumps(numbers, indent=1) + '\n')
+    print(f'SUITE=qemu ASSERTIONS={total} RESULT={"FAIL" if bad else "PASS"}')
+    sys.exit(bad)

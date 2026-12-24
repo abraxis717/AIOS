@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Checks the live profile without starting anything: check.sh FILES-DIRECTORY
+set -euo pipefail
+files=$(realpath "$1"); generator=$files/usr/lib/systemd/system-generators/aios-live-generator
+t=$(mktemp -d); trap 'rm -rf -- "${t:?}"' EXIT; n=0
+ok() { n=$((n + 1)); echo "ok $n - $*"; }
+no() { echo "FAIL: $*" >&2; exit 1; }
+run() {   # kernel command line -> what the generator made, in $t/run
+    rm -rf -- "${t:?}/run"; mkdir -p "$t/run/normal" "$t/run/early" "$t/live"
+    echo "$1" >"$t/cmdline"
+    AIOS_LIVE_MARK=${2-$t/live} AIOS_CMDLINE=$t/cmdline sh "$generator" "$t/run/normal" "$t/run/early" "$t/run/late"
+}
+bash -n "$files/usr/lib/aios/live-session"; sh -n "$generator"; ok "scripts parse"
+run "quiet" "$t/absent"; [ -z "$(find "$t/run" -type l -o -type f)" ] || no "active outside a live system"; ok "inactive on an installed system"
+run "quiet"
+[ "$(readlink "$t/run/early/default.target")" = /usr/lib/systemd/system/graphical.target ] || no target
+[ -L "$t/run/normal/graphical.target.wants/aios-desktop@tty1.service" ] || no desktop
+[ -L "$t/run/normal/sysinit.target.wants/aios-efivars-readonly.service" ] || no "EFI variables"
+[ ! -e "$t/run/normal/multi-user.target.wants" ] || no "persistence without being asked"; ok "default: desktop, protected variables, no persistence"
+run "aios.mode=console"
+[ "$(readlink "$t/run/early/default.target")" = /usr/lib/systemd/system/multi-user.target ] || no target
+[ ! -e "$t/run/normal/graphical.target.wants" ] || no "desktop in console mode"
+[ ! -e "$t/run/normal/getty@tty1.service.d" ] || no "no login on tty1"; ok "console: no desktop, login on tty1"
+run "aios.mode=safe aios.persist=on"
+[ -L "$t/run/normal/multi-user.target.wants/aios-persist.service" ] || no persistence; ok "persistence only when asked for"
+run "aios.mode=/etc/passwd aios.persist=yes aios.mode"
+[ "$(readlink "$t/run/early/default.target")" = /usr/lib/systemd/system/graphical.target ] || no "unknown mode"
+[ ! -e "$t/run/normal/multi-user.target.wants" ] || no "unknown persistence word"; ok "unknown words are ignored"
+for u in "$files"/usr/lib/systemd/system/*.service; do
+    grep -q '^ExecStart=' "$u" || no "$u"
+    ! grep -E '^WantedBy=|^Alias=' "$u" || no "$u could be enabled by a preset"
+done; ok "no unit enables itself"
+echo "SUITE=live_profile ASSERTIONS=$n RESULT=PASS"

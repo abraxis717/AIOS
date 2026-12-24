@@ -1,0 +1,12 @@
+
+  AIOS live system, based on Arch Linux. PRODUCTION_QUALIFIED=false
+
+  aios-session-start              the desktop    (--factory: factory settings)
+  aiosctl doctor                  can the runtime work here
+  nmtui                           network
+  aios-persist status             is anything kept after shutdown
+  sudo poweroff | sudo reboot
+
+  Changes are kept in memory. Nothing writes to the disks of this computer
+  unless you do. The user aios has no password and may use sudo.
+

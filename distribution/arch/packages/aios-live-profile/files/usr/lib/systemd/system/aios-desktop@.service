@@ -1,0 +1,28 @@
+[Unit]
+Description=AIOS desktop on %I
+After=systemd-user-sessions.service systemd-logind.service aios-persist.service dbus.service
+Wants=systemd-logind.service
+ConditionPathExists=/dev/tty0
+StartLimitIntervalSec=60
+StartLimitBurst=4
+OnFailure=aios-desktop-fallback@%i.service
+
+[Service]
+User=aios
+WorkingDirectory=~
+PAMName=aios-desktop
+TTYPath=/dev/%I
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=%I
+UtmpMode=user
+ExecStart=/usr/bin/bash -l /usr/lib/aios/live-session
+# Logging out starts a new session, as nobody is asked for a password here.
+Restart=always
+RestartSec=1
+RestartMode=direct
+TimeoutStopSec=10

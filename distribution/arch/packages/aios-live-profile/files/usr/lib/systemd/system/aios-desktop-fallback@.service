@@ -1,0 +1,7 @@
+[Unit]
+Description=Text console on %I, because the desktop does not start
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/touch /run/aios-desktop-failed
+ExecStart=/usr/bin/systemctl --no-block restart getty@%i.service

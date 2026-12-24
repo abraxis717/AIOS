@@ -1,0 +1,5 @@
+#!/usr/bin/bash
+# The desktop of the live system, started by aios-desktop@.service.
+arguments=()
+for word in $(</proc/cmdline); do [ "$word" != aios.mode=safe ] || arguments=(--factory); done
+exec aios-session-start "${arguments[@]}"

@@ -15,6 +15,7 @@ label=AIOS_PERSIST
 kinds=(settings documents applications diagnostics appdata)
 user=${AIOS_PERSIST_USER:-aios}; home=${AIOS_PERSIST_HOME:-/home/$user}
 mount_point=${AIOS_PERSIST_ROOT:-/run/aios/persist}; state=aios-persist
+active=${AIOS_PERSIST_ACTIVE:-/run/aios-persist}
 usage() { cat <<'U'
 usage: aios-persist status               what is on, and whether this session persists
        aios-persist init                 set up the filesystem labelled AIOS_PERSIST
@@ -70,7 +71,8 @@ case "${1:-status}" in
         du -sh "${mount_point:?}/${2:?}"; read -r -p "Type $2 to delete this: " answer; [ "$answer" = "$2" ] || { echo "Kept."; exit 1; }
         find "${mount_point:?}/${2:?}" -xdev -mindepth 1 -delete; echo "Deleted.";;
     boot)    # by aios-persist.service, only with aios.persist=on on the kernel command line
-        [ "$(id -u)" = 0 ] || die "only for the boot service"
+        [ "$(id -u)" = 0 ] || die "only for the boot service"; on=()
+        for _ in $(seq 40); do [ ! -e "/dev/disk/by-label/$label" ] || break; attached && break; sleep 0.5; done   # slow USB
         attach
         set_up || { echo "aios-persist: $label is not set up; this session does not persist"; exit 0; }
         [ "$(cat "$mount_point/$state/format")" = 1 ] || die "unknown format on $label"
@@ -79,11 +81,12 @@ case "${1:-status}" in
             for t in $(target_of "$k"); do
                 from=$mount_point/$k; [ "$k" != applications ] || from=$mount_point/$k/$(basename "$t")
                 install -d -m 700 -o "$user" -g "$user" "$from"
-                sudo -u "$user" mkdir -p "$t"
+                runuser -u "$user" -- mkdir -p "$t"
                 mount --bind "$from" "$t"
             done
-            echo "aios-persist: $k is persistent"
-        done;;
+            on+=("$k"); echo "aios-persist: $k is persistent"
+        done
+        mkdir -p "$active"; echo "${on[*]}" >"$active/active";;      # for System Properties
     -h|--help) usage;;
     *) usage >&2; exit 2;;
 esac

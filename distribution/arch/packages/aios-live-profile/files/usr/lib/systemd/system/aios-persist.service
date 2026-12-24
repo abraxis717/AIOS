@@ -1,0 +1,12 @@
+[Unit]
+Description=Persistence chosen by the operator
+Documentation=file:/usr/share/doc/aios/usb-deployment.md
+ConditionKernelCommandLine=aios.persist=on
+After=local-fs.target systemd-tmpfiles-setup.service systemd-udev-trigger.service
+Before=systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/aios-persist boot
+TimeoutStartSec=60
