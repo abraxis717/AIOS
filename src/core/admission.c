@@ -19,7 +19,7 @@ int aios_registry_bind(aios_registry *r,aios_authority *a) {
     return aios_authority_unlock(a,rc);
 }
 
-int aios_registry_admit_entitled(aios_registry *r,uint64_t now,aios_drone *out) {
+static int admit(aios_registry *r,const uint64_t *supplied,aios_drone *out) {
     if(out)*out=(aios_drone){0};
     if(!r || !out)return AIOS_INVALID;
     int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
@@ -29,11 +29,10 @@ int aios_registry_admit_entitled(aios_registry *r,uint64_t now,aios_drone *out) 
     if(!a)return AIOS_INVALID;
 
     rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-    int admitted=0;
+    int admitted=0;uint64_t now=0;
     if(a->poisoned)rc=AIOS_INTERNAL;
-    else if(now<a->last_now)rc=AIOS_STALE;
-    else {
-        a->last_now=now;
+    else rc=aios_authority_time_locked(a,supplied,&now);
+    if(rc==AIOS_OK) {
         const aios_entitlement *p=&a->publication;
         uint32_t ceiling=0;
         if(!a->closing && p->generation && !p->drain && now<p->expires_ns)
@@ -60,3 +59,7 @@ int aios_registry_admit_entitled(aios_registry *r,uint64_t now,aios_drone *out) 
     }
     return rc;
 }
+int aios_registry_admit_entitled(aios_registry *r,uint64_t now,aios_drone *out) {
+    return admit(r,&now,out);
+}
+int aios_registry_admit_clocked(aios_registry *r,aios_drone *out){return admit(r,NULL,out);}

@@ -1,0 +1,115 @@
+# Automated qualification runs on Linux only. macOS is qualified on a local
+# machine: docs/local-qualification.md.
+#
+# A push to a branch with an open pull request triggers only the pull_request
+# event, so one revision is never qualified twice at once.
+name: Linux qualification
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  checks: read
+concurrency:
+  group: linux-${{ github.event.pull_request.number || github.ref }}
+  # A newer push to a development branch replaces the run of the older one.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  # The commit itself, not GitHub's temporary merge, so receipts name a real one.
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      required: ${{ steps.plan.outputs.required }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 60
+      - name: Is this source already qualified?
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash qualification/ci_plan.sh >> "$GITHUB_OUTPUT"
+
+  ubuntu:
+    name: qualify (ubuntu-24.04 x86_64)
+    needs: plan
+    if: needs.plan.outputs.required == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+      - name: Install valgrind on this ephemeral runner
+        run: sudo apt-get update -q && sudo apt-get install -q -y valgrind
+      - name: Qualify
+        run: cmake -DPHASE=AIOS_CI_UBUNTU -DWORK="$PWD/build-qual" -P qualification/qualify.cmake
+      - name: Live evidence
+        if: always()
+        run: grep -rhoE "(HOST_MOVED|RUNTIME_FAULT) .*|COUNTERS live_.*" build-qual/logs/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qualification-ubuntu
+          path: |
+            build-qual/receipt.json
+            build-qual/logs/
+
+  arch:
+    name: qualify (archlinux container x86_64)
+    needs: plan
+    if: needs.plan.outputs.required == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: archlinux:latest
+      # ThreadSanitizer re-executes itself with a fixed address layout.
+      options: --security-opt seccomp=unconfined
+    steps:
+      - name: Toolchain
+        run: pacman -Syu --noconfirm --needed base-devel cmake clang compiler-rt git
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+      - name: Qualify
+        # Valgrind needs debuginfod for Arch's stripped loader; it runs on Ubuntu.
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cmake -DPHASE=AIOS_CI_ARCH -DSKIP_VALGRIND=ON -DWORK="$PWD/build-qual" -P qualification/qualify.cmake
+      - name: Live evidence
+        if: always()
+        run: grep -rhoE "(HOST_MOVED|RUNTIME_FAULT) .*|COUNTERS live_.*" build-qual/logs/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qualification-arch
+          path: |
+            build-qual/receipt.json
+            build-qual/logs/
+
+  # The one result to require: both platforms passed, or the plan proved that
+  # this exact source passed both before.
+  gate:
+    name: linux gate
+    needs: [plan, ubuntu, arch]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          PLAN: ${{ needs.plan.result }}/${{ needs.plan.outputs.required }}
+          UBUNTU: ${{ needs.ubuntu.result }}
+          ARCH: ${{ needs.arch.result }}
+        run: |
+          echo "plan=$PLAN ubuntu=$UBUNTU arch=$ARCH"
+          case "$PLAN/$UBUNTU/$ARCH" in
+            success/true/success/success) ;;
+            success/false/skipped/skipped) ;;
+            *) echo "::error::qualification gate not met"; exit 1 ;;
+          esac

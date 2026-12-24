@@ -1,0 +1,38 @@
+# Started by hand: longer soaks than the automatic gate, on Linux only.
+name: Linux extended soak
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Rounds of every soak suite in the release arm (sanitizers run a tenth)
+        default: "400"
+permissions:
+  contents: read
+concurrency:
+  group: linux-extended-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  soak:
+    name: soak (${{ matrix.arm }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arm: release, divisor: 1, type: Release, flags: ""}
+          - {arm: asan-ubsan, divisor: 10, type: Debug, flags: "-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"}
+          - {arm: tsan, divisor: 10, type: Debug, flags: "-O1 -g -fsanitize=thread"}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.type }} -DCMAKE_C_FLAGS="${{ matrix.flags }}"
+          cmake --build build --parallel 4
+      - name: Soak
+        env:
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          case "$ROUNDS" in ''|*[!0-9]*) echo "::error::rounds must be a number"; exit 1 ;; esac
+          export AIOS_STRESS_ROUNDS=$(( ROUNDS / ${{ matrix.divisor }} + 1 ))
+          for suite in build/test_*_stress; do echo "== $suite"; "$suite"; done

@@ -43,6 +43,32 @@ uint32_t aios_authority_open_lanes_locked(const aios_authority *a) {
 static void notify_locked(aios_authority *a) {
     if(a->pool)aios_pool_notify_locked(a->pool,aios_authority_open_lanes_locked(a));
 }
+/* A publication, or its end, also decides whether memory may grow. */
+static void published_locked(aios_authority *a) {
+    if(a->memory)aios_memory_notify_locked(a->memory,aios_authority_growth_locked(a));
+    notify_locked(a);
+}
+uint64_t aios_authority_growth_locked(const aios_authority *a) {
+    const aios_entitlement *p=&a->publication;
+    return a->closing || a->poisoned || !p->generation || p->drain?0:p->expires_ns;
+}
+int aios_authority_time_locked(aios_authority *a,const uint64_t *supplied,uint64_t *now) {
+    if(supplied) {
+        if(*supplied<a->last_now)return AIOS_STALE;
+        a->last_now=*supplied;
+    } else {
+        uint64_t t;
+        if(!a->platform.monotonic_ns || a->platform.monotonic_ns(a->platform.context,&t)!=0)
+            return AIOS_INTERNAL;
+        /* Expiry is judged at the latest time anyone has observed. */
+        if(t>a->last_now)a->last_now=t;
+    }
+    *now=a->last_now;
+    return AIOS_OK;
+}
+uint64_t aios_authority_footprint(const aios_authority *a) {
+    return sizeof(*a)+(uint64_t)a->capacity*sizeof(a->lanes[0]);
+}
 int aios_authority_apply_locked(aios_authority *a,const aios_entitlement *e,uint64_t now) {
     /* A concurrent acquirer may already have observed a later time than the
        publisher sampled. That must never cause a revocation to be dropped:
@@ -57,7 +83,7 @@ int aios_authority_apply_locked(aios_authority *a,const aios_entitlement *e,uint
         return AIOS_STALE;
     a->publication=*e;a->last_now=seen;
     if(a->counters.publications<UINT64_MAX)a->counters.publications++;
-    notify_locked(a);
+    published_locked(a);
     return AIOS_OK;
 }
 int aios_authority_revoke_locked(aios_authority *a) {
@@ -68,7 +94,7 @@ int aios_authority_revoke_locked(aios_authority *a) {
     e.published_ns=a->last_now;e.expires_ns=a->last_now+1;e.drain=1;
     a->publication=e;
     if(a->counters.publications<UINT64_MAX)a->counters.publications++;
-    notify_locked(a);
+    published_locked(a);
     return AIOS_OK;
 }
 int aios_authority_publish(aios_authority *a,const aios_entitlement *e,uint64_t now) {
@@ -145,10 +171,9 @@ int aios_authority_acquire_clocked(aios_authority *a,uint32_t requested,aios_tic
     memset(out,0,sizeof(*out));*lane_generation=0;
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
     uint64_t now=0;
-    if(a->poisoned || a->platform.monotonic_ns(a->platform.context,&now)!=0)rc=AIOS_INTERNAL;
-    else {
-        /* Expiry is judged at the latest time anyone has observed. */
-        if(now>a->last_now)a->last_now=now;
+    if(a->poisoned)rc=AIOS_INTERNAL;
+    else rc=aios_authority_time_locked(a,NULL,&now);
+    if(rc==AIOS_OK) {
         rc=grant_locked(a,requested,out);
         if(rc==AIOS_OK)*lane_generation=a->lanes[out->reserved].generation;
     }
@@ -213,7 +238,7 @@ int aios_authority_close(aios_authority *a) {
     if(!a)return AIOS_INVALID;
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
     a->closing=1;
-    notify_locked(a);
+    published_locked(a);
     rc=a->executing?AIOS_BUSY:AIOS_OK;
     return aios_authority_unlock(a,rc);
 }
@@ -221,7 +246,7 @@ int aios_authority_destroy(aios_authority *a) {
     if(!a)return AIOS_INVALID;
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
     rc=(!a->closing || a->executing || a->claimed || a->registry ||
-        a->ledger || a->pool)?AIOS_BUSY:AIOS_OK;
+        a->ledger || a->pool || a->memory || a->directory)?AIOS_BUSY:AIOS_OK;
     int u=aios_authority_unlock(a,AIOS_OK);if(u!=AIOS_OK)return u;
     if(rc!=AIOS_OK)return rc;
     a->platform.mutex_destroy(a->platform.context,a->mutex);AIOS_FREE(a);return AIOS_OK;

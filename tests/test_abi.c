@@ -3,10 +3,16 @@
  * AIOS_ABI_VERSION. The source-compatibility witness is test_substrate.c,
  * written against the first version of the API and not modified since. */
 #include "aios/api.h"
+#include "aios/async.h"
+#include "aios/context.h"
+#include "aios/control.h"
+#include "aios/exchange.h"
 #include "aios/fms.h"
 #include "aios/host.h"
 #include "aios/ledger.h"
+#include "aios/memory.h"
 #include "aios/pool.h"
+#include "aios/resource.h"
 #include "support/aios_test.h"
 #include <stddef.h>
 
@@ -31,6 +37,31 @@ SIZE(aios_pool_stats,184);
 AT(aios_lane_view,operations,68);AT(aios_lane_view,scratch,72);AT(aios_task,run,16);
 AT(aios_task,flags,44);AT(aios_ledger_usage,reservations,80);AT(aios_pool_stats,workers,136);
 AT(aios_ticket,width,24);AT(aios_drone,registry_id,8);
+/* Added in S3. */
+SIZE(aios_ledger_class,32);SIZE(aios_memory_ops,48);SIZE(aios_memory_config,16);SIZE(aios_block,24);
+SIZE(aios_block_info,48);SIZE(aios_memory_account,24);SIZE(aios_memory_stats,144);
+SIZE(aios_resource,16);SIZE(aios_reference,24);SIZE(aios_directory_config,8);SIZE(aios_resource_spec,48);
+SIZE(aios_resource_info,48);SIZE(aios_directory_stats,72);SIZE(aios_context_config,8);
+SIZE(aios_context_status,24);
+AT(aios_memory_ops,discard,32);AT(aios_resource_spec,owner,24);AT(aios_resource_spec,flags,40);
+AT(aios_memory_stats,blocks,120);AT(aios_directory_stats,resources,48);
+/* Added in S4. */
+SIZE(aios_reclaim_request,24);SIZE(aios_control_config,40);SIZE(aios_control_latency,24);
+SIZE(aios_control_stats,264);
+AT(aios_control_stats,sampling,136);AT(aios_control_stats,phase,256);
+/* Added in S5. */
+SIZE(aios_request,24);SIZE(aios_async_config,24);SIZE(aios_request_spec,144);
+AT(aios_request_spec,after,48);
+SIZE(aios_completion,56);AT(aios_completion,outcome,48);
+SIZE(aios_async_stats,96);AT(aios_async_stats,pending,72);
+SIZE(aios_pool_direct_stats,48);
+/* Added in S6. */
+SIZE(aios_port,16);SIZE(aios_exchange_config,8);SIZE(aios_channel_config,40);
+SIZE(aios_message_spec,48);AT(aios_message_spec,tag,32);
+SIZE(aios_message,64);AT(aios_message,reference,40);
+SIZE(aios_publication_config,40);
+SIZE(aios_port_info,96);AT(aios_port_info,kind,72);
+SIZE(aios_exchange_stats,112);AT(aios_exchange_stats,messages_queued,96);
 #endif
 _Static_assert(AIOS_ABI_VERSION==1u,"ABI version");
 _Static_assert(AIOS_OK==0 && AIOS_REFUSED==1 && AIOS_BUSY==2 && AIOS_INVALID==-1 &&
@@ -42,7 +73,8 @@ _Static_assert(AIOS_SAMPLE_INVALID==0 && AIOS_SAMPLE_PENDING==1 &&
                AIOS_SAMPLE_FRESH==2 && AIOS_SAMPLE_STALE==3,"quality values");
 
 _Static_assert(AIOS_MEMORY_SHARED_IMMUTABLE==0 && AIOS_MEMORY_PRIVATE_CONTEXT==1 &&
-               AIOS_MEMORY_LANE_SCRATCH==2 && AIOS_MEMORY_RUNTIME_METADATA==3,"memory classes");
+               AIOS_MEMORY_LANE_SCRATCH==2 && AIOS_MEMORY_RUNTIME_METADATA==3 &&
+               AIOS_MEMORY_COMMUNICATION==4 && AIOS_MEMORY_CLASSES==4,"memory classes");
 _Static_assert(AIOS_TASK_DONE==0 && AIOS_TASK_DEFER==1 && AIOS_TASK_YIELD==2 &&
                AIOS_TASK_COMPLETED==0 && AIOS_TASK_FAILED==1 && AIOS_TASK_CANCELLED==2,"task values");
 

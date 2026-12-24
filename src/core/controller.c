@@ -56,18 +56,19 @@ int aios_fms_create(const aios_fms_config *config,aios_authority *a,aios_fms **o
  * them but not yet allocated is still part of "available", so it is added to
  * the reserve, as is memory allocated so recently that the sample may not show
  * it (fresh). Memory outside the estimate is taken off the cap. */
-static void account_ledger(const aios_ledger_usage *l,uint64_t fresh,aios_governor_config *c,
+static void account_ledger(const aios_ledger_class *h,uint64_t fresh,aios_governor_config *c,
                            aios_resource_usage *u) {
-    const uint64_t *r=l->reserved,*k=l->committed;
     uint64_t estimate=sat_mul(u->drones,c->state_bytes_per_drone);
-    uint64_t scratch=k[AIOS_MEMORY_LANE_SCRATCH]+r[AIOS_MEMORY_LANE_SCRATCH];
-    uint64_t other_reserved=r[AIOS_MEMORY_SHARED_IMMUTABLE]+r[AIOS_MEMORY_RUNTIME_METADATA];
-    uint64_t other=k[AIOS_MEMORY_SHARED_IMMUTABLE]+k[AIOS_MEMORY_RUNTIME_METADATA]+other_reserved;
-    uint64_t private_reserved=r[AIOS_MEMORY_PRIVATE_CONTEXT];
-    uint64_t private_committed=k[AIOS_MEMORY_PRIVATE_CONTEXT];
+    uint64_t scratch=h[AIOS_MEMORY_LANE_SCRATCH].committed+h[AIOS_MEMORY_LANE_SCRATCH].reserved;
+    uint64_t other_reserved=h[AIOS_MEMORY_SHARED_IMMUTABLE].reserved+
+        h[AIOS_MEMORY_RUNTIME_METADATA].reserved+h[AIOS_MEMORY_COMMUNICATION].reserved;
+    uint64_t other=h[AIOS_MEMORY_SHARED_IMMUTABLE].committed+
+        h[AIOS_MEMORY_RUNTIME_METADATA].committed+h[AIOS_MEMORY_COMMUNICATION].committed+other_reserved;
+    uint64_t private_reserved=h[AIOS_MEMORY_PRIVATE_CONTEXT].reserved;
+    uint64_t private_committed=h[AIOS_MEMORY_PRIVATE_CONTEXT].committed;
     uint64_t promised=sat_sub(estimate,private_committed);
     if(private_reserved>promised)promised=private_reserved;
-    promised=sat_add(promised,r[AIOS_MEMORY_LANE_SCRATCH]+other_reserved);
+    promised=sat_add(promised,h[AIOS_MEMORY_LANE_SCRATCH].reserved+other_reserved);
     promised=sat_add(promised,fresh);
     u->resident_bytes=estimate;
     u->scratch_bytes=scratch;
@@ -119,6 +120,15 @@ static void contract_gradually(aios_fms *f,aios_fms_policy *next,const aios_reso
     next->status.contractions=f->policy.status.contractions;
 }
 
+/* No lane fits: for want of memory, or only of processors? The same policy
+   answers, asked again as if there were processors enough. */
+static int lacks_memory(aios_governor g,const aios_resource_sample *sample,
+                        const aios_resource_usage *u,uint64_t now) {
+    aios_resource_sample s=*sample;aios_entitlement e;
+    s.pressure=AIOS_PRESSURE_NORMAL;s.external_busy_cores=0;
+    s.capacity_cores=g.config.reserved_cores+g.config.cores_per_lane*(double)g.config.max_lanes+1;
+    return aios_governor_evaluate(&g,&s,u,now,&e)!=AIOS_OK || !g.recovery_count;
+}
 /* Caller holds the authority lock (and the registry lock, if bound). */
 static int evaluate_and_publish(aios_fms *f,const aios_resource_sample *sample,
                                 const aios_resource_usage *supplied,uint64_t now,
@@ -141,14 +151,15 @@ static int evaluate_and_publish(aios_fms *f,const aios_resource_sample *sample,
     u.scratch_bytes=sat_mul(a->executing,base->scratch_bytes_per_lane);
 
     aios_fms_policy next;memcpy(&next,&f->policy,sizeof(next));
-    aios_ledger_usage held;memset(&held,0,sizeof(held));
+    aios_ledger_class held[AIOS_MEMORY_CLASS_COUNT+1];memset(held,0,sizeof(held));
     uint64_t fresh=0;
     int rc;
     if(a->ledger) {
-        rc=aios_ledger_observe(a->ledger,&held,&fresh);
+        rc=aios_ledger_observe(a->ledger,held,&fresh);
         if(rc!=AIOS_OK)return rc;
-        account_ledger(&held,fresh,&next.governor.config,&u);
+        account_ledger(held,fresh,&next.governor.config,&u);
     }
+    aios_governor before;memcpy(&before,&next.governor,sizeof(before));
     rc=aios_fms_policy_evaluate(&next,sample,&u,at,e);
     if(rc!=AIOS_OK)return rc;
 
@@ -157,7 +168,8 @@ static int evaluate_and_publish(aios_fms *f,const aios_resource_sample *sample,
     contract_gradually(f,&next,sample,&u,at,e,&demand,&stepped);
     aios_fms_reason reason=next.status.reason;
     demand.reclaim_bytes=0;
-    if(reason==AIOS_FMS_PRESSURE || reason==AIOS_FMS_NO_HEADROOM || next.status.pressure==AIOS_PRESSURE_WARNING) {
+    if(reason==AIOS_FMS_PRESSURE ||
+       (reason==AIOS_FMS_NO_HEADROOM && lacks_memory(before,sample,&u,at)) || next.status.pressure==AIOS_PRESSURE_WARNING) {
         if(demand.reclaim_requests<UINT64_MAX)demand.reclaim_requests++;
         demand.reclaim_bytes=sat_sub(f->policy.config.warning_available_bytes,sample->available_bytes);
     }
@@ -180,9 +192,7 @@ static int evaluate_and_publish(aios_fms *f,const aios_resource_sample *sample,
         /* Nobody can reserve before the authority lock is released. Reserved
            bytes are not yet missing from the measured headroom, so they count
            inside the budget. */
-        uint64_t used=0,budget=0;
-        for(int i=0;i<AIOS_MEMORY_CLASSES;i++)used+=held.committed[i];
-        used=sat_sub(used,fresh);
+        uint64_t used=sat_sub(held[AIOS_MEMORY_CLASS_COUNT].committed,fresh),budget=0;
         if(!e->drain && !demand.contracted) {
             budget=sat_add(used,sat_sub(sample->available_bytes,base->host_reserve_bytes));
             if(budget>base->memory_cap_bytes)budget=base->memory_cap_bytes;
@@ -236,6 +246,7 @@ int aios_fms_tick(aios_fms *f,const aios_resource_sample *sample,
     return rc;
 }
 
+aios_authority *aios_fms_authority(const aios_fms *f){return f->authority;}
 int aios_fms_get_status(aios_fms *f,aios_fms_status *out) {
     if(!f || !out)return AIOS_INVALID;
     int rc=aios_authority_lock(f->authority);if(rc!=AIOS_OK)return rc;
@@ -247,7 +258,7 @@ int aios_fms_destroy(aios_fms *f) {
     if(!f)return AIOS_INVALID;
     aios_authority *a=f->authority;
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-    rc=aios_authority_revoke_locked(a);
+    rc=a->control?AIOS_BUSY:aios_authority_revoke_locked(a);
     if(rc==AIOS_OK)a->claimed=0;
     rc=aios_authority_unlock(a,rc);
     if(rc!=AIOS_OK)return rc;

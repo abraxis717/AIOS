@@ -1,6 +1,6 @@
 # Reproducible qualification runner. Needs only CMake, a C compiler and git.
 #
-#   cmake -DPHASE=AIOS_S2 -DOUT=receipt.json [-DWORK=build-qual] \
+#   cmake -DPHASE=AIOS_LOCAL -DOUT=receipt.json [-DWORK=build-qual] \
 #         -P qualification/qualify.cmake
 #
 # Each arm is a fresh configure/build/test of the current tree. Verbose logs stay
@@ -9,13 +9,21 @@ cmake_minimum_required(VERSION 3.19)
 
 get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 if(NOT DEFINED PHASE)
-  set(PHASE "AIOS_S2_NATIVE_EXECUTION_RUNTIME")
+  set(PHASE "AIOS_S3_S6_RUNTIME_CONSOLIDATION")
 endif()
 if(NOT DEFINED WORK)
   set(WORK "${ROOT}/build-qual")
 endif()
 if(NOT DEFINED OUT)
   set(OUT "${WORK}/receipt.json")
+endif()
+# Bounds for one arm and for one binary under Valgrind, in seconds. Reaching one
+# is a failure, never a pass.
+if(NOT DEFINED ARM_TIMEOUT)
+  set(ARM_TIMEOUT 900)
+endif()
+if(NOT DEFINED VALGRIND_TIMEOUT)
+  set(VALGRIND_TIMEOUT 600)
 endif()
 get_filename_component(WORK "${WORK}" ABSOLUTE)
 get_filename_component(OUT "${OUT}" ABSOLUTE)
@@ -65,6 +73,7 @@ execute_process(COMMAND git -C "${ROOT}" ls-files --cached --others --exclude-st
 string(REPLACE "\n" ";" tracked "${tracked}")
 list(SORT tracked)
 set(manifest "")
+set(buildable "")
 set(hash_json "")
 foreach(path IN LISTS tracked)
   # Receipts cannot hash themselves.
@@ -73,9 +82,14 @@ foreach(path IN LISTS tracked)
   endif()
   file(SHA256 "${ROOT}/${path}" digest)
   string(APPEND manifest "${digest}  ${path}\n")
+  # Unchanged by edits to documentation, which cannot change what is built.
+  if(NOT path MATCHES "^(docs/|README\\.md$|CLAUDE\\.md$)")
+    string(APPEND buildable "${digest}  ${path}\n")
+  endif()
   string(APPEND hash_json "    \"${path}\": \"${digest}\",\n")
 endforeach()
 string(SHA256 manifest_digest "${manifest}")
+string(SHA256 buildable_digest "${buildable}")
 string(REGEX REPLACE ",\n$" "\n" hash_json "${hash_json}")
 file(WRITE "${WORK}/logs/source_manifest.sha256" "${manifest}")
 
@@ -195,7 +209,7 @@ foreach(spec IN LISTS arms)
       OUTPUT_VARIABLE o2 ERROR_VARIABLE o2 RESULT_VARIABLE build_rc)
   endif()
   if(build_rc STREQUAL "0")
-    execute_process(COMMAND ${CMAKE_CTEST_COMMAND} -V WORKING_DIRECTORY "${build}"
+    execute_process(COMMAND ${CMAKE_CTEST_COMMAND} -V WORKING_DIRECTORY "${build}" TIMEOUT ${ARM_TIMEOUT}
       OUTPUT_VARIABLE o3 ERROR_VARIABLE o3 RESULT_VARIABLE test_rc)
   endif()
   file(WRITE "${log}" "${o1}\n${o2}\n${o3}\n")
@@ -278,6 +292,7 @@ elseif(NOT CMAKE_HOST_APPLE)
       # Fair scheduling: the default lets spinning threads starve the others.
       execute_process(COMMAND ${VALGRIND} --fair-sched=yes --error-exitcode=99 --leak-check=full
           --errors-for-leak-kinds=definite,indirect,possible "${bin}"
+        TIMEOUT ${VALGRIND_TIMEOUT}
         OUTPUT_VARIABLE o ERROR_VARIABLE o RESULT_VARIABLE rc)
       file(WRITE "${WORK}/logs/valgrind-${test_name}.log" "${o}")
       if(NOT rc STREQUAL "0")
@@ -313,6 +328,12 @@ if(overall STREQUAL "PASS" AND blocked_count GREATER 0)
 endif()
 
 json_string(platform_json "${platform}")
+# macOS is not run by CI. On any other host its state for this source is open.
+if(CMAKE_HOST_APPLE)
+  set(darwin "${overall}")
+else()
+  set(darwin "DEFERRED_LOCAL_HOST")
+endif()
 file(WRITE "${OUT}"
 "{
   \"phase\": \"${PHASE}\",
@@ -320,7 +341,9 @@ file(WRITE "${OUT}"
   \"source_head\": \"${head}\",
   \"source_tree_clean\": ${tree_clean},
   \"source_manifest_sha256\": \"${manifest_digest}\",
+  \"buildable_manifest_sha256\": \"${buildable_digest}\",
   \"platform\": ${platform_json},
+  \"darwin_qualification\": \"${darwin}\",
   \"production_qualified\": false,
   \"canonical_promoted\": false,
   \"historical_source_parity\": \"BLOCKED\",
@@ -338,7 +361,7 @@ string(JSON parsed ERROR_VARIABLE json_error GET "${written}" phase)
 if(json_error)
   message(FATAL_ERROR "receipt is not valid JSON: ${json_error}")
 endif()
-set(header "PHASE=${PHASE}\nSTATUS=${overall}\nSOURCE_HEAD=${head}\nTREE_CLEAN=${tree_clean}\nSOURCE_SHA256=${manifest_digest}\nPLATFORM=${platform}\n")
+set(header "PHASE=${PHASE}\nSTATUS=${overall}\nSOURCE_HEAD=${head}\nTREE_CLEAN=${tree_clean}\nSOURCE_SHA256=${manifest_digest}\nBUILDABLE_SHA256=${buildable_digest}\nPLATFORM=${platform}\nDARWIN_QUALIFICATION=${darwin}\n")
 file(WRITE "${WORK}/logs/summary.txt" "${header}${summary}")
 message("${header}${summary}RECEIPT=${OUT}")
 if(DEFINED ENV{GITHUB_ACTIONS})

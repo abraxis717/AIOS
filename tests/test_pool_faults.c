@@ -3,6 +3,7 @@
 #include "support/aios_test.h"
 #include "support/test_rig.h"
 #include "support/fault_alloc.h"
+#include "aios/async.h"
 #include <string.h>
 
 #define LANE_LIMIT 1000u         /* AIOS_LANE_GENERATION_LIMIT in this build */
@@ -46,7 +47,7 @@ static void test_creation(void) {
         CHECK(fault_alloc_live()==live); \
         CHECK(atomic_load(&rig_threads_created)==atomic_load(&rig_threads_joined)); \
     } while(0)
-    for(long ok=0;ok<4;ok++){fault_alloc_fail_after(ok);FAILS(AIOS_NOMEM);}
+    for(long ok=0;ok<6;ok++){fault_alloc_fail_after(ok);FAILS(AIOS_NOMEM);}
     fault_alloc_fail_after(-1);
     for(int t=0;t<3;t++){atomic_store(&rig_fail_thread,t);FAILS(AIOS_INTERNAL);}
     atomic_store(&rig_fail_thread,-1);
@@ -63,6 +64,32 @@ static void test_creation(void) {
 }
 /* A tick that fails to publish leaves the ledger's view of recent commits as it
    was: they are still held back from the next one. */
+static void test_async_creation(void) {
+    rig g;rig_config c=config();
+    rig_open(&g,&c);
+    long live=fault_alloc_live();
+    aios_async_config a;memset(&a,0,sizeof(a));a.capacity=8;
+    aios_ledger_usage before,after;
+    CHECK(aios_ledger_get_usage(g.ledger,&before)==AIOS_OK);
+    aios_async *s;
+#define REFUSED(expected) do { \
+        s=(aios_async*)1; \
+        CHECK(aios_async_create(&g.ops,&a,g.pool,&s)==(expected) && s==NULL); \
+        CHECK(aios_ledger_get_usage(g.ledger,&after)==AIOS_OK && after.outstanding==before.outstanding); \
+        CHECK(fault_alloc_live()==live); \
+    } while(0)
+    for(long ok=0;ok<3;ok++){fault_alloc_fail_after(ok);REFUSED(AIOS_NOMEM);}
+    fault_alloc_fail_after(-1);
+    cond_create=g.ops.cond_create;g.ops.cond_create=flaky_cond;
+    conds_left=0;REFUSED(AIOS_INTERNAL);
+    g.ops.cond_create=cond_create;
+    CHECK(aios_async_create(&g.ops,&a,g.pool,&s)==AIOS_OK);
+    CHECK(aios_ledger_get_usage(g.ledger,&after)==AIOS_OK && after.outstanding==before.outstanding+1);
+    CHECK(aios_async_close(s,AIOS_POOL_CANCEL)==AIOS_OK && aios_async_destroy(s)==AIOS_OK);
+    CHECK(fault_alloc_live()==live);
+    rig_finish(&g);rig_shut(&g);
+    CHECK(fault_alloc_live()==0);
+}
 static void test_ledger_publication_rollback(void) {
     rig g;rig_config c=config();rig_open_base(&g,&c);
     aios_entitlement e=rig_sample(&g,3,(64+10)*MIB,AIOS_PRESSURE_NORMAL);
@@ -154,7 +181,8 @@ static void test_lane_exhaustion(void) {
     CHECK(aios_authority_close(a)==AIOS_OK && aios_authority_destroy(a)==AIOS_OK);
 }
 int main(void) {
-    test_creation();test_ledger_publication_rollback();test_mutex_failure();test_scratch();test_lane_exhaustion();
+    test_creation();
+    test_async_creation();test_ledger_publication_rollback();test_mutex_failure();test_scratch();test_lane_exhaustion();
     SUITE_END("pool_faults");
     return 0;
 }

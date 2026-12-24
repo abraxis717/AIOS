@@ -25,7 +25,7 @@ Valgrind memcheck on Linux.
 |----------|----------|
 | Ubuntu 24.04 x86_64, GCC 13 and Clang 18 | `s1_receipt.json`. Clang sanitizer arms BLOCKED (no runtime on that host) |
 | Arch Linux x86_64, GCC 16 and Clang 23 | `s1_arch_receipt.json`. Arch userspace in a container on a non-Arch 6.18 kernel; no Valgrind arm |
-| macOS x86_64 and arm64 | The CI jobs on the pull request. Results belong to the run for a given commit; no macOS receipt is committed |
+| macOS x86_64 and arm64 | `DEFERRED_LOCAL_HOST`: no CI since S3; run [the local procedure](local-qualification.md). Historical: S2 passed in CI on both for source `7296fd0` |
 
 S1 as merged (`9ac5c02`), re-run before S2 on Ubuntu: `s2a_baseline_receipt.json`,
 18/18 tests and 898434 assertions per arm. Its source manifest
@@ -62,6 +62,69 @@ moved, the test prints `HOST_MOVED` and starts over with a new floor, and fails
 after five such attempts. `live_contraction_host attempts=` records the count, and
 each further attempt adds assertions, so the total can differ between arms.
 
+### S3 to S6 status
+
+Every stage ran the full matrix on Ubuntu from a clean checkout of its commit, and
+again in CI on Ubuntu and Arch. The receipts say `PARTIAL` for one reason: the Clang
+sanitizer runtimes are missing on the development host. CI has them.
+
+| Stage | State | Evidence |
+|-------|-------|----------|
+| S3A CI on Linux only | PASS | `s3a_receipt.json`; no workflow names a macOS runner |
+| S3 memory ownership, arena, shared resources, scratch, budgets | PASS | `memory`, `memory_stress`, `memory_faults`, `scratch`, `resource`; `s3_receipt.json` |
+| S4 control service, contraction, reclamation, recovery | PASS | `control`, `live_governance`; `s4_receipt.json`, and `s5_receipt.json` for a later correction |
+| S5 requests, completions, deferral, independent progress | PASS | `async`, `async_stress`, `pool_faults`; `s5_receipt.json` |
+| S6 directory, channels, publications, retirement | PASS | `exchange`, `exchange_stress`, `resource`, `memory_faults`; `s6_receipt.json` |
+| S6 transport between processes | DEFERRED | [Reason](communication.md#deferred-other-processes) |
+| Everything together | PASS | `unified`; `s3_s6_unified_receipt.json` |
+| Live contraction by processor load and by a memory floor | PASS on Linux | `live_governance` |
+| Memory pressure reported by the kernel (PSI WARNING, CRITICAL) | BLOCKED | Needs a host brought close to exhaustion, which these tests must not do |
+| Arch on physical hardware; macOS for these sources | DEFERRED | [Local procedure](local-qualification.md) |
+| Production | false | |
+
+The S4 correction: a lack of processors alone made the FMS report missing memory
+and the service ask the application to free some. Two live tests at the same time
+showed it; `control` now covers it.
+
+### Unified workload
+
+`test_unified.c` runs 1, 2, 4 and 8 lanes with 1, 8, 32, 128 and 256 contexts,
+never more lanes than contexts. Sessions keep checked private memory, read an 8 MiB
+shared resource and the latest published version, use scratch, and write to each
+other by value and by reference, some of them parked until the next message.
+Another thread publishes versions, executes work directly, and retires and admits
+one context over and over. Capacity goes full, one lane, zero and back four times in each
+configuration, by processors and by memory in turn.
+
+Checked: contents of all memory, order and conservation of messages, one completion
+per request, no run and no loss at zero, threads equal to lanes plus one whatever
+the number of contexts, and an empty arena before shutdown. Runs with more lanes than
+processors are marked `oversubscribed=1` and show correctness only. Telemetry is
+injected, one sample per millisecond, so its contraction and recovery times include
+up to that much waiting for the next sample. `callback_ns` is the time inside
+callbacks, apart from the runtime's.
+
+### Compared with S2
+
+`timing` and `runtime_timing` are the S2 sources unchanged. Built from `7296fd0` and
+from S6 with the same compiler and flags, run alternately 24 times on the same host,
+medians in nanoseconds:
+
+| Measurement | S2 p50/p95/p99 | S6 p50/p95/p99 |
+|-------------|----------------|----------------|
+| FMS tick | 146/195/253 | 147/190/212 |
+| Lane authorization | 41/55/62 | 43/57/67 |
+| Lane retirement | 34/46/50 | 34/47/53 |
+| Submit | 71/106/288 | 78/118/269 |
+| Dispatch, busy lane | 158/303/427 | 155/331/465 |
+| Dispatch from idle | 13674/22197/47533 | 13953/22927/54328 |
+| Recovery to first run | 23891/38610/70357 | 24145/39686/63897 |
+
+Submission costs about 7 ns more, in two separate series. All other differences are
+smaller than those between runs.
+
+## Soak
+
 A longer soak of the lifecycle stress:
 
 ```sh
@@ -82,7 +145,7 @@ AIOS_STRESS_ROUNDS=400 ./build/test_pool_stress
 | Source and ABI compatibility | `aios_substrate` (S0 test, unmodified), `abi`, header checks |
 | Platform independence | `portability`, `adapters` |
 | Host collectors | `host_linux` (recorded files), `host_smoke` (live machine) |
-| Bounded timing | `timing`, `runtime_timing` |
+| Bounded timing | `timing`, `runtime_timing`, `memory_timing`, `async_timing`, `exchange_timing` |
 | Lanes: identity, exhaustion, contraction, revocation and close races | `lanes`, `pool_faults` |
 | Capacity 1-2-1-0-1-2, expiry while running, revocation while queued | `pool` |
 | Backpressure, ordering, deferral, cancellation, shutdown while contracted | `pool` |
@@ -90,16 +153,24 @@ AIOS_STRESS_ROUNDS=400 ./build/test_pool_stress
 | Creation, allocation and thread failure rollback | `pool_faults` |
 | Reservation conservation, ledger-based headroom | `ledger` |
 | Graduated contraction, independence from sampling rate | `graduated` |
-| Public embedding | `example` |
+| Arena arithmetic, ownership, exhaustion, fragmentation, handle reuse | `memory`, `memory_stress`, `memory_faults` |
+| Scratch reuse and reclamation | `scratch` |
+| References, rights, transfer, protection of sealed data | `resource` |
+| Whole contexts, private budgets | `memory`, `resource`, `memory_stress` |
+| Governance, telemetry loss, repeated contraction | `control`, `live_governance` |
+| Completions, prerequisites, groups, cancellation races | `async`, `async_stress` |
+| Channels, publications, retirement with messages outstanding | `exchange`, `exchange_stress` |
+| All services under one workload | `unified` |
+| Public embedding | `example`, `example_services` |
 
 `runtime_timing` keeps callback time (`callback_ns`) apart from the runtime's own.
 `dispatch_queued` is the whole cost between two callbacks on a busy lane;
 `dispatch_from_idle` and `recovery_first_run` include the operating system waking
 a thread.
 
-All resource samples outside `host_smoke`, `live_contraction` and `example` are
-synthetic. Nothing here measures
-physical resource enforcement or runs a model.
+All resource samples outside `host_smoke`, `live_contraction`, `live_governance`
+and the examples are synthetic. Nothing here enforces a limit on the process or the
+host, or runs a model.
 
 ## Receipts
 
@@ -111,3 +182,5 @@ physical resource enforcement or runs a model.
 | `qualification/s1_arch_receipt.json` | The same source commit on Arch Linux |
 | `qualification/s2a_baseline_receipt.json` | S1 as merged, the S2 baseline, on Ubuntu |
 | `qualification/s2_receipt.json` | S2 on Ubuntu, pinned to its source commit |
+| `qualification/s3a_receipt.json`, `s3_`, `s4_`, `s5_`, `s6_receipt.json` | Each stage on Ubuntu, pinned to its source commit |
+| `qualification/s3_s6_unified_receipt.json` | The final sources of S3 to S6 on Ubuntu |

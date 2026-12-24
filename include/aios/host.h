@@ -49,6 +49,8 @@ int aios_host_sampler_create(const aios_platform *,const aios_host_config *,
  * signals may be NULL. Not thread-safe: one sampler per sampling thread. */
 int aios_host_sampler_sample(aios_host_sampler *,aios_resource_sample *out,
                              uint32_t *signals);
+/* aios_sample_source for a control service; source is the sampler. */
+int aios_host_source(void *source,aios_resource_sample *);
 int aios_host_sampler_destroy(aios_host_sampler *);
 #ifdef __cplusplus
 }

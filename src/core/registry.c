@@ -14,13 +14,15 @@ int aios_registry_lock(aios_registry *r){
 int aios_registry_unlock(aios_registry *r,int rc){
     return r->platform.mutex_unlock(r->platform.context,r->mutex)==0?rc:AIOS_INTERNAL;
 }
-/* AIOS_FOREIGN: not issued by this registry. AIOS_STALE: issued, now retired. */
+/* AIOS_FOREIGN: not issued by this registry. AIOS_STALE: issued, now retired.
+   AIOS_BUSY: being retired. */
 static int resolve(aios_registry *r,aios_drone d,entry **out){
     *out=NULL;
     if(d.registry_id!=r->identity || d.slot>=r->capacity || !d.generation ||
        d.generation>r->entries[d.slot].generation)return AIOS_FOREIGN;
     entry *e=&r->entries[d.slot];
     if(!e->resident || e->generation!=d.generation)return AIOS_STALE;
+    if(e->retiring)return AIOS_BUSY;
     *out=e;return AIOS_OK;
 }
 int aios_registry_create(const aios_platform *p,uint32_t capacity,aios_registry **out) {
@@ -89,24 +91,55 @@ int aios_registry_retire(aios_registry *r,aios_drone d) {
     if(!r)return AIOS_INVALID;
     int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
     entry *e;rc=resolve(r,d,&e);
-    if(rc==AIOS_OK && (e->busy || e->pins))rc=AIOS_BUSY;
+    if(rc==AIOS_OK && (e->busy || e->pins || e->holds))rc=AIOS_BUSY;
     if(rc==AIOS_OK){e->resident=0;r->count--;bump(&r->counters.retirements);}
     return aios_registry_unlock(r,rc);
 }
-int aios_registry_pin(aios_registry *r,aios_drone d) {
+static int count_up(aios_registry *r,aios_drone d,int hold) {
     int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
     entry *e;rc=resolve(r,d,&e);
-    if(rc==AIOS_OK && e->pins==UINT32_MAX)rc=AIOS_OVERFLOW;
-    int u=rc;
-    if(rc==AIOS_OK)e->pins++;
+    uint32_t *n=rc!=AIOS_OK?NULL:hold?&e->holds:&e->pins;
+    if(n && *n==UINT32_MAX){rc=AIOS_OVERFLOW;n=NULL;}
+    if(n)(*n)++;
     rc=aios_registry_unlock(r,rc);
-    if(rc!=AIOS_OK && u==AIOS_OK)e->pins--;
+    if(rc!=AIOS_OK && n)(*n)--;
     return rc;
 }
-void aios_registry_unpin(aios_registry *r,aios_drone d) {
-    if(aios_registry_lock(r)!=AIOS_OK)return;     /* the drone stays pinned */
-    r->entries[d.slot].pins--;
+static void count_down(aios_registry *r,aios_drone d,int hold) {
+    if(aios_registry_lock(r)!=AIOS_OK)return;     /* the drone stays resident */
+    entry *e=&r->entries[d.slot];
+    if(hold)e->holds--;else e->pins--;
     (void)aios_registry_unlock(r,AIOS_OK);
+}
+int aios_registry_pin(aios_registry *r,aios_drone d){return count_up(r,d,0);}
+void aios_registry_unpin(aios_registry *r,aios_drone d){count_down(r,d,0);}
+int aios_registry_hold(aios_registry *r,aios_drone d){return count_up(r,d,1);}
+void aios_registry_unhold(aios_registry *r,aios_drone d){count_down(r,d,1);}
+int aios_registry_check(aios_registry *r,aios_drone d) {
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
+    entry *e;
+    return aios_registry_unlock(r,resolve(r,d,&e));
+}
+int aios_registry_begin_retire(aios_registry *r,aios_drone d) {
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
+    entry *e;rc=resolve(r,d,&e);
+    if(rc==AIOS_OK && (e->busy || e->pins))rc=AIOS_BUSY;
+    int marked=rc==AIOS_OK;
+    if(marked)e->retiring=1;
+    rc=aios_registry_unlock(r,rc);
+    if(rc!=AIOS_OK && marked)e->retiring=0;
+    return rc;
+}
+int aios_registry_end_retire(aios_registry *r,aios_drone d,int retire) {
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
+    entry *e=&r->entries[d.slot];
+    if(retire && e->holds)rc=AIOS_BUSY;           /* another thread is adding to it */
+    else if(retire){e->resident=0;r->count--;bump(&r->counters.retirements);}
+    e->retiring=0;
+    return aios_registry_unlock(r,rc);
+}
+uint64_t aios_registry_footprint(const aios_registry *r) {
+    return sizeof(*r)+(uint64_t)r->capacity*sizeof(entry);
 }
 int aios_registry_count(aios_registry *r,uint32_t *out) {
     if(!r || !out)return AIOS_INVALID;
@@ -128,7 +161,7 @@ int aios_registry_destroy(aios_registry *r) {
     if(a) {
         /* Detach in lock order. An attached FMS accounts from this registry. */
         rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-        if(a->claimed || a->pool)rc=AIOS_BUSY;
+        if(a->claimed || a->pool || a->memory)rc=AIOS_BUSY;
         else {
             rc=aios_registry_lock(r);
             if(rc==AIOS_OK) {

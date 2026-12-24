@@ -21,7 +21,7 @@ static void test_transactions(void) {
     aios_drone d={2,1,77};
     aios_reservation a,b,c,x;
     CHECK(aios_ledger_reserve(l,SHARED,NULL,0,0,&a)==AIOS_INVALID);
-    CHECK(aios_ledger_reserve(l,(aios_memory_class)4,NULL,1,0,&a)==AIOS_INVALID);
+    CHECK(aios_ledger_reserve(l,(aios_memory_class)5,NULL,1,0,&a)==AIOS_INVALID);
     CHECK(aios_ledger_reserve(l,PRIVATE,NULL,1,0,&a)==AIOS_INVALID);     /* no owner */
     CHECK(aios_ledger_reserve(l,SHARED,&d,1,0,&a)==AIOS_INVALID);        /* an owner */
     CHECK(aios_ledger_reserve(l,SHARED,NULL,60,0,&a)==AIOS_OK);
