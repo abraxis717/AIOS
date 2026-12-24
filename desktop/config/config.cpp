@@ -133,7 +133,7 @@ QJsonObject overlay(QJsonObject below, const QJsonObject &above) {
 }
 QJsonValue at(const QJsonObject &o, const QString &dotted) {
     QJsonValue v = o;
-    for (const QString &k : dotted.split('.')) v = v.toObject()[k];
+    for (const QString &k : dotted.split('.')) v = v.toObject().value(k);
     return v;
 }
 bool writeAtomically(const QString &file, const QByteArray &bytes, QString *error) {
@@ -228,10 +228,11 @@ bool Config::setUser(const QString &domain, const QString &dotted, const QJsonVa
     if (!known(domain, error) || !read(userFile(domain), &layer, error)) return false;
     std::function<QJsonObject(QJsonObject, QStringList)> put = [&](QJsonObject o, QStringList keys) {
         const QString k = keys.takeFirst();
-        if (!keys.isEmpty()) o[k] = put(o[k].toObject(), keys);
+        if (!keys.isEmpty()) o[k] = put(o.value(k).toObject(), keys);
         else if (v.isUndefined()) o.remove(k);
         else o[k] = v;
-        if (o[k].isObject() && o[k].toObject().isEmpty() && v.isUndefined()) o.remove(k);
+        // value(), because [] would add what is missing
+        if (v.isUndefined() && o.value(k).isObject() && o.value(k).toObject().isEmpty()) o.remove(k);
         return o;
     };
     return writeUser(domain, put(layer, dotted.split('.')), error);

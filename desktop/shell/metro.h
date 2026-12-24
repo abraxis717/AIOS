@@ -86,5 +86,5 @@ private:
     QList<aios::ReliefButton *> tabs_;
     QString category_;
     int page_ = 0;
-    QTimer timer_; QElapsedTimer clock_;
+    QTimer timer_, leave_; QElapsedTimer clock_;
 };

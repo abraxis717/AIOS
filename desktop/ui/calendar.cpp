@@ -39,7 +39,7 @@ Calendar::Calendar(QWidget *parent) : Surface(Relief::Raised, parent, ReliefLine
     all->setSpacing(4); all->setContentsMargins(0, 0, 0, 0);
     auto *top = new QHBoxLayout;
     auto step = [&](const QString &label, int months) {
-        auto *b = new ReliefButton(label);
+        auto *b = new ReliefButton(label); b->setIconSize(QSize(0, 0)); b->setAlignment(Qt::AlignHCenter);
         b->setAccessibleName(months < 0 ? "Previous month" : "Next month");
         connect(b, &ReliefButton::clicked, this, [this, months] { show(month_.addMonths(months)); });
         return b;

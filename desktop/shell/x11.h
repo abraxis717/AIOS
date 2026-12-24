@@ -6,6 +6,7 @@
 #include <QIcon>
 #include <QTimer>
 #include <QWidget>
+#include <functional>
 #include <xcb/xcb.h>
 
 struct OtherWindow {
@@ -24,7 +25,10 @@ public:
     void minimize(xcb_window_t);
     void close(xcb_window_t);
     void askForHelp(xcb_window_t);           // "What's this?" of the window
-    void toggleDesktop();                    // minimize everything, or undo that
+    void toggleDesktop();
+    // A menu needs the keyboard. After a shortcut the window manager still has it until
+    // the key is let go; then, or after a second at most, this calls back.
+    void whenKeyboardIsFree(std::function<void()>);                    // minimize everything, or undo that
     // Before the widget is shown. type: DESKTOP, DOCK or NORMAL.
     void place(QWidget *, const char *name, const char *type);
     void reserveBottom(QWidget *, int devicePixels);

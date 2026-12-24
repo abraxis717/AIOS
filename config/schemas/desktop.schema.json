@@ -140,7 +140,8 @@
      }
     }
    },
-   "required": ["icons"]
+   "required": ["icons"],
+   "x-order": ["icons"]
   },
   "taskbar": {
    "type": "object",
@@ -240,7 +241,7 @@
     }
    },
    "required": ["hours", "seconds", "date", "format"],
-   "x-order": ["hours", "seconds", "date"]
+   "x-order": ["hours", "seconds", "date", "format"]
   },
   "telemetry": {
    "type": "object",
@@ -254,7 +255,8 @@
      "description": "Shortest time between two; none are made while nothing shows them"
     }
    },
-   "required": ["interval_ms"]
+   "required": ["interval_ms"],
+   "x-order": ["interval_ms"]
   }
  },
  "required": ["format", "theme", "desktop", "taskbar", "start", "clock", "telemetry"],

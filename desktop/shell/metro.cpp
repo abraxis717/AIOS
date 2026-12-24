@@ -135,7 +135,8 @@ Metro::Metro() {
     setWindowTitle("Metro"); setObjectName("metro");
     auto *l = new QVBoxLayout(this);
     l->setContentsMargins(0, 0, 0, 0);
-    timer_.setSingleShot(true);
+    timer_.setSingleShot(true); leave_.setSingleShot(true);
+    connect(&leave_, &QTimer::timeout, this, [this] { if (!QApplication::activeModalWidget() && !QApplication::activePopupWidget() && !isActiveWindow()) hide(); });
     connect(&timer_, &QTimer::timeout, this, &Metro::tick);
     connect(&Telemetry::get(), &Telemetry::sampled, this, [this] {
         if (isVisible()) for (auto *t : pages_.value(page_) ? pages_[page_]->list() : QList<Tile *>()) if (t->kind && t->kind->telemetry) t->update();
@@ -275,13 +276,13 @@ void Metro::showEvent(QShowEvent *e) {
     else X11::get().place(this, "aios-metro", "NORMAL");
 }
 void Metro::hideEvent(QHideEvent *e) {
-    timer_.stop(); Telemetry::get().unsubscribe(this);
+    timer_.stop(); leave_.stop(); Telemetry::get().unsubscribe(this);
     if (!e->spontaneous()) emit closed();
 }
 bool Metro::event(QEvent *e) {
     // Gone when another window is chosen, but not for its own menus and questions.
-    if (e->type() == QEvent::WindowDeactivate && isVisible() && !QApplication::activePopupWidget() && !QApplication::activeModalWidget())
-        QTimer::singleShot(50, this, [this] { if (!QApplication::activeModalWidget() && !QApplication::activePopupWidget() && !isActiveWindow()) hide(); });
+    if (e->type() == QEvent::WindowActivate) leave_.stop();
+    if (e->type() == QEvent::WindowDeactivate && isVisible()) leave_.start(50);
     return QWidget::event(e);
 }
 void Metro::keyPressEvent(QKeyEvent *e) {

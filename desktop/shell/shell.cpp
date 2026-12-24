@@ -168,7 +168,7 @@ QString Shell::command(const QString &line) {
     QString error;
     if (what == "reload") { const QStringList p = reload(); return p.isEmpty() ? "ok" : "error: not everything could be used\n" + p.join('\n'); }
     if (what == "state") return QString::fromUtf8(QJsonDocument(state()).toJson(QJsonDocument::Compact));
-    if (what == "start") QTimer::singleShot(0, this, &Shell::startMenu);
+    if (what == "start") X11::get().whenKeyboardIsFree([this] { startMenu(); });
     else if (what == "metro") QTimer::singleShot(0, this, [this, rest] { if (metro_->isOpen() && rest.isEmpty()) metro_->hide(); else metro_->open(rest); });
     else if (what == "search") QTimer::singleShot(0, this, [this] { metro_->open({}, true); });
     else if (what == "show-desktop") X11::get().toggleDesktop();

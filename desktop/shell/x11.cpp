@@ -5,6 +5,7 @@
 #include <QScreen>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <memory>
 
 namespace {
@@ -90,10 +91,25 @@ void X11::askForHelp(xcb_window_t w) {
     xcb_flush(c);
 }
 void X11::toggleDesktop() {
+    read();                                  // as it is now, not as last heard
     QList<xcb_window_t> open;
     for (const auto &w : windows_) if (!w.minimized) open << w.id;
     if (open.isEmpty()) { for (const auto w : hidden_) activate(w); hidden_.clear(); }
     else { hidden_ = open; for (const auto w : open) minimize(w); }
+}
+void X11::whenKeyboardIsFree(std::function<void()> then) {
+    auto left = std::make_shared<int>(50);
+    auto *timer = new QTimer(this);
+    connect(timer, &QTimer::timeout, this, [this, left, timer, then] {
+        auto *r = xcb_grab_keyboard_reply(c, xcb_grab_keyboard(c, 0, root, XCB_CURRENT_TIME, XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC), nullptr);
+        const bool free_ = r && r->status == XCB_GRAB_STATUS_SUCCESS;
+        ::free(r);
+        if (free_) { xcb_ungrab_keyboard(c, XCB_CURRENT_TIME); xcb_flush(c); }
+        if (!free_ && --*left) return;
+        timer->deleteLater(); timer->stop();
+        then();
+    });
+    timer->start(20);
 }
 void X11::place(QWidget *w, const char *name, const char *type) {
     const xcb_window_t id = xcb_window_t(w->winId());

@@ -13,7 +13,7 @@ QJsonValue pointer(const QJsonValue &from, const QString &path) {
     for (QString part : path.split('/').mid(1)) {
         part.replace("~1", "/").replace("~0", "~");
         if (v.isArray()) { bool number; const int i = part.toInt(&number); v = number ? v.toArray()[i] : QJsonValue(QJsonValue::Undefined); }
-        else v = v.toObject()[part];
+        else v = v.toObject().value(part);
     }
     return v;
 }
