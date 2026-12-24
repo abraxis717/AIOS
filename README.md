@@ -12,8 +12,9 @@ cmake --build build --parallel 2
 ctest --test-dir build --output-on-failure
 ```
 
-GCC, Clang and AppleClang on Linux and macOS. No GPU runtime and no Python are
-needed. Full qualification: [docs/qualification.md](docs/qualification.md).
+Targets GCC and Clang on Linux and AppleClang on macOS. Linux is verified; macOS
+is not yet (see [docs/qualification.md](docs/qualification.md)). No GPU runtime
+and no Python are needed.
 
 ## Design
 
