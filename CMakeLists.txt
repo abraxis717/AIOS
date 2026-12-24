@@ -26,11 +26,37 @@ target_compile_definitions(aios_posix PRIVATE _POSIX_C_SOURCE=200809L)
 if(NOT MSVC)
   target_compile_options(aios_posix PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
-if(BUILD_TESTING)
-  set(AIOS_WARNINGS)
-  if(NOT MSVC)
-    set(AIOS_WARNINGS -Wall -Wextra -Wpedantic -Werror)
+set(AIOS_WARNINGS)
+if(NOT MSVC)
+  set(AIOS_WARNINGS -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+# Host collector arithmetic and parsing: pure C, built on every platform.
+add_library(aios_host_normalize STATIC
+  src/platform/common/host_math.c
+  src/platform/linux/linux_parse.c
+  src/platform/darwin/darwin_normalize.c
+)
+target_link_libraries(aios_host_normalize PUBLIC aios_core)
+target_compile_options(aios_host_normalize PRIVATE ${AIOS_WARNINGS})
+
+# The host collector itself. Optional: the core never depends on it.
+set(AIOS_HOST_SOURCE)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(AIOS_HOST_SOURCE src/platform/linux/linux_host.c)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+  set(AIOS_HOST_SOURCE src/platform/darwin/darwin_host.c)
+endif()
+if(AIOS_HOST_SOURCE)
+  add_library(aios_host STATIC ${AIOS_HOST_SOURCE})
+  target_link_libraries(aios_host PUBLIC aios_posix aios_host_normalize)
+  target_compile_options(aios_host PRIVATE ${AIOS_WARNINGS})
+  if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    target_compile_definitions(aios_host PRIVATE _DARWIN_C_SOURCE)
   endif()
+endif()
+
+if(BUILD_TESTING)
   # A second build of the same core sources with a fault-injecting allocator,
   # a publication failure hook and a small registry generation limit.
   add_library(aios_core_faultinject STATIC ${AIOS_CORE_SOURCES})
@@ -63,5 +89,14 @@ if(BUILD_TESTING)
   aios_add_test(registry aios_core)
   aios_add_test(admission aios_core)
   aios_add_test(concurrency aios_core)
+  aios_add_test(adapters aios_core)
+  target_link_libraries(test_adapters PRIVATE aios_host_normalize)
+  target_include_directories(test_adapters PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  if(AIOS_HOST_SOURCE)
+    aios_add_test(host_smoke aios_host)
+  endif()
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    aios_add_test(host_linux aios_host)
+  endif()
   aios_add_test(fault_injection aios_core_faultinject tests/support/fault_alloc.c)
 endif()
