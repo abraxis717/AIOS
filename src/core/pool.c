@@ -1,0 +1,567 @@
+/* Worker pool. The pool lock is a leaf: no other lock, allocation, clock read or
+ * callback happens under it. The authority decides whether a run may start;
+ * open_lanes only decides whether waking a worker to ask is worthwhile. */
+#include "internal.h"
+#include <stdatomic.h>
+#include <string.h>
+
+#define NONE UINT32_MAX
+#define MAX_TASKS (UINT32_C(1)<<24)
+
+typedef struct {uint32_t head,tail;} list;
+typedef struct {
+    aios_task task;
+    uint64_t serial;                /* 0 while free */
+    uint64_t order;                 /* position in the ready queue */
+    atomic_uint cancel;             /* written under the lock, read by callbacks */
+    uint32_t state,attempt,resumed;
+    uint32_t next,prev;             /* ready queue, or free list */
+    uint32_t after,before;          /* ordered tasks of the same context */
+} slot;
+typedef struct {uint32_t last,unfinished;} stream;    /* one per registry slot */
+
+/* Scratch is a header followed by the caller-visible block. */
+typedef union buffer {
+    struct {union buffer *next;aios_reservation held;} h;
+    max_align_t align;
+} buffer;
+
+struct aios_pool {
+    aios_platform platform;
+    aios_thread_ops ops;
+    aios_pool_config config;
+    aios_authority *authority;
+    aios_registry *registry;
+    aios_ledger *ledger;
+    aios_reservation metadata;
+    void *mutex,*work,*finished;    /* work: workers. finished: waiters */
+    slot *slots;stream *streams;void **threads;
+    buffer *idle;
+    uint64_t id,next_serial,next_order;
+    list ready;
+    uint32_t capacity,contexts,free_slot,started;
+    uint32_t deferrable;            /* unfinished deferrable tasks */
+    uint32_t open_lanes;            /* as of the latest publication */
+    uint32_t waiters;
+    /* epoch counts events that may let a refused claim succeed. stalled: a claim
+       was refused and no such event has followed. */
+    uint64_t epoch;
+    int stalled,closed,cancelling,stopping;
+    atomic_int broken;              /* a lock or condition failed; terminal */
+    aios_pool_stats stats;
+};
+static atomic_uint_fast64_t next_pool=1;
+
+static int lock(aios_pool *p) {
+    if(p->platform.mutex_lock(p->platform.context,p->mutex)==0)return AIOS_OK;
+    atomic_store(&p->broken,1);return AIOS_INTERNAL;
+}
+static int unlock(aios_pool *p,int rc) {
+    if(p->platform.mutex_unlock(p->platform.context,p->mutex)==0)return rc;
+    atomic_store(&p->broken,1);return AIOS_INTERNAL;
+}
+static int enter(aios_pool *p) {
+    if(!p)return AIOS_INVALID;
+    if(atomic_load(&p->broken))return AIOS_INTERNAL;
+    return lock(p);
+}
+
+/* --- queues; the lock is held ------------------------------------------- */
+static void ready_insert(aios_pool *p,uint32_t i,uint32_t prev,uint32_t next) {
+    slot *s=&p->slots[i];
+    s->prev=prev;s->next=next;
+    if(prev==NONE)p->ready.head=i;else p->slots[prev].next=i;
+    if(next==NONE)p->ready.tail=i;else p->slots[next].prev=i;
+    s->state=AIOS_TASK_STATE_READY;
+    if(++p->stats.ready>p->stats.peak_ready)p->stats.peak_ready=p->stats.ready;
+}
+static void ready_append(aios_pool *p,uint32_t i) {
+    p->slots[i].order=++p->next_order;
+    ready_insert(p,i,p->ready.tail,NONE);
+}
+/* Back to its old place after a refused claim. Only tasks claimed at the same
+   time by other workers can precede it, so the walk is at most that long. */
+static void ready_restore(aios_pool *p,uint32_t i) {
+    uint32_t prev=NONE,next=p->ready.head;
+    while(next!=NONE && p->slots[next].order<p->slots[i].order){prev=next;next=p->slots[next].next;}
+    ready_insert(p,i,prev,next);
+}
+static void ready_remove(aios_pool *p,uint32_t i) {
+    slot *s=&p->slots[i];
+    if(s->prev==NONE)p->ready.head=s->next;else p->slots[s->prev].next=s->next;
+    if(s->next==NONE)p->ready.tail=s->prev;else p->slots[s->next].prev=s->prev;
+    p->stats.ready--;
+}
+static int can_claim(const aios_pool *p) {
+    return p->ready.head!=NONE && !p->stalled && !p->cancelling &&
+           p->stats.running<p->open_lanes;
+}
+static int excess_scratch(const aios_pool *p) {
+    return p->idle && p->stats.scratch_total>p->open_lanes;
+}
+/* One worker is enough: each claim wakes the next while more can be claimed. */
+static void wake_worker(aios_pool *p) {
+    if(p->stats.workers_parked && (can_claim(p) || excess_scratch(p)))
+        (void)p->ops.cond_signal(p->ops.context,p->work);
+}
+/* The task leaves the pool. Its successor in an ordered stream becomes ready. */
+static void erase(aios_pool *p,uint32_t i,aios_task_outcome outcome) {
+    slot *s=&p->slots[i];
+    stream *c=&p->streams[s->task.context.slot];
+    if(s->task.flags&AIOS_TASK_ORDERED) {
+        if(s->before!=NONE)p->slots[s->before].after=s->after;
+        if(s->after!=NONE)p->slots[s->after].before=s->before;
+        else c->last=s->before;
+        if(s->before==NONE && s->after!=NONE &&
+           p->slots[s->after].state==AIOS_TASK_STATE_HELD) {
+            p->stats.held--;ready_append(p,s->after);
+        }
+    }
+    c->unfinished--;
+    if(s->task.flags&AIOS_TASK_DEFERRABLE)p->deferrable--;
+    if(outcome==AIOS_TASK_COMPLETED)p->stats.completed++;
+    else if(outcome==AIOS_TASK_FAILED)p->stats.failed++;
+    else p->stats.cancelled++;
+    p->stats.unfinished--;
+    s->serial=0;s->state=0;s->next=p->free_slot;p->free_slot=i;
+    if(p->waiters)(void)p->ops.cond_broadcast(p->ops.context,p->finished);
+}
+
+/* --- finishing; the lock is not held ------------------------------------ */
+static aios_task_id id_of(const aios_pool *p,uint32_t i,uint64_t serial) {
+    return (aios_task_id){p->id,serial,i,0};
+}
+/* The caller owns the task: it is RUNNING here or FINISHING, so its slot cannot
+   change under us. */
+static void announce(aios_pool *p,uint32_t i,aios_task_outcome outcome,int code) {
+    const slot *s=&p->slots[i];
+    if(s->task.done)s->task.done(s->task.user,id_of(p,i,s->serial),outcome,code);
+}
+/* Finish a task already marked FINISHING. */
+static int finish_cancelled(aios_pool *p,uint32_t i) {
+    announce(p,i,AIOS_TASK_CANCELLED,0);
+    aios_registry_unpin(p->registry,p->slots[i].task.context);
+    int rc=lock(p);if(rc!=AIOS_OK)return rc;
+    erase(p,i,AIOS_TASK_CANCELLED);
+    wake_worker(p);
+    return unlock(p,AIOS_OK);
+}
+
+/* --- scratch ------------------------------------------------------------ */
+static void scratch_free(aios_pool *p,buffer *b) {
+    if(p->ledger)(void)aios_ledger_release(p->ledger,&b->h.held);
+    AIOS_FREE(b);
+}
+static buffer *scratch_new(aios_pool *p) {
+    size_t bytes=sizeof(buffer)+p->config.scratch_bytes;
+    aios_reservation held;memset(&held,0,sizeof(held));
+    if(p->ledger && aios_ledger_take(p->ledger,AIOS_MEMORY_LANE_SCRATCH,bytes,&held)!=AIOS_OK)
+        return NULL;
+    buffer *b=AIOS_CALLOC(1,bytes);
+    if(!b) {
+        if(p->ledger)(void)aios_ledger_rollback(p->ledger,&held);
+        return NULL;
+    }
+    if(p->ledger)(void)aios_ledger_commit(p->ledger,&held);
+    b->h.held=held;
+    return b;
+}
+/* Called by a lane holding a ticket. */
+static buffer *scratch_get(aios_pool *p) {
+    if(lock(p)!=AIOS_OK)return NULL;
+    buffer *b=p->idle;
+    if(b){p->idle=b->h.next;p->stats.scratch_idle--;}
+    if(unlock(p,AIOS_OK)!=AIOS_OK)return NULL;
+    if(b)return b;
+    b=scratch_new(p);
+    if(lock(p)!=AIOS_OK){if(b)scratch_free(p,b);return NULL;}
+    if(b){p->stats.scratch_total++;p->stats.scratch_created++;}
+    else p->stats.scratch_failures++;
+    (void)unlock(p,AIOS_OK);
+    return b;
+}
+/* Frees idle buffers beyond keep. The lock is held on entry and exit, and
+   released meanwhile. */
+static int scratch_trim(aios_pool *p,int all) {
+    while(p->idle && (all || excess_scratch(p))) {
+        buffer *b=p->idle;
+        p->idle=b->h.next;
+        p->stats.scratch_idle--;p->stats.scratch_total--;p->stats.scratch_reclaimed++;
+        int rc=unlock(p,AIOS_OK);
+        scratch_free(p,b);
+        if(rc!=AIOS_OK)return rc;
+        rc=lock(p);if(rc!=AIOS_OK)return rc;
+    }
+    return AIOS_OK;
+}
+
+/* --- workers ------------------------------------------------------------ */
+/* Runs the claimed task i once. The lock is held on entry and, on AIOS_OK, on
+   exit. */
+static int run_claimed(aios_pool *p,uint32_t i) {
+    slot *s=&p->slots[i];
+    uint64_t epoch=p->epoch;
+    int rc=unlock(p,AIOS_OK);if(rc!=AIOS_OK)return rc;
+
+    aios_ticket ticket;uint64_t lane_generation;
+    buffer *b=NULL;
+    int granted=aios_authority_acquire_clocked(p->authority,s->task.width,&ticket,&lane_generation);
+    if(granted==AIOS_OK && p->config.scratch_bytes && !(b=scratch_get(p))) {
+        (void)aios_authority_retire_quiet(p->authority,&ticket,0);
+        granted=AIOS_NOMEM;
+    }
+    if(granted!=AIOS_OK) {
+        rc=lock(p);if(rc!=AIOS_OK)return rc;
+        p->stats.running--;p->stats.claims_refused++;
+        if(p->epoch==epoch) {
+            /* Wait for a publication or a retirement instead of asking again. */
+            p->stalled=1;
+            if(granted==AIOS_REFUSED)p->open_lanes=0;      /* expired */
+        }
+        if(!p->cancelling && !atomic_load(&s->cancel)){ready_restore(p,i);return AIOS_OK;}
+        s->state=AIOS_TASK_STATE_FINISHING;
+        rc=unlock(p,AIOS_OK);if(rc!=AIOS_OK)return rc;
+        rc=finish_cancelled(p,i);if(rc!=AIOS_OK)return rc;
+        return lock(p);
+    }
+
+    aios_lane_view view;memset(&view,0,sizeof(view));
+    view.context=s->task.context;view.task=id_of(p,i,s->serial);
+    view.ticket_serial=ticket.serial;view.lane_generation=lane_generation;
+    view.lane=ticket.reserved;view.width=ticket.width;view.attempt=++s->attempt;
+    if(b){view.scratch=b+1;view.scratch_bytes=p->config.scratch_bytes;}
+    view.control=&s->cancel;
+    int code=s->task.run(s->task.user,&view);
+
+    uint32_t operations=view.operations;
+    int violation=operations>ticket.width;
+    if(violation)operations=ticket.width;
+    if(code>AIOS_TASK_YIELD ||
+       (code==AIOS_TASK_DEFER && !(s->task.flags&AIOS_TASK_DEFERRABLE))) {
+        code=AIOS_INVALID;violation=1;
+    }
+    int terminal=code<=AIOS_TASK_DONE;
+    aios_task_outcome outcome=code==AIOS_TASK_DONE?AIOS_TASK_COMPLETED:AIOS_TASK_FAILED;
+    if(terminal)announce(p,i,outcome,code);                /* still on its lane */
+    (void)aios_authority_retire_quiet(p->authority,&ticket,operations);
+    if(terminal)aios_registry_unpin(p->registry,s->task.context);
+
+    rc=lock(p);
+    if(rc!=AIOS_OK){if(b)scratch_free(p,b);return rc;}
+    if(b){b->h.next=p->idle;p->idle=b;p->stats.scratch_idle++;}
+    p->stats.running--;p->stats.runs++;p->stats.operations+=operations;
+    if(violation)p->stats.contract_violations++;
+    p->epoch++;p->stalled=0;                               /* a lane is free */
+    if(terminal){erase(p,i,outcome);return AIOS_OK;}
+    if(p->cancelling || atomic_load(&s->cancel)) {
+        s->state=AIOS_TASK_STATE_FINISHING;
+        rc=unlock(p,AIOS_OK);if(rc!=AIOS_OK)return rc;
+        rc=finish_cancelled(p,i);if(rc!=AIOS_OK)return rc;
+        return lock(p);
+    }
+    if(code==AIOS_TASK_YIELD){p->stats.yields++;ready_append(p,i);}
+    else {
+        p->stats.deferrals++;
+        if(s->resumed){s->resumed=0;ready_append(p,i);}
+        else {s->state=AIOS_TASK_STATE_DEFERRED;p->stats.deferred++;}
+    }
+    return AIOS_OK;
+}
+static void worker(void *argument) {
+    aios_pool *p=argument;
+    if(lock(p)!=AIOS_OK)return;
+    for(;;) {
+        if(excess_scratch(p)) {
+            if(scratch_trim(p,0)!=AIOS_OK)return;
+        } else if(can_claim(p)) {
+            uint32_t i=p->ready.head;
+            ready_remove(p,i);
+            p->slots[i].state=AIOS_TASK_STATE_RUNNING;
+            if(++p->stats.running>p->stats.peak_running)p->stats.peak_running=p->stats.running;
+            wake_worker(p);
+            if(run_claimed(p,i)!=AIOS_OK)return;
+        } else if(p->stopping)break;
+        else {
+            p->stats.workers_parked++;
+            int rc=p->ops.cond_wait(p->ops.context,p->work,p->mutex);
+            p->stats.workers_parked--;p->stats.wakeups++;
+            if(rc!=0){atomic_store(&p->broken,1);break;}
+        }
+    }
+    (void)unlock(p,AIOS_OK);
+}
+void aios_pool_notify_locked(aios_pool *p,uint32_t open_lanes) {
+    if(lock(p)!=AIOS_OK)return;
+    p->open_lanes=open_lanes;p->epoch++;p->stalled=0;
+    wake_worker(p);
+    (void)unlock(p,AIOS_OK);
+}
+
+/* --- lifecycle ---------------------------------------------------------- */
+static int valid_ops(const aios_thread_ops *o) {
+    return o && o->cond_create && o->cond_wait && o->cond_timedwait && o->cond_signal &&
+           o->cond_broadcast && o->cond_destroy && o->thread_create && o->thread_join;
+}
+static void stop_workers(aios_pool *p,int *rc) {
+    if(p->started) {
+        if(lock(p)!=AIOS_OK){*rc=AIOS_INTERNAL;return;}
+        p->stopping=1;
+        (void)p->ops.cond_broadcast(p->ops.context,p->work);
+        if(unlock(p,AIOS_OK)!=AIOS_OK){*rc=AIOS_INTERNAL;return;}
+    }
+    while(p->started) {
+        if(p->ops.thread_join(p->ops.context,p->threads[p->started-1])!=0){*rc=AIOS_INTERNAL;return;}
+        p->started--;
+    }
+}
+static void dispose(aios_pool *p) {
+    while(p->idle){buffer *b=p->idle;p->idle=b->h.next;scratch_free(p,b);}
+    if(p->metadata.serial)(void)aios_ledger_release(p->ledger,&p->metadata);
+    if(p->finished)p->ops.cond_destroy(p->ops.context,p->finished);
+    if(p->work)p->ops.cond_destroy(p->ops.context,p->work);
+    if(p->mutex)p->platform.mutex_destroy(p->platform.context,p->mutex);
+    AIOS_FREE(p->threads);AIOS_FREE(p->streams);AIOS_FREE(p->slots);AIOS_FREE(p);
+}
+/* Ledger and registry stay bound while the pool is attached. */
+static int attach(aios_pool *p,aios_authority *a) {
+    int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
+    if(a->poisoned)rc=AIOS_INTERNAL;
+    else if(a->closing)rc=AIOS_REFUSED;
+    else if(a->pool)rc=AIOS_BUSY;
+    else if(a->registry!=p->registry || a->ledger!=p->ledger)rc=AIOS_BUSY;
+    else {a->pool=p;p->open_lanes=aios_authority_open_lanes_locked(a);}
+    int u=aios_authority_unlock(a,rc);
+    if(u!=AIOS_OK && rc==AIOS_OK)a->pool=NULL;
+    return u;
+}
+static int detach(aios_pool *p) {
+    int rc=aios_authority_lock(p->authority);if(rc!=AIOS_OK)return rc;
+    p->authority->pool=NULL;
+    return aios_authority_unlock(p->authority,AIOS_OK);
+}
+int aios_pool_create(const aios_thread_ops *ops,const aios_pool_config *c,
+                     aios_authority *a,aios_pool **out) {
+    if(!out)return AIOS_INVALID;
+    *out=NULL;
+    if(!valid_ops(ops) || !c || !a || !c->workers || !a->platform.monotonic_ns ||
+       c->workers>a->capacity || !(c->queue_capacity || c->deferrable_capacity) ||
+       c->queue_capacity>MAX_TASKS || c->deferrable_capacity>MAX_TASKS ||
+       c->scratch_bytes>SIZE_MAX-sizeof(buffer))return AIOS_INVALID;
+    int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
+    aios_registry *r=a->registry;aios_ledger *l=a->ledger;
+    rc=aios_authority_unlock(a,r?AIOS_OK:AIOS_INVALID);
+    if(rc!=AIOS_OK)return rc;
+
+    aios_pool *p=AIOS_CALLOC(1,sizeof(*p));if(!p)return AIOS_NOMEM;
+    p->platform=a->platform;p->ops=*ops;p->config=*c;
+    p->authority=a;p->registry=r;
+    p->capacity=c->queue_capacity+c->deferrable_capacity;p->contexts=r->capacity;
+    p->ready=(list){NONE,NONE};
+    rc=AIOS_NOMEM;
+    if(!(p->slots=AIOS_CALLOC(p->capacity,sizeof(slot))) ||
+       !(p->streams=AIOS_CALLOC(p->contexts,sizeof(stream))) ||
+       !(p->threads=AIOS_CALLOC(c->workers,sizeof(void*))))goto fail;
+    for(uint32_t i=0;i<p->capacity;i++)p->slots[i].next=i+1;
+    for(uint32_t i=0;i<p->contexts;i++)p->streams[i].last=NONE;
+    if(l) {
+        rc=aios_ledger_take(l,AIOS_MEMORY_RUNTIME_METADATA,
+            sizeof(*p)+(uint64_t)p->capacity*sizeof(slot)+(uint64_t)p->contexts*sizeof(stream)+
+            (uint64_t)c->workers*sizeof(void*),&p->metadata);
+        if(rc!=AIOS_OK)goto fail;
+        p->ledger=l;
+        (void)aios_ledger_commit(l,&p->metadata);
+    }
+    p->id=atomic_fetch_add_explicit(&next_pool,1,memory_order_relaxed);
+    rc=AIOS_INTERNAL;
+    if(p->platform.mutex_create(p->platform.context,&p->mutex)!=0){p->mutex=NULL;goto fail;}
+    if(ops->cond_create(ops->context,&p->work)!=0){p->work=NULL;goto fail;}
+    if(ops->cond_create(ops->context,&p->finished)!=0){p->finished=NULL;goto fail;}
+    rc=attach(p,a);if(rc!=AIOS_OK)goto fail;
+    for(;p->started<c->workers;p->started++) {
+        if(ops->thread_create(ops->context,worker,p,&p->threads[p->started])!=0) {
+            rc=detach(p);
+            if(rc==AIOS_OK)stop_workers(p,&rc);
+            if(rc!=AIOS_OK)return rc;    /* still reachable by a worker: keep it */
+            rc=AIOS_INTERNAL;goto fail;
+        }
+    }
+    *out=p;return AIOS_OK;
+fail:
+    dispose(p);
+    return rc;
+}
+
+/* --- application calls -------------------------------------------------- */
+int aios_pool_submit(aios_pool *p,const aios_task *t,aios_task_id *out) {
+    if(out)memset(out,0,sizeof(*out));
+    if(!p || !t || !out || !t->run || !t->width ||
+       (t->flags&~(AIOS_TASK_ORDERED|AIOS_TASK_DEFERRABLE)))return AIOS_INVALID;
+    if(atomic_load(&p->broken))return AIOS_INTERNAL;
+    /* Pinned first, so an accepted task always has a resident context. */
+    int pinned=aios_registry_pin(p->registry,t->context);
+    int rc=lock(p);
+    if(rc!=AIOS_OK){if(pinned==AIOS_OK)aios_registry_unpin(p->registry,t->context);return rc;}
+    int deferrable=(t->flags&AIOS_TASK_DEFERRABLE)!=0;
+    p->stats.submitted++;
+    if(pinned!=AIOS_OK)rc=pinned;
+    else if(p->closed)rc=AIOS_REFUSED;
+    else if(deferrable?p->deferrable>=p->config.deferrable_capacity:
+            p->stats.unfinished-p->deferrable>=p->config.queue_capacity)rc=AIOS_BUSY;
+    else if(p->config.context_capacity &&
+            p->streams[t->context.slot].unfinished>=p->config.context_capacity)rc=AIOS_BUSY;
+    if(rc!=AIOS_OK)p->stats.refused++;
+    else {
+        uint32_t i=p->free_slot;
+        slot *s=&p->slots[i];
+        stream *c=&p->streams[t->context.slot];
+        p->free_slot=s->next;
+        s->task=*t;s->serial=++p->next_serial;s->attempt=0;s->resumed=0;
+        atomic_store(&s->cancel,0);
+        s->before=s->after=NONE;
+        c->unfinished++;p->deferrable+=(uint32_t)deferrable;
+        p->stats.accepted++;
+        if(++p->stats.unfinished>p->stats.peak_unfinished)p->stats.peak_unfinished=p->stats.unfinished;
+        *out=id_of(p,i,s->serial);
+        int held=0;
+        if(t->flags&AIOS_TASK_ORDERED) {
+            s->before=c->last;
+            if(c->last!=NONE){p->slots[c->last].after=i;held=1;}
+            c->last=i;
+        }
+        if(held){s->state=AIOS_TASK_STATE_HELD;p->stats.held++;}
+        else {ready_append(p,i);wake_worker(p);}
+    }
+    if(rc!=AIOS_OK && pinned==AIOS_OK) {
+        rc=unlock(p,rc);
+        aios_registry_unpin(p->registry,t->context);
+        return rc;
+    }
+    return unlock(p,rc);
+}
+static int resolve(const aios_pool *p,aios_task_id id,uint32_t *out) {
+    if(id.pool_id!=p->id || id.slot>=p->capacity || !id.serial || id.reserved ||
+       id.serial>p->next_serial)return AIOS_FOREIGN;
+    if(p->slots[id.slot].serial!=id.serial)return AIOS_STALE;
+    *out=id.slot;return AIOS_OK;
+}
+int aios_pool_resume(aios_pool *p,aios_task_id id) {
+    int rc=enter(p);if(rc!=AIOS_OK)return rc;
+    uint32_t i;
+    rc=resolve(p,id,&i);
+    if(rc==AIOS_OK) {
+        slot *s=&p->slots[i];
+        if(!(s->task.flags&AIOS_TASK_DEFERRABLE))rc=AIOS_INVALID;
+        else if(s->state==AIOS_TASK_STATE_FINISHING)rc=AIOS_BUSY;
+        else {
+            p->stats.resumes++;
+            if(s->state==AIOS_TASK_STATE_DEFERRED) {
+                p->stats.deferred--;ready_append(p,i);wake_worker(p);
+            } else s->resumed=1;
+        }
+    }
+    return unlock(p,rc);
+}
+/* The lock is held. Takes a task that is not running out of the queues. */
+static void begin_cancel(aios_pool *p,uint32_t i) {
+    slot *s=&p->slots[i];
+    if(s->state==AIOS_TASK_STATE_READY)ready_remove(p,i);
+    else if(s->state==AIOS_TASK_STATE_HELD)p->stats.held--;
+    else p->stats.deferred--;
+    s->state=AIOS_TASK_STATE_FINISHING;
+}
+int aios_pool_cancel(aios_pool *p,aios_task_id id) {
+    int rc=enter(p);if(rc!=AIOS_OK)return rc;
+    uint32_t i=0;
+    rc=resolve(p,id,&i);
+    if(rc!=AIOS_OK)return unlock(p,rc);
+    slot *s=&p->slots[i];
+    if(s->state==AIOS_TASK_STATE_RUNNING)atomic_store(&s->cancel,1);
+    if(s->state==AIOS_TASK_STATE_RUNNING || s->state==AIOS_TASK_STATE_FINISHING)
+        return unlock(p,AIOS_BUSY);
+    begin_cancel(p,i);
+    rc=unlock(p,AIOS_OK);if(rc!=AIOS_OK)return rc;
+    return finish_cancelled(p,i);
+}
+int aios_lane_cancel_requested(const aios_lane_view *v) {
+    return v && v->control && atomic_load((atomic_uint*)v->control)!=0;
+}
+int aios_pool_task_state(aios_pool *p,aios_task_id id,aios_task_state *out) {
+    if(!out)return AIOS_INVALID;
+    int rc=enter(p);if(rc!=AIOS_OK)return rc;
+    uint32_t i;
+    rc=resolve(p,id,&i);
+    if(rc==AIOS_OK)*out=(aios_task_state)p->slots[i].state;
+    return unlock(p,rc);
+}
+/* id NULL waits for every task. */
+static int wait_for(aios_pool *p,const aios_task_id *id,uint64_t timeout) {
+    uint64_t start=0,now=0;
+    if(!p)return AIOS_INVALID;
+    int timed=timeout!=AIOS_WAIT_FOREVER;
+    if(timed && p->platform.monotonic_ns(p->platform.context,&start)!=0)return AIOS_INTERNAL;
+    int rc=enter(p);if(rc!=AIOS_OK)return rc;
+    uint64_t left=timeout;
+    for(;;) {
+        uint32_t i;
+        if(id) {
+            rc=resolve(p,*id,&i);
+            if(rc==AIOS_STALE)rc=AIOS_OK;
+            else if(rc==AIOS_OK)rc=AIOS_BUSY;
+        } else rc=p->stats.unfinished?AIOS_BUSY:AIOS_OK;
+        if(rc!=AIOS_BUSY || !left)break;
+        p->waiters++;
+        int w=timed?p->ops.cond_timedwait(p->ops.context,p->finished,p->mutex,left):
+                    p->ops.cond_wait(p->ops.context,p->finished,p->mutex);
+        p->waiters--;
+        if(w<0 || (w>0 && !timed) || atomic_load(&p->broken)){rc=AIOS_INTERNAL;break;}
+        if(!timed)continue;
+        if(p->platform.monotonic_ns(p->platform.context,&now)!=0){rc=AIOS_INTERNAL;break;}
+        uint64_t spent=now>start?now-start:0;
+        left=w==1 || spent>=timeout?0:timeout-spent;
+    }
+    return unlock(p,rc);
+}
+int aios_pool_wait(aios_pool *p,aios_task_id id,uint64_t timeout){return wait_for(p,&id,timeout);}
+int aios_pool_wait_idle(aios_pool *p,uint64_t timeout){return wait_for(p,NULL,timeout);}
+
+int aios_pool_get_stats(aios_pool *p,aios_pool_stats *out) {
+    if(out)memset(out,0,sizeof(*out));
+    if(!out)return AIOS_INVALID;
+    int rc=enter(p);if(rc!=AIOS_OK)return rc;
+    *out=p->stats;out->workers=p->config.workers;
+    return unlock(p,AIOS_OK);
+}
+int aios_pool_trim(aios_pool *p) {
+    int rc=enter(p);if(rc!=AIOS_OK)return rc;
+    rc=scratch_trim(p,1);if(rc!=AIOS_OK)return rc;
+    return unlock(p,AIOS_OK);
+}
+int aios_pool_close(aios_pool *p,aios_pool_close_mode mode) {
+    if(mode!=AIOS_POOL_DRAIN && mode!=AIOS_POOL_CANCEL)return AIOS_INVALID;
+    int rc=enter(p);if(rc!=AIOS_OK)return rc;
+    p->closed=1;
+    if(mode==AIOS_POOL_CANCEL) {
+        p->cancelling=1;
+        /* Nothing is accepted or claimed any more, so one pass sees every task:
+           a running one ends as cancelled if it defers or yields. */
+        for(uint32_t i=0;i<p->capacity;i++) {
+            slot *s=&p->slots[i];
+            if(!s->serial || s->state==AIOS_TASK_STATE_FINISHING)continue;
+            if(s->state==AIOS_TASK_STATE_RUNNING){atomic_store(&s->cancel,1);continue;}
+            begin_cancel(p,i);
+            rc=unlock(p,AIOS_OK);if(rc!=AIOS_OK)return rc;
+            rc=finish_cancelled(p,i);if(rc!=AIOS_OK)return rc;
+            rc=lock(p);if(rc!=AIOS_OK)return rc;
+        }
+    }
+    return unlock(p,p->stats.unfinished?AIOS_BUSY:AIOS_OK);
+}
+int aios_pool_destroy(aios_pool *p) {
+    int rc=enter(p);if(rc!=AIOS_OK)return rc;
+    rc=!p->closed || p->stats.unfinished || p->waiters?AIOS_BUSY:AIOS_OK;
+    rc=unlock(p,rc);if(rc!=AIOS_OK)return rc;
+    rc=detach(p);if(rc!=AIOS_OK)return rc;
+    stop_workers(p,&rc);if(rc!=AIOS_OK)return rc;
+    dispose(p);
+    return AIOS_OK;
+}

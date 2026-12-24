@@ -18,7 +18,8 @@ extern "C" {
  * - All other input structs are copied; the library keeps no caller pointers.
  * - On any failure, output handles, tickets and entitlements are zeroed.
  * - AIOS_INTERNAL from acquire or admit means nothing was granted.
- * - Times are caller-supplied monotonic nanoseconds. The core reads no clock.
+ * - Times are caller-supplied monotonic nanoseconds. Only a pool (aios/pool.h)
+ *   reads the injected clock; everything else uses the times it is given.
  */
 typedef enum {
     AIOS_OK = 0, AIOS_REFUSED = 1, AIOS_BUSY = 2,
@@ -104,6 +105,9 @@ int aios_governor_evaluate(aios_governor *g,const aios_resource_sample *sample,
                            aios_entitlement *out);
 
 typedef struct aios_authority aios_authority;
+/* generation is that of the publication the ticket was granted under; serial is
+ * unique within the authority. reserved holds the lane index: always 0 on a
+ * single-lane authority. Treat a ticket as opaque and pass it back unaltered. */
 typedef struct {
     uint64_t authority_id,generation,serial;
     uint32_t width,reserved;
@@ -112,7 +116,15 @@ typedef struct {
     uint64_t publications,acquisitions,retirements,refusals,busy_refusals,
              invalid_retirements,operations;
 } aios_counters;
-int aios_authority_create(const aios_platform *,aios_authority **);
+int aios_authority_create(const aios_platform *,aios_authority **);   /* one lane */
+/* An authority with lane_capacity (1..4096) execution lanes. Each outstanding
+ * ticket owns one lane exclusively. acquire is AIOS_BUSY while the outstanding
+ * tickets number min(lane_capacity, published lane_ceiling) or more, so a lower
+ * ceiling takes effect as running lanes retire; none is invalidated. A lane
+ * whose generation space is exhausted is never granted again (AIOS_OVERFLOW
+ * when no other lane is left). Batch width is bounded per ticket by
+ * batch_ceiling and is independent of the number of lanes. */
+int aios_authority_create_lanes(const aios_platform *,uint32_t lane_capacity,aios_authority **);
 /* Accepts a copy. Generations strictly increase. Revocations (permitted=0) are
  * ordered by generation alone and are never dropped for being sampled before
  * another caller's later time. A permissive publication that is older or
@@ -124,11 +136,18 @@ int aios_authority_acquire(aios_authority *,uint64_t now_ns,uint32_t requested,a
  * ticket (duplicate, stale, foreign, altered) is AIOS_FOREIGN. A genuine ticket
  * with operations > width is AIOS_INVALID and stays outstanding. */
 int aios_authority_retire(aios_authority *,const aios_ticket *,uint32_t operations);
+/* executing receives the number of outstanding tickets. */
 int aios_authority_snapshot(aios_authority *,aios_entitlement *,aios_counters *,uint32_t *executing);
+/* The lane an outstanding ticket owns. generation counts grants of that lane.
+ * AIOS_FOREIGN for any other ticket. */
+typedef struct {uint64_t generation;uint32_t index,reserved;} aios_lane;
+int aios_authority_ticket_lane(aios_authority *,const aios_ticket *,aios_lane *);
+typedef struct {uint32_t capacity,executing,peak,exhausted;} aios_lane_status;
+int aios_authority_lanes(aios_authority *,aios_lane_status *);
 int aios_authority_close(aios_authority *);
 /* close stops new grants at once and returns AIOS_BUSY while a ticket is still
- * outstanding. destroy needs close, no outstanding ticket, no attached FMS and
- * no bound registry (destroy order: FMS, registry, authority).
+ * outstanding. destroy needs close, no outstanding ticket, and nothing
+ * attached (destroy order: pool, FMS, registry and ledger, authority).
  * Destroy requires exclusive lifecycle ownership: never race it with callers. */
 int aios_authority_destroy(aios_authority *);
 
@@ -140,6 +159,8 @@ int aios_registry_create(const aios_platform *,uint32_t capacity,aios_registry *
 int aios_registry_admit(aios_registry *,uint32_t resident_limit,aios_drone *);
 int aios_registry_begin(aios_registry *,aios_drone);
 int aios_registry_end(aios_registry *,aios_drone);
+/* AIOS_BUSY while the drone is marked busy, or has unfinished pool tasks or
+ * outstanding private memory in a bound ledger. */
 int aios_registry_retire(aios_registry *,aios_drone);
 int aios_registry_count(aios_registry *,uint32_t *);
 int aios_registry_destroy(aios_registry *); /* must be empty and externally quiescent */
