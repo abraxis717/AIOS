@@ -1,4 +1,8 @@
 # Sourced inside the builder: throw-away Arch roots below /build.
+# All builders have one cache, and pacman takes nobody else into account there: two that
+# fetch the same package at once lose it. Whatever may download does it alone. -o: what
+# pacman leaves running (gpg-agent) must not hold the lock.
+alone() { flock -o /var/cache/pacman/pkg/.aios-lock "$@"; }
 new_root() {   # DIRECTORY PACKAGE...
     local root=${1:?}; shift
     case "$root" in /build/*/*) ;; *) echo "refusing root $root" >&2; return 1;; esac
@@ -9,7 +13,8 @@ new_root() {   # DIRECTORY PACKAGE...
     fi
     mkdir -p "$root/var/lib/pacman" "$root/etc/pacman.d"
     cp /etc/pacman.d/mirrorlist "$root/etc/pacman.d/"
-    pacman --root "$root" --cachedir /var/cache/pacman/pkg -Sy --noconfirm --noprogressbar --needed "$@" >"/tmp/$(basename "$root").log" 2>&1 ||
+    local all=(pacman --root "$root" --cachedir /var/cache/pacman/pkg --noconfirm --noprogressbar --needed)
+    { alone "${all[@]}" -Syw "$@" && "${all[@]}" -S "$@"; } >"/tmp/$(basename "$root").log" 2>&1 ||
         { tail -20 "/tmp/$(basename "$root").log" >&2; return 1; }
     cp /etc/pacman.conf "$root/etc/pacman.conf"; cp /etc/pacman.d/mirrorlist "$root/etc/pacman.d/mirrorlist"
 }

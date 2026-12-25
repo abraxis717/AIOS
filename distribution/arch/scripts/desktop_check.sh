@@ -22,7 +22,7 @@ enter_root "$root"
 packages=(); for name in aios-runtime aios-tools aios-python aios-fvwm3 aios-desktop; do
     mapfile -t -O ${#packages[@]} packages < <(find /out/packages -maxdepth 1 -name "$name-[0-9]*.pkg.tar.zst"); done
 [ ${#packages[@]} = 5 ] || { echo "build the packages first" >&2; exit 1; }
-pacman --root "$root" --cachedir /var/cache/pacman/pkg -U --noconfirm --noprogressbar "${packages[@]}" >/tmp/install.log 2>&1 || { tail -20 /tmp/install.log >&2; exit 1; }
+alone pacman --root "$root" --cachedir /var/cache/pacman/pkg -U --noconfirm --noprogressbar "${packages[@]}" >/tmp/install.log 2>&1 || { tail -20 /tmp/install.log >&2; exit 1; }
 useradd --root "$root" -m -u 1000 tester
 install -d -o 1000 -g 1000 "$root/work" "$root/work/shots" "$root/work/helpers"
 cp "/build/desktop-helpers${soak:+-soak}"/{grab,window} "$root/work/helpers/"

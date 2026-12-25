@@ -11,7 +11,7 @@ enter_root "$root"; trap 'leave_root "$root"' EXIT
 # The builder's pacman and keyring, working on that root.
 pac() {
     local progress=(--noconfirm --noprogressbar); [[ "$1" != -Q* ]] || progress=()
-    pacman --root "$root" --cachedir /var/cache/pacman/pkg "${progress[@]}" "$@"
+    alone pacman --root "$root" --cachedir /var/cache/pacman/pkg "${progress[@]}" "$@"
 }
 no() { echo "FAIL: $*" >&2; exit 1; }
 listing >/tmp/before
