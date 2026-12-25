@@ -285,14 +285,15 @@ Added to the suites of S8:
 | `example_graph`, `example_revocation`, `example_local_service` | the programs of the documentation, the last one across processes and languages |
 | `service` of `desktop_session` | the chat with a service on a runtime of its own: absent, crashing, hanging, coming back |
 
-### Results for commit `1564db2`
+### Results for commit `550c32f`
 
 * **Runtime**: 62 of 62 suites with GCC and Clang, release and debug, with GCC's address, undefined and thread sanitizers, and
   37 programs under Valgrind: `s9_runtime_receipt.json`. It says `PARTIAL` because the development host has no Clang sanitizers;
-  GitHub has them and passed all of it on Ubuntu 24.04 and Arch with the same source digest (`45c10a66…`).
-* **External fixture**: every stage three times, then 300 s of soak, in `s9_integration_receipt.json`. 49,975,629 requests, none
+  GitHub has them and passed all of it on Ubuntu 24.04 and Arch with the same source digest (`fb78f980…`).
+* **External fixture**: every stage three times, then 300 s of soak, in `s9_integration_receipt.json`. 41,594,367 requests, none
   missing, none twice.
-* **Soak** of 600 s: the runtime plain and under both sanitizers, and the fixture. All passed.
+* **Soak** of 600 s: the runtime plain and under both sanitizers, and the fixture. All passed. It ran with `1564db2`; no file of
+  `src/` or `include/` has changed since.
 * **Compared with S8**: no slowdown established, a faster start ([figures](integration-performance.md#compared-with-s8)).
 
 What the qualification itself found, and what was done:
@@ -304,10 +305,11 @@ What the qualification itself found, and what was done:
 | Packages built side by side destroyed each other's downloads when the cache was empty | CI, once | one downloads at a time; three builds of three with an empty cache |
 | The test of the Python binding looked once at what other threads do on their own time: whether a listener had been told, and whether joined threads were gone from `/proc` | CI, once | it waits for both, and passes with every callback delayed. Which of the two it was in CI is not known: its log was out of reach. A failed package build now prints what the test said |
 | The test of the virtual machines asked a machine that was already shutting down how the restart had ended | the first run of all stages, once in 12 places | it does not ask; what follows is seen from outside, as before |
+| After a shortage of memory, the desktop's machine had no lanes for more than two minutes, which was the limit of the test | the third run of all stages, once; eight other machines passed | not known whether the kernel still reported the shortage or the runtime was late: nothing had been written down. The test now asks both. In four machines the kernel needed 89 to 93 s, and lanes ran 1.3 s after it |
 
 One soak of the fixture, before the second of these corrections, ended after about 280 of 300 s with a call that had failed, and the
 script lost which one. The same error is likely, because the soak runs that stage in every round, but it is not proven.
-Since the correction the soak has run for 43 minutes in all, 1,327 rounds, without a failure, and the script
+Since the correction the soak has run for 48 minutes in all, 1,534 rounds, without a failure, and the script
 keeps what was said.
 
 The suites that open a runtime on the real host need some of its processors. While other programs use all of them

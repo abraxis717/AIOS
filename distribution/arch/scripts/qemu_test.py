@@ -509,7 +509,7 @@ def desktop_pressure():
                 aios-shellctl start >/dev/null; echo $((b-a)) $((c-b)); sleep 0.3; done''', user=True)
             rows = [[int(n) / 1e6 for n in l.split()] for l in took.splitlines()]
             return [round(sorted(r[i] for r in rows)[len(rows) // 2]) for i in (0, 1)]
-        m.sh('aiosctl demo --seconds 200 >/tmp/demo 2>&1 &', user=True)
+        m.sh('aiosctl demo --seconds 600 >/tmp/demo 2>&1 &', user=True)
         told = lambda: (lambda s: json.loads(s)['entitlement'] if s.startswith('{') else {})(m.sh('aiosctl snapshot demo', user=True))
         m.check(bool(m.until(lambda: told().get('lanes'), 60)), 'the runtime runs')
         before = use()
@@ -523,7 +523,14 @@ def desktop_pressure():
         m.key('esc')
         m.numbers['shell_ms_before_and_without_lanes'] = {'state': [before[0], during[0]], 'start_menu': [before[1], during[1]]}
         m.check(during[0] < 10 * before[0] + 500 and during[1] < 10 * before[1] + 500, f'the shell answers: {before} ms before, {during} ms now')
-        m.check(bool(m.until(lambda: told().get('lanes'), 120)), 'lanes run again afterwards')
+        # First the kernel: the program ends slowly while it is held, and the average of ten seconds falls
+        # slowly after it. Then the runtime, which has to follow at once. Its limits are those of linux_parse.c.
+        kernel = lambda: [float(x) for x in re.findall(r'avg10=([0-9.]+)', m.sh('cat /proc/pressure/memory'))]
+        began = time.monotonic()
+        m.check(bool(m.until(lambda: (lambda k: k[0] < 10 and k[1] < 1)(kernel()), 240)), f'the shortage is over for the kernel: {kernel()} %')
+        calm = time.monotonic()
+        m.check(bool(m.until(lambda: told().get('lanes'), 15)), 'lanes run again at once: %s' % {k: v for k, v in told().items() if k in ('lanes', 'pressure', 'reason')})
+        m.numbers['shortage_over_ms'] = {'kernel': round(1000 * (calm - began)), 'then_lanes': round(1000 * (time.monotonic() - calm))}
     m.off(lambda: m.leave('poweroff'))
     return m
 

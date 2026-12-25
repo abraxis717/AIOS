@@ -3,7 +3,9 @@
 Measured by the [external fixture](integration-qualification.md), which was built against the installed library, on the
 machine of [S8's measurements](optimization/README.md#method): a virtual machine with 4 processors. Every figure is
 the median of three runs; all runs are in `qualification/s9_integration_receipt.json`. They are results of one machine
-and no promise for another one.
+and no promise for another one. An earlier receipt of the same day, for the same sources of the library and before
+a restart of the machine, had medians 6 to 25 % lower and p95 down to 39 % of these: so much differs without any change of
+the code. These are the later ones.
 
 ## In the process
 
@@ -12,22 +14,22 @@ they take about 0.15 ms to have something to interrupt.
 
 | | p50 | p95 | p99 |
 |---|---:|---:|---:|
-| A call that looks something up by its handle | 29 ns | 30 ns | 33 ns |
-| Taking and giving back a reference to shared data | 22 ns | 23 ns | 35 ns |
-| Registering memory of the application (`aios_resource_adopt`) | 32 ns | 33 ns | 42 ns |
-| Withdrawing it | 24 ns | 25 ns | 26 ns |
-| Submitting a request while others follow | 458 ns | 621 ns | 777 ns |
-| — until its callback begins | 1.0 µs | 1.3 µs | 1.8 µs |
-| — from the end of the callback until the application has the completion | 952 ns | 1.3 µs | 1.5 µs |
-| — all of it | 2.0 µs | 2.5 µs | 4.7 µs |
-| Submitting 64 requests in a group | 15.3 µs | 20.8 µs | 36.3 µs |
-| A request every 0.3 ms: submission | 14.0 µs | 25.7 µs | 40.9 µs |
-| — until its callback begins | 84.1 µs | 152.4 µs | 192.0 µs |
-| — all of it | 130.5 µs | 241.9 µs | 308.5 µs |
-| Capacity withdrawn → the last callback has ended | 162.6 µs | 279.9 µs | 628.7 µs |
-| Capacity granted → the first callback has ended | 440.3 µs | 643.9 µs | 888.1 µs |
+| A call that looks something up by its handle | 34 ns | 43 ns | 52 ns |
+| Taking and giving back a reference to shared data | 26 ns | 28 ns | 43 ns |
+| Registering memory of the application (`aios_resource_adopt`) | 36 ns | 46 ns | 56 ns |
+| Withdrawing it | 27 ns | 39 ns | 50 ns |
+| Submitting a request while others follow | 591 ns | 974 ns | 1.3 µs |
+| — until its callback begins | 1.4 µs | 1.9 µs | 3.1 µs |
+| — from the end of the callback until the application has the completion | 1.1 µs | 1.4 µs | 3.6 µs |
+| — all of it | 2.5 µs | 3.0 µs | 7.5 µs |
+| Submitting 64 requests in a group | 17.2 µs | 31.0 µs | 52.2 µs |
+| A request every 0.3 ms: submission | 16.5 µs | 29.0 µs | 44.7 µs |
+| — until its callback begins | 89.4 µs | 170.7 µs | 228.7 µs |
+| — all of it | 139.3 µs | 249.1 µs | 326.6 µs |
+| Capacity withdrawn → the last callback has ended | 198.3 µs | 357.0 µs | 649.2 µs |
+| Capacity granted → the first callback has ended | 505.3 µs | 807.6 µs | 2.42 ms |
 
-* *Now and then* is the price of sleeping: the operating system wakes a worker and then the application, 40 to 80 µs each
+* *Now and then* is the price of sleeping: the operating system wakes a worker and then the application, 45 to 90 µs each
   here. Nobody looks for work that comes so rarely ([runtime.md](runtime.md#waiting-for-work)).
 * Withdrawal and grant include the control service's thread being woken, one evaluation by the FMS, and callbacks that finish.
   They were triggered with `aios_control_poke`; without it a change is noticed with the next look at the host
@@ -40,13 +42,13 @@ combination. A step takes 3 µs, and every context always has one to do. Steps p
 
 | Contexts | 1 lane | 2 lanes | 4 lanes | 8 lanes | Fairness, worst | Resident with 8 lanes |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 175,423 | 163,334 | 159,066 | 165,225 | 1.0000 | 3,828 KiB |
-| 8 | 267,823 | 257,137 | 202,858 | 126,918 | 0.9483 | 3,852 KiB |
-| 32 | 268,677 | 243,608 | 279,039 | 238,349 | 0.9989 | 3,864 KiB |
-| 128 | 241,191 | 260,769 | 320,522 | 354,972 | 0.9998 | 3,900 KiB |
-| 256 | 279,148 | 221,275 | 316,679 | 371,886 | 0.9999 | 3,976 KiB |
-| 512 | 257,596 | 286,513 | 279,796 | 406,984 | 0.9999 | 4,832 KiB |
-| 1,024 | 270,086 | 289,539 | 292,983 | 409,464 | 0.9997 | 6,556 KiB |
+| 1 | 158,425 | 136,038 | 118,445 | 120,625 | 1.0000 | 3,812 KiB |
+| 8 | 232,189 | 258,608 | 160,103 | 96,734 | 0.9691 | 3,836 KiB |
+| 32 | 232,739 | 219,604 | 242,052 | 213,816 | 0.9986 | 3,848 KiB |
+| 128 | 201,269 | 229,682 | 249,596 | 287,179 | 0.9998 | 3,884 KiB |
+| 256 | 227,000 | 226,924 | 271,764 | 330,601 | 0.9999 | 3,956 KiB |
+| 512 | 204,425 | 232,659 | 252,075 | 340,008 | 0.9999 | 4,812 KiB |
+| 1,024 | 218,144 | 234,498 | 263,824 | 354,043 | 0.9995 | 6,524 KiB |
 
 On one lane the steps themselves are the limit. With more lanes it is the one thread of the application, which takes
 every completion, compares it and submits the next step; longer steps, or completions taken by several threads, use the lanes
@@ -60,13 +62,13 @@ One table of 16 MiB, registered once, read by all:
 
 | Contexts | Resident, whole process | Private states, together | Growth per admitted context |
 |---:|---:|---:|---:|
-| 1 | 17,272 KiB | 208 B | 12,288 B |
-| 8 | 17,426 KiB | 1,664 B | 512 B |
-| 32 | 17,458 KiB | 6,656 B | 256 B |
-| 128 | 17,790 KiB | 26,624 B | 256 B |
-| 256 | 18,126 KiB | 53,248 B | 352 B |
-| 512 | 18,998 KiB | 106,496 B | 360 B |
-| 1,024 | 20,762 KiB | 212,992 B | 340 B |
+| 1 | 17,264 KiB | 208 B | 12,288 B |
+| 8 | 17,418 KiB | 1,664 B | 512 B |
+| 32 | 17,450 KiB | 6,656 B | 256 B |
+| 128 | 17,778 KiB | 26,624 B | 256 B |
+| 256 | 18,114 KiB | 53,248 B | 336 B |
+| 512 | 18,978 KiB | 106,496 B | 336 B |
+| 1,024 | 20,727 KiB | 212,992 B | 336 B |
 
 Pages are 4 KiB, so the figures for few contexts say little. *Growth* is what admission, state and reference added to the resident memory of a runtime opened for that many.
 Its reserves for them (tables, places for requests and completions) come before, about 3 KiB for each. A second copy of the table
@@ -78,15 +80,15 @@ The same fixture as service in another process, over a Unix socket. There and ba
 
 | | p50 | p95 | p99 |
 |---|---:|---:|---:|
-| 64 B | 28.6 µs | 46.6 µs | 87.5 µs |
-| 4 KiB | 32.1 µs | 58.6 µs | 148.0 µs |
-| 64 KiB | 79.0 µs | 122.8 µs | 217.6 µs |
+| 64 B | 34.7 µs | 95.4 µs | 220.3 µs |
+| 4 KiB | 39.5 µs | 150.6 µs | 291.5 µs |
+| 64 KiB | 90.5 µs | 221.9 µs | 379.7 µs |
 
 | Eight calls at once | Calls per second | Each way |
 |---|---:|---:|
-| 64 B | 36,608 | 2 MB/s |
-| 4 KiB | 25,511 | 104 MB/s |
-| 64 KiB | 20,864 | 1,367 MB/s |
+| 64 B | 30,614 | 2 MB/s |
+| 4 KiB | 21,284 | 87 MB/s |
+| 64 KiB | 15,154 | 993 MB/s |
 
 Most of a small call is two processes waking each other. Copying 64 KiB four times (into the socket and out of it, twice)
 adds about 50 µs. Memory shared between the processes would save that part and none of the other. No application here
@@ -120,14 +122,14 @@ S8. Measured by the fixture on the library of S9, off and on:
 
 | | Off | On |
 |---|---:|---:|
-| Steps per second through one lane, one application thread | 90,000 | 241,191 |
-| End of a callback until the application has the completion | 13 µs | 952 ns |
+| Steps per second through one lane, one application thread | 90,000 | 201,269 |
+| End of a callback until the application has the completion | 13 µs | 1.1 µs |
 
 It is off unless asked for. An instance sets it from `execution.spin_us`, like that of its workers; 0 turns both off.
 
 ## For a long time
 
-303 seconds of [`soak`](integration-qualification.md#stages): 216 rounds with a stop after each, 15,398,773 steps of the
-runtime that lives on, 874,379 of its requests cancelled, 27,788 contexts replaced. In all runs of the receipt together
-49,975,629 requests were accepted: 48,980,859 completed, 1,911 failed as they were meant to, 992,859 were cancelled, none is
-missing and none came twice. Resident memory grew by 0 KiB from the 12th round to the last.
+301 seconds of [`soak`](integration-qualification.md#stages): 207 rounds with a stop after each, 13,615,683 steps of the
+runtime that lives on, 774,669 of its requests cancelled, 24,607 contexts replaced. In all runs of the receipt together
+41,594,367 requests were accepted: 40,699,057 completed, 1,862 failed as they were meant to, 893,448 were cancelled, none is
+missing and none came twice. Resident memory grew by 32 KiB from the 12th round to the last.
