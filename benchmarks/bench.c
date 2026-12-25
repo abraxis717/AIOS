@@ -209,13 +209,13 @@ static void throughput(uint32_t lanes,uint64_t length,const char *name) {
     metric(name,"mean_ns",(double)sum/ROUNDS/N);
 }
 /* A producer and the workers at the same time. */
-static void stream(uint32_t lanes,uint64_t spin,const char *name) {
-    execute_open(lanes,1024,0);OK(aios_pool_set_spin(b.pool,spin));
+static void stream(uint32_t lanes,uint64_t spin,uint64_t length,const char *name) {
+    execute_open(lanes,1024,0);OK(aios_pool_set_spin(b.pool,spin));work_ns=length;
     aios_task_id id;
-    enum {TASKS=400000};
+    const uint32_t TASKS=length?100000:400000;
     uint64_t c=cpu_ns(),t=ns();
     for(uint32_t i=0;i<TASKS;) {
-        aios_task k=task(i,nothing);
+        aios_task k=task(i,length?stamp:nothing);
         int rc=aios_pool_submit(b.pool,&k,&id);
         if(rc==AIOS_BUSY){sched_yield();continue;}
         OK(rc);i++;
@@ -419,8 +419,10 @@ int main(int argc,char **argv) {
     else if(!strcmp(k,"throughput4"))throughput(4,0,"throughput_4");
     else if(!strcmp(k,"throughput4_1us"))throughput(4,1000,"throughput_4_1us");
     else if(!strcmp(k,"throughput4_10us"))throughput(4,10000,"throughput_4_10us");
-    else if(!strcmp(k,"stream"))stream(2,0,"stream");
-    else if(!strcmp(k,"stream_spin"))stream(2,20000,"stream_spin");
+    else if(!strcmp(k,"stream"))stream(2,0,0,"stream");
+    else if(!strcmp(k,"stream_spin"))stream(2,20000,0,"stream_spin");
+    else if(!strcmp(k,"stream4_1us"))stream(4,20000,1000,"stream4_1us");
+    else if(!strcmp(k,"stream4_3us"))stream(4,20000,3000,"stream4_3us");
     else if(!strcmp(k,"wake"))wake(1,200000,0,"wake");
     else if(!strcmp(k,"wake_spin"))wake(1,5000,50000,"wake_spin");
     else if(!strcmp(k,"wake_sparse"))wake(1,1000000,50000,"wake_sparse");
