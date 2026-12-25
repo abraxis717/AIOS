@@ -2,7 +2,8 @@
 
 How the parts behave: [runtime.md](runtime.md) (workers, pressure policy),
 [memory.md](memory.md), [governance.md](governance.md), [async.md](async.md),
-[communication.md](communication.md). Every public call: [abi.md](abi.md).
+[communication.md](communication.md). Every public call: [abi.md](abi.md). For applications:
+[external-integration.md](external-integration.md).
 
 ## Boundaries
 
@@ -14,6 +15,7 @@ How the parts behave: [runtime.md](runtime.md) (workers, pressure policy),
 - **Control service**: calls the FMS regularly and follows contractions through. It has no policy of its own.
 - **Async service**: bounded completions for pool tasks. No threads, no entitlement.
 - **Exchange**: bounded channels and versioned publications between contexts of one process.
+- **Local service** (`src/service`, Linux): offers operations of one process to others of the same user. A connection is a context and a call a request, so it has no policy, queue or lane of its own; it adds one thread for the sockets.
 - **Drone registry**: logical identities and private state lifecycle; no cloning weights or CGC nodes.
 - **Elpis**: full model and session state, exact batching, cognitive dependency graph, HARP evidence, ERSA/APRA, Sophontic geometry, CGC and decoding. TBCC influences swarm time; no mandatory global per-byte barrier.
 - **Platform**: host clock/mutex/telemetry (Linux, macOS, future platforms). No platform-specific source in core.
@@ -100,7 +102,11 @@ drones. The three are independent.
   later samples are measured. With one, memory promised but not committed is
   held back.
 - The library owns no application state and no accelerator lanes.
-- Deferred: transport between processes, durable state, moving blocks to undo
+- Local services copy messages between processes. Memory shared by processes, and an
+  entitlement shared by them, are deferred ([why](local-services.md#not-included)).
+- Separate instances in one process do not know of each other; `aios_instance_open_shared` is
+  for those who want one entitlement ([more](external-integration.md#several-runtimes-in-one-process)).
+- Deferred: durable state, moving blocks to undo
   fragmentation, hot replacement of an adapter, NUMA placement, work on accelerators
   ([what exists for it](abi-contracts.md)).
 - `state_bytes_per_drone` is a policy estimate. A context counts for the larger of

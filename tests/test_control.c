@@ -392,12 +392,37 @@ static void seldom(void) {
     atomic_store(&rig_live_clock,0);
     rig_finish(&g);rig_shut(&g);
 }
+/* Asked for a sample too early, the service comes back soon, but not for ever. */
+static uint64_t until(unsigned calls) {
+    uint64_t t=rig_real_ns();
+    AWAIT(atomic_load(&s.calls)>=calls);
+    return rig_real_ns()-t;
+}
+static void early(void) {
+    const uint64_t interval=UINT64_C(400000000);
+    rig_config rc={.lanes=LANES,.contexts=8};rc.pool.queue_capacity=8;
+    atomic_store(&rig_live_clock,1);
+    rig_open(&g,&rc);healthy();requests=0;atomic_store(&s.calls,0);
+    s.result=AIOS_BUSY;
+    aios_control_config cc={interval,now_source,&s,NULL,NULL};
+    CHECK(aios_control_create(&g.ops,&cc,g.fms,&c)==AIOS_OK);
+    (void)until(1);
+    /* Nobody has asked: at the usual pace. */
+    CHECK(until(2)>interval/2);
+    CHECK(aios_control_poke(c)==AIOS_OK);
+    (void)until(3);
+    CHECK(until(11)<6*interval);           /* eight times a quarter, not eight times the whole */
+    CHECK(until(13)>interval);             /* and now as before */
+    CHECK(aios_control_destroy(c)==AIOS_OK);
+    atomic_store(&rig_live_clock,0);
+    rig_finish(&g);rig_shut(&g);
+}
 int main(void) {
     arguments();evidence();contraction();
     uint32_t slow=graduated(1),fast=graduated(100);
     CHECK(slow==1 && fast==1);     /* three steps either way: 4 -> 3 -> 2 -> 1 */
     exhaustion();oscillation();threaded();
-    idle_pages();looking();seldom();
+    idle_pages();looking();seldom();early();
     SUITE_END("control");
     return 0;
 }

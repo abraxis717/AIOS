@@ -253,6 +253,91 @@ Slower than before: waking a worker that is looking for work already (1.4 → 1.
 | Darwin | No Mac; [local procedure](local-qualification.md#darwin-x86_64-is-the-target-arm64-also-works) |
 | `archive.archlinux.org` | Not reachable from the development host |
 
+## S9: applications from outside
+
+What was missing at the boundary and why it was added is in [integration-audit.md](integration-audit.md), how it
+was tested in [integration-qualification.md](integration-qualification.md), what it costs in
+[integration-performance.md](integration-performance.md). The application of these tests was written for
+them. **No real external application has been connected.**
+
+| Stage | Status | Evidence |
+|-------|--------|----------|
+| S9A boundary audit | PASS | [integration-audit.md](integration-audit.md); S8 as merged, qualified again: `s9a_baseline_receipt.json` |
+| S9B lifecycle | PASS | `integration`, `external_governance`; [the life of an application](external-integration.md#the-life-of-an-application) |
+| S9C shared resources | PASS | `external_resources`: 1 to 1,024 contexts, one table |
+| S9D independent contexts | PASS | `external_contexts` |
+| S9E dependencies | PASS | `external_dependencies`: equal to the serial reference in each of four ways of submitting |
+| S9F governance | PASS | `external_governance`, `integration` |
+| S9G native integration | PASS | `example_*`, `packages`: C, Rust, Python against the installed library |
+| — another process (optional) | PASS | `local_service`, `external_service`, `example_local_service` |
+| S9H local services in the desktop | PASS | `desktop_chat`, `service` in `desktop_session` |
+| S9I integration qualification | PASS | `external_matrix`, `external_fixture latency`, `external_soak` |
+| S9J consolidation | PASS | packages, images, virtual machines; [the guide](external-integration.md) |
+
+Added to the suites of S8:
+
+| Suite | Checks |
+|-------|--------|
+| `integration` | state and end of a context, listeners, shared runtimes, each way to suspend |
+| `local_service` | the protocol from both sides, with peers that break every rule of it |
+| `external_*` | the external fixture, stage by stage |
+| `external_soak` | all of them in rounds beside a runtime that lives on; by `benchmarks/soak.sh` |
+| `example_graph`, `example_revocation`, `example_local_service` | the programs of the documentation, the last one across processes and languages |
+| `service` of `desktop_session` | the chat with a service on a runtime of its own: absent, crashing, hanging, coming back |
+
+### Results for commit `550c32f`
+
+* **Runtime**: 62 of 62 suites with GCC and Clang, release and debug, with GCC's address, undefined and thread sanitizers, and
+  37 programs under Valgrind: `s9_runtime_receipt.json`. It says `PARTIAL` because the development host has no Clang sanitizers;
+  GitHub has them and passed all of it on Ubuntu 24.04 and Arch with the same source digest (`fb78f980…`).
+* **External fixture**: every stage three times, then 300 s of soak, in `s9_integration_receipt.json`. 41,594,367 requests, none
+  missing, none twice.
+* **Soak** of 600 s: the runtime plain and under both sanitizers, and the fixture. All passed. It ran with `1564db2`; no file of
+  `src/` or `include/` has changed since.
+* **Packages, desktop, images, virtual machines**: every stage passed in one run with `254a412`, which has the same source
+  digest: `s9_environment_receipt.json`. Twelve virtual machines, with UEFI and BIOS, in software emulation.
+* **Compared with S8**: no slowdown established, a faster start ([figures](integration-performance.md#compared-with-s8)).
+
+| Measurement | S8 | S9 | |
+|---|---:|---:|---|
+| Image with desktop / without | 959,787,008 / 690,302,976 B | the same | rounded to 1 MiB; unpacked 138 / 41 kB more |
+| Packages in them | 382 / 189 | 382 / 189 | |
+| Start of the desktop, median of 60 | 92.5 ms | 88 ms | measured in turns in one system |
+| Shell in the virtual machine, PSS | 27.0 MiB | 27.0 MiB | |
+| Whole graphical session there, PSS | 135.0 MiB | 135.9 MiB | |
+| Real shortage of memory over → lanes run again | | 1.3 s after the kernel says so | the kernel needs 94 s after the check begins |
+
+Of 25 pictures that S8 has as well, 11 are the same to the last pixel. The others differ where they show the time, a measurement,
+a port, a temporary name, or which element has the focus. The virtual machines took up to 24 % longer to
+start than those of S8. A run some hours earlier took 74 s to the desktop, S8 78 s and this one 93 s; the computer was restarted
+in between, and nothing that starts there was changed.
+
+What the qualification itself found, and what was done:
+
+| Found | By | Now |
+|---|---|---|
+| After the process was stopped or the machine slept, a local service turned everybody away for half a second | the session test of the chat | a greeting waits for the next measurement |
+| A test of the fixture continued a step that could already have passed by itself | CI, once | the step says when it waits; the order that failed, forced, passes |
+| Packages built side by side destroyed each other's downloads when the cache was empty | CI, once | one downloads at a time; three builds of three with an empty cache |
+| The test of the Python binding looked once at what other threads do on their own time: whether a listener had been told, and whether joined threads were gone from `/proc` | CI, once | it waits for both, and passes with every callback delayed. Which of the two it was in CI is not known: its log was out of reach. A failed package build now prints what the test said |
+| The test of the virtual machines asked a machine that was already shutting down how the restart had ended | the first run of all stages, once in 12 places | it does not ask; what follows is seen from outside, as before |
+| After a shortage of memory, the desktop's machine had no lanes for more than two minutes, which was the limit of the test | the third run of all stages, once; eight other machines passed | not known whether the kernel still reported the shortage or the runtime was late: nothing had been written down. The test now asks both. In four machines the kernel needed 89 to 93 s, and lanes ran 1.3 s after it |
+
+One soak of the fixture, before the second of these corrections, ended after about 280 of 300 s with a call that had failed, and the
+script lost which one. The same error is likely, because the soak runs that stage in every round, but it is not proven.
+Since the correction the soak has run for 48 minutes in all, 1,534 rounds, without a failure, and the script
+keeps what was said.
+
+The suites that open a runtime on the real host need some of its processors. While other programs use all of them
+nothing is granted ([profiles](profiles.md)), and seven of these tests fail after 30 s: tried with a busy loop on each processor.
+
+| Not covered | Why |
+|---|---|
+| A real external application | None was available; the fixture says nothing about any |
+| More than 4 processors, physical computers | No hardware |
+| Darwin | No Mac; [local procedure](local-qualification.md#darwin-x86_64-is-the-target-arm64-also-works). Local services do not exist there |
+| Memory shared between processes | Deferred: [no measured need](integration-performance.md#another-process) |
+
 ## Coverage
 
 | Requirement | Suites |
@@ -287,6 +372,8 @@ Slower than before: waking a worker that is looking for work already (1.4 → 1.
 | Profiles, diagnostics, installed library, desktop, live system | [S7](#s7-packages-desktop-live-system) |
 | Everything at once, for as long as wanted | `soak`; [S8](#s8-optimization-and-sustained-use) |
 | Compatibility of the binary interface | `abi_exports` (names and versions), `packages` (programs in C, Rust, Python) |
+| An application from outside, start to end | `external_*`, `example_*`; [S9](#s9-applications-from-outside) |
+| Other processes | `local_service`, `external_service`, `example_local_service`, `service` of the desktop |
 
 `runtime_timing` keeps callback time (`callback_ns`) apart from the runtime's own.
 `dispatch_queued` is the whole cost between two callbacks on a busy lane;
@@ -313,4 +400,8 @@ host, or runs a model.
 | `qualification/s7_environment_receipt.json` | Packages, desktop, image and virtual machines; digests of all of them |
 | `qualification/s8_runtime_receipt.json` | The runtime with S8's optimizations on Ubuntu, full matrix |
 | `qualification/s8_environment_receipt.json` | Packages, desktop, both images and virtual machines of S8 |
+| `qualification/s9a_baseline_receipt.json` | S8 as merged, measured again before S9 |
+| `qualification/s9_runtime_receipt.json` | The runtime with S9's additions on Ubuntu, full matrix |
+| `qualification/s9_integration_receipt.json` | The external fixture built against the installed library: every stage, latencies, soak |
+| `qualification/s9_environment_receipt.json` | Packages, desktop, both images and virtual machines of S9 |
 | `docs/optimization/measurements.json` | Every figure of the comparison with S7, and the soaks |

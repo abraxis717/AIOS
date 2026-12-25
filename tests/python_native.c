@@ -1,5 +1,6 @@
 /* For test_python.py: the layouts that aios.py repeats, and a native callback. */
 #include "aios/instance.h"
+#include "aios/service.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -26,11 +27,29 @@ static const entry layout[]={
     {S(aios_resource_spec)},{F(aios_resource_spec,bytes)},{F(aios_resource_spec,alignment)},
     {F(aios_resource_spec,owner)},{F(aios_resource_spec,flags)},{F(aios_resource_spec,public_rights)},
     {S(aios_external)},{F(aios_external,release)},{F(aios_external,user)},
+    {S(aios_entitlement)},{F(aios_entitlement,lane_ceiling)},{F(aios_entitlement,drain)},
+    {S(aios_reclaim_request)},{F(aios_reclaim_request,lanes)},
+    {S(aios_control_listener_config)},{F(aios_control_listener_config,changed)},
+    {S(aios_async_config)},{F(aios_async_config,notify)},{F(aios_async_config,user)},
+    {S(aios_service_state)},{F(aios_service_state,connection_limit)},{F(aios_service_state,calls)},
+    {S(aios_service_info)},{F(aios_service_info,title)},{F(aios_service_info,software)},{F(aios_service_info,protocol)},
+    {F(aios_service_info,capabilities)},{F(aios_service_info,state)},
+    {S(aios_client_config)},{F(aios_client_config,timeout_ns)},{F(aios_client_config,piece_bytes)},
+    {S(aios_client_event)},{F(aios_client_event,outcome)},{F(aios_client_event,data)},{F(aios_client_event,bytes)},
+    {S(aios_peer)},{F(aios_peer,pid)},{F(aios_peer,connection)},
+    {S(aios_call_info)},{F(aios_call_info,data)},{F(aios_call_info,peer)},{F(aios_call_info,context)},
+    {F(aios_call_info,request)},{F(aios_call_info,state)},
+    {S(aios_service_config)},{F(aios_service_config,capabilities)},{F(aios_service_config,private_bytes)},
+    {F(aios_service_config,call_ns)},{F(aios_service_config,flags)},{F(aios_service_config,serve)},
+    {F(aios_service_config,connected)},{F(aios_service_config,ended)},{F(aios_service_config,disconnected)},
+    {F(aios_service_config,user)},
+    {S(aios_service_stats)},{F(aios_service_stats,calls)},{F(aios_service_stats,pieces)},{F(aios_service_stats,violations)},
     {S(aios_profile)},{S(aios_tuning)},{NULL,0}
 };
 const entry *native_layout(void);
 int native_sum(void *,aios_lane_view *);
 int native_fail(void *,aios_lane_view *);
+int native_serve(void *,aios_call *,aios_lane_view *);
 
 const entry *native_layout(void){return layout;}
 /* user: a count followed by that many numbers; the first becomes their sum. */
@@ -41,3 +60,12 @@ int native_sum(void *user,aios_lane_view *lane) {
     return AIOS_TASK_DONE;
 }
 int native_fail(void *user,aios_lane_view *lane){(void)user;lane->operations=1;return -77;}
+/* An echo that counts what it has served in *user. The library is that of the process. */
+typedef struct {int (*describe)(aios_call *,aios_call_info *);int (*answer)(aios_call *,uint32_t,const void *,size_t);uint64_t calls;} served;
+int native_serve(void *user,aios_call *call,aios_lane_view *lane) {
+    served *s=user;aios_call_info c;(void)lane;
+    if(s->describe(call,&c)!=AIOS_OK)return -1;
+    int rc=s->answer(call,c.operation,c.data,c.bytes);
+    if(rc==AIOS_OK)s->calls++;
+    return rc==AIOS_BUSY?AIOS_TASK_DEFER:rc;
+}

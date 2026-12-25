@@ -7,7 +7,8 @@ set(AIOS_ALL_SOURCES ${AIOS_CORE_SOURCES}
   src/platform/posix/platform_posix.c src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c
   src/platform/common/host_math.c src/platform/common/host_source.c
   src/platform/linux/linux_parse.c src/platform/linux/linux_host.c src/platform/linux/linux_notify.c
-  src/service/version.c src/service/json.c src/service/profile.c src/service/diagnostics.c src/service/instance.c)
+  src/service/version.c src/service/json.c src/service/profile.c src/service/diagnostics.c src/service/instance.c
+  src/service/service.c src/service/client.c)
 
 add_library(aios_shared SHARED ${AIOS_ALL_SOURCES})
 add_library(aios_static STATIC ${AIOS_ALL_SOURCES})
@@ -64,16 +65,41 @@ if(BUILD_TESTING)
   target_compile_options(test_service PRIVATE ${AIOS_WARNINGS})
   target_compile_definitions(test_service PRIVATE AIOS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME service COMMAND test_service)
-  set_tests_properties(service PROPERTIES TIMEOUT 300)
+  add_executable(test_local_service tests/test_local_service.c tests/support/test_rig.c tests/support/test_platform.c)
+  target_include_directories(test_local_service PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/src/service)
+  target_link_libraries(test_local_service PRIVATE aios_shared Threads::Threads)
+  target_compile_options(test_local_service PRIVATE ${AIOS_WARNINGS})
+  add_test(NAME local_service COMMAND test_local_service)
+  set_tests_properties(service local_service PROPERTIES TIMEOUT 300)
   add_test(NAME abi_exports COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
     -DLIB=$<TARGET_FILE:aios_shared> -DNM=${CMAKE_NM} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi_exports.cmake)
   add_test(NAME aiosctl COMMAND ${CMAKE_COMMAND} -DCTL=$<TARGET_FILE:aiosctl> -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/aiosctl_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/aiosctl_check.cmake)
-  # The Python binding and the integration example, as programs of their own.
-  add_executable(aios_example_integration examples/integration/main.c)
-  target_link_libraries(aios_example_integration PRIVATE aios_shared)
-  target_compile_options(aios_example_integration PRIVATE ${AIOS_WARNINGS})
+  # The integration examples and the Python binding, as programs of their own.
+  foreach(example integration/main external/graph external/revocation external/service external/client)
+    string(REGEX REPLACE "/main$|external/" "" name ${example})
+    add_executable(aios_example_${name} examples/${example}.c)
+    target_link_libraries(aios_example_${name} PRIVATE aios_shared)
+    target_compile_options(aios_example_${name} PRIVATE ${AIOS_WARNINGS})
+  endforeach()
   add_test(NAME example_integration COMMAND aios_example_integration $<TARGET_FILE:aios_shared>)
+  add_test(NAME example_graph COMMAND aios_example_graph)
+  add_test(NAME example_revocation COMMAND aios_example_revocation)
+  add_test(NAME example_local_service COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/example_service.sh
+    $<TARGET_FILE:aios_example_service> $<TARGET_FILE:aios_example_client> $<TARGET_FILE:aiosctl>)
+  set_tests_properties(example_local_service PROPERTIES TIMEOUT 300)
+  # The external fixture: here against the library just built, by itself against an
+  # installed one (qualification/external/CMakeLists.txt).
+  set(AIOS_FIXTURE qualification/external)
+  add_executable(external_fixture ${AIOS_FIXTURE}/main.c ${AIOS_FIXTURE}/host.c ${AIOS_FIXTURE}/model.c
+    ${AIOS_FIXTURE}/resources.c ${AIOS_FIXTURE}/contexts.c ${AIOS_FIXTURE}/dependencies.c
+    ${AIOS_FIXTURE}/governance.c ${AIOS_FIXTURE}/service.c ${AIOS_FIXTURE}/measure.c ${AIOS_FIXTURE}/soak.c)
+  target_link_libraries(external_fixture PRIVATE aios_shared Threads::Threads m)
+  target_compile_options(external_fixture PRIVATE ${AIOS_WARNINGS})
+  foreach(stage resources contexts dependencies governance service matrix)
+    add_test(NAME external_${stage} COMMAND external_fixture ${stage})
+    set_tests_properties(external_${stage} PROPERTIES TIMEOUT 300)
+  endforeach()
   find_package(Python3 3.9 COMPONENTS Interpreter)
   if(Python3_FOUND)
     add_library(aios_python_native MODULE tests/python_native.c)

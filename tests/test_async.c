@@ -34,10 +34,12 @@ static rig_config config(uint32_t lanes,uint32_t contexts) {
     c.pool.queue_capacity=64;c.pool.deferrable_capacity=16;c.pool.scratch_bytes=4096;
     return c;
 }
+static uint64_t look;                      /* how long takers look before they sleep */
 static aios_async *service(rig *g,uint32_t capacity) {
     aios_async_config c;memset(&c,0,sizeof(c));c.capacity=capacity;
     aios_async *s=NULL;
     CHECK(aios_async_create(&g->ops,&c,g->pool,&s)==AIOS_OK && s);
+    CHECK(aios_async_set_spin(s,look)==AIOS_OK);
     return s;
 }
 static aios_request_spec spec(const rig *g,uint32_t context,job *j,uint32_t flags) {
@@ -361,9 +363,10 @@ static void on_ready(void *user) {
 static void test_notification(void) {
     rig g;rig_config c=config(1,1);
     rig_open(&g,&c);rig_capacity(&g,c.lanes);
+    atomic_store(&notified,0);
     aios_async_config a={8,0,on_ready,&notified};
     aios_async *s=NULL;
-    CHECK(aios_async_create(&g.ops,&a,g.pool,&s)==AIOS_OK);
+    CHECK(aios_async_create(&g.ops,&a,g.pool,&s)==AIOS_OK && aios_async_set_spin(s,look)==AIOS_OK);
     notify_service=s;
     job gate=closed_job(),j[3];
     aios_request_spec q=spec(&g,0,&gate,0);(void)submit(s,&q);
@@ -589,8 +592,42 @@ static void test_lock_briefly(void) {
     MUST(pthread_join(other,NULL)==0);
     p.mutex_destroy(p.context,m);
 }
-int main(void) {
-    test_arguments();
+/* What a taker spares itself and the worker by looking first. */
+static aios_thread_ops plain;static atomic_uint sleeps;
+static int asleep(void *c,void *cond,void *mutex){atomic_fetch_add(&sleeps,1);return plain.cond_wait(c,cond,mutex);}
+static int asleep_for(void *c,void *cond,void *mutex,uint64_t n){atomic_fetch_add(&sleeps,1);return plain.cond_timedwait(c,cond,mutex,n);}
+static void test_look(void) {
+    rig g;rig_config c=config(2,2);
+    rig_open(&g,&c);rig_capacity(&g,c.lanes);
+    aios_thread_ops counted=plain=g.ops;counted.cond_wait=asleep;counted.cond_timedwait=asleep_for;
+    aios_async_config a;memset(&a,0,sizeof(a));a.capacity=16;aios_async *s;
+    CHECK(aios_async_create(&counted,&a,g.pool,&s)==AIOS_OK);
+    CHECK(aios_async_set_spin(NULL,0)==AIOS_INVALID && aios_async_set_spin(s,AIOS_POOL_SPIN_MAX+1)==AIOS_INVALID);
+    CHECK(aios_async_set_spin(s,AIOS_POOL_SPIN_MAX)==AIOS_OK);
+    job j=open_job();aios_request_spec q=spec(&g,0,&j,0);aios_completion d;uint32_t n;
+    for(int i=0;i<2000;i++) {
+        aios_request r=submit(s,&q);
+        if(i%2)MUST(aios_async_wait(s,r,AIOS_WAIT_FOREVER,&d)==AIOS_OK);
+        else MUST(aios_async_take(s,&d,1,AIOS_WAIT_FOREVER,&n)==AIOS_OK && n==1);
+        MUST(d.request.serial==r.serial);
+    }
+    CHECK(atomic_load(&sleeps)<2000);
+    /* Nothing comes: the time given is what counts, and a look is taken ever more rarely. */
+    unsigned before=atomic_load(&sleeps);
+    CHECK(aios_async_take(s,&d,1,0,&n)==AIOS_BUSY && atomic_load(&sleeps)==before);
+    for(int i=0;i<20;i++)MUST(aios_async_take(s,&d,1,1000,&n)==AIOS_BUSY && !n);
+    CHECK(atomic_load(&sleeps)>=before+15);
+    /* Somebody else's completion is no reason to go home. */
+    job shut=closed_job();aios_request_spec w=spec(&g,1,&shut,0);
+    aios_request first=submit(s,&w),other=submit(s,&q);
+    atomic_store(&shut.open,OPEN);
+    CHECK(aios_async_wait(s,first,AIOS_WAIT_FOREVER,&d)==AIOS_OK && d.request.serial==first.serial);
+    CHECK(aios_async_wait(s,other,AIOS_WAIT_FOREVER,&d)==AIOS_OK && d.request.serial==other.serial);
+    CHECK(aios_async_close(s,AIOS_POOL_DRAIN)==AIOS_OK && aios_async_take(s,&d,1,AIOS_WAIT_FOREVER,&n)==AIOS_REFUSED);
+    CHECK(aios_async_destroy(s)==AIOS_OK);
+    rig_finish(&g);rig_shut(&g);
+}
+static void functional(void) {
     test_completion();
     test_backpressure();
     test_cancellation();
@@ -600,6 +637,12 @@ int main(void) {
     test_groups();
     test_notification();
     test_zero_and_close();
+}
+int main(void) {
+    test_arguments();
+    functional();
+    look=AIOS_POOL_SPIN_MAX;functional();
+    test_look();
     test_parked_tasks();
     test_execute();
     test_spin();

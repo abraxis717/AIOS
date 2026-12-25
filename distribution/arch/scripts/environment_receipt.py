@@ -55,7 +55,7 @@ for l in open('/etc/os-release'):
     if l.startswith('PRETTY_NAME='):
         distribution = l.split('=', 1)[1].strip().strip('"')
 receipt.write_text(json.dumps({
-    'phase': 'AIOS_S8_ENVIRONMENT', 'status': status,
+    'phase': 'AIOS_S9_ENVIRONMENT', 'status': status,
     'source_head': revision['commit'], 'source_state': revision['state'], 'source_archive_sha256': revision['archive_sha256'],
     'platform': f'{platform.system()} {platform.machine()}; Arch Linux root on {distribution}; kernel {platform.release()}',
     'assertions_total': total, 'arms': arms,

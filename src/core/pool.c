@@ -70,7 +70,7 @@ struct aios_pool {
     /* One worker without work may watch the bell instead of sleeping. */
     uint64_t spin_ns;
     int spinning;
-    uint32_t misses,skips;          /* spins in vain in a row, and how many to leave out */
+    aios_looking looking;
     atomic_uint bell;
     atomic_uint guests;             /* inside aios_pool_execute */
     uint32_t services;              /* completion services on this pool */
@@ -393,30 +393,31 @@ follow:;
     }
     return AIOS_OK;
 }
-/* After the first spin in vain in a row the next is still tried, then every third,
-   seventh, up to one in 2^SPIN_BACKOFF-1: work that comes too rarely to be waited
-   for costs next to nothing. */
-#define SPIN_BACKOFF 7
-/* Watches the bell for a bounded time without the lock, which is held on entry
-   and exit. */
+int aios_bell_watch(const aios_platform *p,const atomic_uint *b,unsigned old,uint64_t limit) {
+    uint64_t begun,now;int heard=0;
+    if(p->monotonic_ns(p->context,&begun)!=0)return 0;
+    /* Bounded in looks as well, should the clock stand still. */
+    for(uint64_t looks=0;!heard && looks<=limit;looks+=16) {
+        for(int i=0;i<16 && !heard;i++)heard=atomic_load_explicit(b,memory_order_acquire)!=old;
+        if(p->monotonic_ns(p->context,&now)!=0 || now-begun>=limit)break;
+    }
+    return heard;
+}
+int aios_looking_due(aios_looking *l){if(!l->skips)return 1;l->skips--;return 0;}
+void aios_looking_done(aios_looking *l,int heard) {
+    if(heard)l->misses=0;
+    else {if(l->misses<7)l->misses++;l->skips=(1u<<l->misses)-2;}
+}
+/* The lock is held on entry and exit. */
 static int spin(aios_pool *p) {
     unsigned bell=atomic_load_explicit(&p->bell,memory_order_relaxed);
-    uint64_t limit=p->spin_ns,begun,now;
+    uint64_t limit=p->spin_ns;
     p->spinning=1;p->direct.spins++;
     int rc=unlock(p,AIOS_OK);if(rc!=AIOS_OK)return rc;
-    int heard=0;
-    if(p->platform.monotonic_ns(p->platform.context,&begun)==0) {
-        /* Bounded in looks as well, should the clock stand still. */
-        for(uint64_t looks=0;!heard && looks<=limit;looks+=16) {
-            for(int i=0;i<16 && !heard;i++)
-                heard=atomic_load_explicit(&p->bell,memory_order_acquire)!=bell;
-            if(p->platform.monotonic_ns(p->platform.context,&now)!=0 || now-begun>=limit)break;
-        }
-    }
+    int heard=aios_bell_watch(&p->platform,&p->bell,bell,limit);
     rc=lock(p);if(rc!=AIOS_OK)return rc;
     p->spinning=0;p->direct.spin_hits+=(uint64_t)heard;
-    if(heard)p->misses=0;
-    else {if(p->misses<SPIN_BACKOFF)p->misses++;p->skips=(1u<<p->misses)-2;}
+    aios_looking_done(&p->looking,heard);
     return AIOS_OK;
 }
 static void worker(void *argument) {
@@ -435,8 +436,7 @@ static void worker(void *argument) {
         } else if(p->stopping)break;
         else if(p->spin_ns && !spent && !p->spinning && p->open_lanes && !p->stalled) {
             spent=1;
-            if(p->skips)p->skips--;
-            else if(spin(p)!=AIOS_OK)return;
+            if(aios_looking_due(&p->looking) && spin(p)!=AIOS_OK)return;
         } else {
             p->stats.workers_parked++;
             int rc=p->ops.cond_wait(p->ops.context,p->work,p->mutex);
@@ -682,7 +682,7 @@ int aios_pool_execute(aios_pool *p,const aios_task *t,int *code) {
 int aios_pool_set_spin(aios_pool *p,uint64_t max_ns) {
     if(max_ns>AIOS_POOL_SPIN_MAX)return AIOS_INVALID;
     int rc=enter(p);if(rc!=AIOS_OK)return rc;
-    p->spin_ns=max_ns;p->misses=p->skips=0;
+    p->spin_ns=max_ns;p->looking=(aios_looking){0,0};
     return unlock(p,AIOS_OK);
 }
 int aios_pool_set_lock(aios_pool *p,aios_pool_lock take) {

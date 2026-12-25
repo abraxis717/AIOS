@@ -55,7 +55,9 @@ int aios_control_create(const aios_thread_ops *,const aios_control_config *,
  * AIOS_INVALID: the service has its own thread. */
 int aios_control_step(aios_control *);
 /* Sample now rather than at the end of the interval, for instance after the host
- * announced pressure. Requests while one is pending merge. */
+ * announced pressure or the first context was admitted. Requests while one is pending
+ * merge. If the source has no new measurement yet, it is asked again a few times at a
+ * quarter of the interval. */
 int aios_control_poke(aios_control *);
 
 typedef enum {
@@ -89,6 +91,31 @@ typedef struct {
 } aios_control_stats;
 int aios_control_get_stats(aios_control *,aios_control_stats *);
 
+/* For whoever did not create the service: a component that shares the runtime, or an
+ * application whose runtime aios_instance_open has made. Being told replaces asking
+ * the host, or the authority again and again.
+ *
+ * reclaim: as in aios_control_config, after that one. changed: the publication just
+ * made differs from the one before in the number of lanes or in whether contexts and
+ * memory are granted at all; the first publication after aios_control_listen is
+ * always reported. A listener is told of the latest state, not of every one.
+ *
+ * Both are optional but not both absent, are called by the servicing thread, one
+ * listener after another, with no AIOS lock held, and should return soon: the next
+ * sample waits for them. They may call anything but aios_control_destroy and
+ * aios_control_step. */
+typedef struct {
+    void (*reclaim)(void *user,const aios_reclaim_request *);
+    void (*changed)(void *user,const aios_entitlement *);
+    void *user;
+} aios_control_listener_config;
+typedef struct aios_control_listener aios_control_listener;
+#define AIOS_CONTROL_LISTENERS 64      /* at once; more are AIOS_REFUSED */
+int aios_control_listen(aios_control *,const aios_control_listener_config *,aios_control_listener **);
+/* AIOS_OK: it is not running and will not be called again. AIOS_BUSY: it is being
+ * called at this moment, perhaps by the caller itself; call again. */
+int aios_control_unlisten(aios_control_listener *);
+
 /* How the service spends the time between samples. Zero or NULL turns each part
  * off, and all of them are off after aios_control_create. */
 typedef struct {
@@ -117,7 +144,7 @@ typedef struct {
 } aios_control_pace_stats;
 int aios_control_get_pace_stats(aios_control *,aios_control_pace_stats *);
 /* Stops and joins the thread. Publishes nothing: the grant in force lasts until
- * it expires, so accepted work may still drain. */
+ * it expires, so accepted work may still drain. AIOS_BUSY while a listener is left. */
 int aios_control_destroy(aios_control *);
 #ifdef __cplusplus
 }

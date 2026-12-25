@@ -13,6 +13,7 @@
 #include "aios/memory.h"
 #include "aios/pool.h"
 #include "aios/resource.h"
+#include "aios/service.h"
 #include "support/aios_test.h"
 #include <stddef.h>
 
@@ -51,6 +52,7 @@ SIZE(aios_control_stats,264);
 SIZE(aios_external,24);SIZE(aios_external_stats,48);
 SIZE(aios_control_pace,40);SIZE(aios_control_pace_stats,72);AT(aios_control_pace,look,24);
 AT(aios_control_stats,sampling,136);AT(aios_control_stats,phase,256);
+SIZE(aios_control_listener_config,24);      /* S9 */
 /* Added in S5. */
 SIZE(aios_request,24);SIZE(aios_async_config,24);SIZE(aios_request_spec,144);
 AT(aios_request_spec,after,48);
@@ -64,6 +66,11 @@ SIZE(aios_message,64);AT(aios_message,reference,40);
 SIZE(aios_publication_config,40);
 SIZE(aios_port_info,96);AT(aios_port_info,kind,72);
 SIZE(aios_exchange_stats,112);AT(aios_exchange_stats,messages_queued,96);
+/* Added in S9; aios_control_listener_config is with S4. */
+SIZE(aios_service_state,24);SIZE(aios_service_info,176);AT(aios_service_info,protocol,128);
+AT(aios_service_info,capabilities,144);SIZE(aios_client_config,32);SIZE(aios_client_event,40);
+AT(aios_client_event,data,24);SIZE(aios_peer,24);SIZE(aios_call_info,96);AT(aios_call_info,request,64);
+SIZE(aios_service_config,112);AT(aios_service_config,serve,72);SIZE(aios_service_stats,112);
 #endif
 _Static_assert(AIOS_ABI_VERSION==1u,"ABI version");
 _Static_assert(AIOS_OK==0 && AIOS_REFUSED==1 && AIOS_BUSY==2 && AIOS_INVALID==-1 &&
@@ -79,6 +86,10 @@ _Static_assert(AIOS_MEMORY_SHARED_IMMUTABLE==0 && AIOS_MEMORY_PRIVATE_CONTEXT==1
                AIOS_MEMORY_COMMUNICATION==4 && AIOS_MEMORY_CLASSES==4,"memory classes");
 _Static_assert(AIOS_TASK_DONE==0 && AIOS_TASK_DEFER==1 && AIOS_TASK_YIELD==2 &&
                AIOS_TASK_COMPLETED==0 && AIOS_TASK_FAILED==1 && AIOS_TASK_CANCELLED==2,"task values");
+_Static_assert(AIOS_SERVICE_PROTOCOL==1u && AIOS_CLIENT_PIECE==1 && AIOS_CLIENT_END==2 && AIOS_CLIENT_STATE==3 &&
+               AIOS_CALL_DONE==0 && AIOS_CALL_FAILED==1 && AIOS_CALL_CANCELLED==2 && AIOS_CALL_EXPIRED==3 &&
+               AIOS_CALL_REFUSED==4 && AIOS_CALL_LOST==5 && AIOS_SERVICE_READY==1 && AIOS_SERVICE_WAITING==2 &&
+               AIOS_SERVICE_CLOSING==3,"service values");
 
 int main(void) {
     /* The optional POSIX adapter fills every operation. */

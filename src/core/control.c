@@ -6,6 +6,13 @@
 #include <string.h>
 
 #define NEVER UINT64_MAX
+struct aios_control_listener {
+    aios_control *control;aios_control_listener *next;
+    aios_control_listener_config config;
+    uint64_t told;                            /* version of the entitlement; 0: none */
+    int active;                               /* being called: stays in the list */
+};
+#define EARLY 8                           /* asks again soon at most this often */
 struct aios_control {
     aios_platform platform;void *mutex;
     aios_thread_ops ops;void *wake,*thread;
@@ -14,11 +21,13 @@ struct aios_control {
     int threaded,stopping,poked,cycling;      /* under the lock */
     aios_control_stats stats;                 /* under the lock */
     aios_control_pace wanted;aios_control_pace_stats paced;            /* the same */
+    aios_control_listener *listeners;uint32_t listening;               /* the same */
 
     aios_control_stats work;
     aios_control_pace pace;aios_control_pace_stats pacing;
     uint64_t acquisitions;                    /* as of the latest cycle */
     int executing;                            /* something ran since the one before */
+    int asked;uint32_t early;                 /* somebody waits for this sample; how often there was none yet */
     uint64_t allocations,quiet_since;         /* no allocation since then */
     uint64_t newest;                          /* time of the latest sample published */
     uint64_t expires;                         /* of the grant in force; NEVER: none */
@@ -27,6 +36,7 @@ struct aios_control {
     int memory_short;                         /* by the latest publication */
     uint64_t refused;                         /* allocation refusals seen so far */
     uint64_t demanded;                        /* memory shortages the FMS has counted */
+    aios_entitlement current;uint64_t version;                /* the latest, and its changes */
 };
 static int lock(aios_control *c) {
     return c->platform.mutex_lock(c->platform.context,c->mutex)==0?AIOS_OK:AIOS_INTERNAL;
@@ -41,6 +51,31 @@ static uint64_t clock(aios_control *c) {
 static void record(aios_control_latency *l,uint64_t from,uint64_t to) {
     l->last_ns=to>from?to-from:0;l->count++;
     if(l->last_ns>l->max_ns)l->max_ns=l->last_ns;
+}
+
+/* Tells the listeners of a request (NULL: of the entitlement in force, those that do
+   not know it). One in the middle of its call stays in the list, so that the way on
+   is still there afterwards. Returns how many were told. */
+static uint32_t tell(aios_control *c,const aios_reclaim_request *r) {
+    uint32_t told=0;
+    if(lock(c)!=AIOS_OK)return 0;
+    for(aios_control_listener *l=c->listeners;l;l=l->next) {
+        if(r?!l->config.reclaim:!l->config.changed || l->told==c->version)continue;
+        l->active=1;told++;
+        if(!r)l->told=c->version;
+        if(unlock(c,AIOS_OK)!=AIOS_OK)return told;
+        if(r)l->config.reclaim(l->config.user,r);
+        else l->config.changed(l->config.user,&c->current);
+        if(lock(c)!=AIOS_OK)return told;
+        l->active=0;
+    }
+    (void)unlock(c,AIOS_OK);
+    return told;
+}
+static void ask(aios_control *c,uint64_t bytes,uint32_t cause) {
+    aios_reclaim_request r={c->work.requests+1,bytes,cause,c->work.lanes};
+    if(c->config.reclaim)c->config.reclaim(c->config.user,&r);
+    if(tell(c,&r) || c->config.reclaim)c->work.requests++;
 }
 
 /* Hands evidence, or its absence, to the FMS and notes what it published. */
@@ -73,11 +108,11 @@ static void publish(aios_control *c,const aios_resource_sample *s) {
         ((warned || critical) && (status.reason==AIOS_FMS_PRESSURE || status.reason==AIOS_FMS_CONTRACTED)));
     w->phase=status.reason==AIOS_FMS_GRANTED || status.reason==AIOS_FMS_ADMISSION_ONLY?AIOS_CONTROL_STEADY:
         status.reason==AIOS_FMS_RECOVERING?AIOS_CONTROL_RECOVERING:AIOS_CONTROL_CONTRACTED;
-    if(c->memory_short && c->config.reclaim) {
-        aios_reclaim_request r={++w->requests,demand.reclaim_bytes,
-            w->lanes?AIOS_RECLAIM_WARNING:AIOS_RECLAIM_CRITICAL,w->lanes};
-        c->config.reclaim(c->config.user,&r);
-    }
+    if(!c->version || w->lanes!=before || e.drain!=c->current.drain ||
+       !e.resident_ceiling!=!c->current.resident_ceiling)c->version++;
+    c->current=e;
+    (void)tell(c,NULL);
+    if(c->memory_short)ask(c,demand.reclaim_bytes,w->lanes?AIOS_RECLAIM_WARNING:AIOS_RECLAIM_CRITICAL);
 }
 static void observe(aios_control *c) {
     aios_control_stats *w=&c->work;
@@ -86,13 +121,13 @@ static void observe(aios_control *c) {
     int rc=c->config.sample(c->config.source,&s);
     uint64_t now=clock(c);
     record(&w->sampling,t0,now);
-    if(rc==AIOS_BUSY)w->waiting++;
+    if(rc==AIOS_BUSY){w->waiting++;c->early=c->asked?c->early+1:0;}
     else if(rc!=AIOS_OK) {
-        w->failures++;
+        w->failures++;c->early=0;
         publish(c,NULL);
         return;
     } else {
-        w->samples++;
+        w->samples++;c->early=s.quality==AIOS_SAMPLE_PENDING?c->early+1:0;
         if(s.quality==AIOS_SAMPLE_FRESH && s.timestamp_ns && s.timestamp_ns<=c->newest) {
             /* Seeing the same measurement again is not evidence of anything. */
             if(s.timestamp_ns==c->newest)w->duplicates++;else w->out_of_order++;
@@ -121,10 +156,7 @@ static void exhaustion(aios_control *c) {
     /* Idle scratch may be all that is missing. Lanes make it again on demand. */
     if(c->pool)(void)aios_pool_trim(c->pool);
     c->work.exhaustions++;
-    if(c->config.reclaim) {
-        aios_reclaim_request r={++c->work.requests,0,AIOS_RECLAIM_EXHAUSTED,c->work.lanes};
-        c->config.reclaim(c->config.user,&r);
-    }
+    ask(c,0,AIOS_RECLAIM_EXHAUSTED);
 }
 /* Whatever the lower ceiling left behind, in order: tickets, scratch, pages. */
 static void follow(aios_control *c) {
@@ -184,6 +216,10 @@ static int cycle(aios_control *c) {
 }
 static uint64_t interval(aios_control *c) {
     uint64_t i=c->config.interval_ns;
+    /* A source that needs a moment more was asked too early, not in vain. Not for ever: one
+       that never has anything to say is asked at the usual pace. */
+    c->asked=c->early && c->early<=EARLY;
+    if(c->asked)return i/4+1;
     if(c->pace.idle_interval_ns<=i || c->executing || c->work.phase!=AIOS_CONTROL_STEADY)return i;
     c->pacing.stretched++;
     return c->pace.idle_interval_ns;
@@ -222,7 +258,7 @@ static void service(void *argument) {
             if(c->pace.look && look_at!=NEVER) {
                 if(spent>=look_at) {
                     uint64_t next;
-                    if(look(c,&next))break;
+                    if(look(c,&next)){c->asked=1;break;}
                     look_at=next<NEVER-spent?spent+next:NEVER-1;
                     continue;
                 }
@@ -236,6 +272,7 @@ static void service(void *argument) {
             int stop=c->stopping || rc<0,poked=c->poked;
             c->poked=0;
             if(unlock(c,AIOS_OK)!=AIOS_OK || stop)return;
+            if(poked)c->asked=1;
             if(poked || clock(c)>=c->expires)break;
             if(rc==1)waited+=pause;
             if(!c->following)continue;
@@ -260,6 +297,33 @@ int aios_control_get_pace_stats(aios_control *c,aios_control_pace_stats *out) {
     int rc=lock(c);if(rc!=AIOS_OK)return rc;
     *out=c->paced;
     return unlock(c,AIOS_OK);
+}
+
+int aios_control_listen(aios_control *c,const aios_control_listener_config *config,aios_control_listener **out) {
+    if(out)*out=NULL;
+    if(!c || !config || !out || (!config->reclaim && !config->changed))return AIOS_INVALID;
+    aios_control_listener *l=AIOS_CALLOC(1,sizeof(*l));if(!l)return AIOS_NOMEM;
+    l->control=c;l->config=*config;
+    int rc=lock(c);
+    if(rc==AIOS_OK) {
+        if(c->stopping || c->listening>=AIOS_CONTROL_LISTENERS)rc=AIOS_REFUSED;
+        else {l->next=c->listeners;c->listeners=l;c->listening++;*out=l;}
+        rc=unlock(c,rc);
+    }
+    if(!*out)AIOS_FREE(l);
+    return rc;
+}
+int aios_control_unlisten(aios_control_listener *l) {
+    if(!l)return AIOS_INVALID;
+    aios_control *c=l->control;
+    int rc=lock(c);if(rc!=AIOS_OK)return rc;
+    if(l->active)return unlock(c,AIOS_BUSY);
+    aios_control_listener **at=&c->listeners;
+    while(*at!=l)at=&(*at)->next;
+    *at=l->next;c->listening--;
+    rc=unlock(c,AIOS_OK);
+    AIOS_FREE(l);
+    return rc;
 }
 
 int aios_control_step(aios_control *c) {
@@ -338,7 +402,7 @@ fail:
 int aios_control_destroy(aios_control *c) {
     if(!c)return AIOS_INVALID;
     int rc=lock(c);if(rc!=AIOS_OK)return rc;
-    if(c->cycling)return unlock(c,AIOS_BUSY);
+    if(c->cycling || c->listeners)return unlock(c,AIOS_BUSY);
     c->stopping=1;
     if(c->threaded && c->ops.cond_signal(c->ops.context,c->wake)!=0)rc=AIOS_INTERNAL;
     rc=unlock(c,rc);if(rc!=AIOS_OK)return rc;

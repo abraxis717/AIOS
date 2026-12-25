@@ -9,6 +9,7 @@
     "extra": {},
     "answer": "/choices/0/message/content",
     "delta": "/choices/0/delta/content",
+    "progress": "/progress",
     "stream": true,
     "connect_timeout_ms": 5000,
     "idle_timeout_ms": 60000

@@ -1,11 +1,13 @@
-// Talks to one conversational service over HTTP, on a local TCP port or a Unix
-// socket. Knows no window. Nothing is kept, logged or sent anywhere else.
+// Talks to one conversational service: over HTTP, on a local TCP port or a Unix socket,
+// or to a local service of AIOS by its name. Knows no window. Nothing is kept, logged or sent anywhere else.
 #pragma once
+#include <QHash>
 #include <QJsonObject>
 #include <QTimer>
 #include <QUrl>
 
 class ChatTransport;
+class ChatTransportDetail;
 struct ChatMessage { bool mine; QString text; };
 class ChatAdapter : public QObject {
     Q_OBJECT
@@ -25,6 +27,7 @@ public:
     QByteArray body(const QList<ChatMessage> &) const;
 signals:
     void piece(const QString &text);
+    void progress(const QString &words);     // what the service is doing meanwhile; one line
     void finished();
     void failed(const QString &why);         // pieces that came before stay valid
     void stopped();
@@ -36,9 +39,11 @@ private:
     void end(const QString &error);
     bool line(const QByteArray &);           // one JSON document of a stream; false ends it with failure_
     QJsonObject service_;
-    QString problem_, failure_, socket_;
+    QString problem_, failure_, socket_, module_;
     QUrl url_;
-    ChatTransport *transport_ = nullptr;
+    ChatTransport *transport_ = nullptr;     // of the module in use
+    ChatTransportDetail *detail_ = nullptr;
+    QHash<QString, ChatTransport *> loaded_;
     quint64 turn_ = 0;
     QTimer limit_;
     QByteArray buffer_;

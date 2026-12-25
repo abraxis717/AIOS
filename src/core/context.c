@@ -7,10 +7,11 @@
 
 typedef struct {
     aios_registry *registry;aios_memory *memory;aios_directory *directory;aios_exchange *exchange;
+    int idle;                              /* a control service, and not one lane granted */
 } services;
 static int attached(aios_authority *a,services *s) {
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-    *s=(services){a->registry,a->memory,a->directory,a->exchange};
+    *s=(services){a->registry,a->memory,a->directory,a->exchange,a->control && !a->publication.lane_ceiling};
     return aios_authority_unlock(a,s->registry?AIOS_OK:AIOS_INVALID);
 }
 int aios_context_admit(aios_authority *a,const aios_context_config *c,aios_drone *out) {
@@ -30,6 +31,12 @@ int aios_context_admit(aios_authority *a,const aios_context_config *c,aios_drone
         }
     }
     if(rc==AIOS_OK)*out=d;
+    /* Lanes are granted for contexts that exist, with the next sample. This may be the first
+       one, and its work should not wait until that is due. The lock keeps the service. */
+    if(rc==AIOS_OK && s.idle && aios_authority_lock(a)==AIOS_OK) {
+        if(a->control)(void)aios_control_poke(a->control);
+        (void)aios_authority_unlock(a,AIOS_OK);
+    }
     return rc;
 }
 int aios_context_retire(aios_authority *a,aios_drone d) {
@@ -53,6 +60,18 @@ int aios_context_retire(aios_authority *a,aios_drone d) {
     if(rc==AIOS_OK && s.memory)rc=aios_memory_context_drop(s.memory,d);
     int u=aios_registry_end_retire(s.registry,d,rc==AIOS_OK);
     return rc==AIOS_OK?u:rc;
+}
+static int state(aios_authority *a,aios_drone d,void *const *set,void **get) {
+    if(!a)return AIOS_INVALID;
+    services s;
+    int rc=attached(a,&s);
+    return rc==AIOS_OK?aios_registry_state(s.registry,d,set,get):rc;
+}
+int aios_context_set_state(aios_authority *a,aios_drone d,void *p){return state(a,d,&p,NULL);}
+int aios_context_get_state(aios_authority *a,aios_drone d,void **out) {
+    if(!out)return AIOS_INVALID;
+    *out=NULL;
+    return state(a,d,NULL,out);
 }
 int aios_context_get_status(aios_authority *a,aios_drone d,aios_context_status *out) {
     if(out)memset(out,0,sizeof(*out));

@@ -18,6 +18,14 @@ for work for a bounded time after each run, which cut the first to about 1.3 µs
 when requests followed each other directly. It is off by default. It never runs
 while no lane is open.
 
+`aios_async_set_spin` is the same for the thread that takes completions, and matters
+as much: without it a worker wakes the application after every callback, and with
+callbacks of a few microseconds both spend their time on that. One application
+thread that submitted the next step for each completion got 90,000 steps/s through one
+lane without it and 275,000 with it; from the end of a callback to the application
+took 1.1 µs instead of 13. An instance sets both from `execution.spin_us`
+([integration-performance.md](integration-performance.md)).
+
 Persistent execution is what the pool always does: its workers live as long as it
 does, and are independent of the number of contexts.
 

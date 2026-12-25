@@ -1,9 +1,10 @@
 /* aiosctl: diagnostics for the AIOS runtime.
  *
- * It keeps three things apart: the host, runtime instances in other processes
- * (which it can only see if they serve diagnostics), and itself. */
+ * It keeps four things apart: the host, runtime instances in other processes (which
+ * it can only see if they serve diagnostics), local services, and itself. */
 #define _GNU_SOURCE
 #include "aios/instance.h"
+#include "aios/service.h"
 #include "aios/version.h"
 #include "../src/service/json.h"
 #include <dirent.h>
@@ -37,15 +38,21 @@ static int usage(FILE *f) {
           "  status [NAME]                which there are, and what they may do\n"
           "  contexts | lanes | memory [NAME]\n"
           "  snapshot [NAME]              everything, as JSON\n"
+          "Local services, offered by your own processes to one another\n"
+          "  services                     which there are, and how they are\n"
+          "  service NAME                 connects, and says what it is, what it allows, how it is\n"
+          "  call NAME OPERATION [TEXT]   one call; OPERATION is a number; the answer goes to the output\n"
           "Profiles\n"
           "  config list\n"
           "  config show [PROFILE]        effective values\n"
           "  config validate FILE...\n"
           "Trying it out\n"
           "  demo [--profile P] [--seconds N]   an instance inside aiosctl itself,\n"
-          "                               with made-up work, visible to the commands above\n\n"
-          "NAME is the instance's name, or name.pid if several share it. PROFILE is a name or a file.\n"
-          "Exit status: 0 good, 1 failed, 2 wrong usage, 3 no such instance.\n",f);
+          "                               with made-up work, visible to the commands above,\n"
+          "                               and the service \"demo\", whose operation 1 is an echo\n\n"
+          "NAME of an instance is its name, or name.pid if several share it; NAME of a service is\n"
+          "its name or the path of its socket. PROFILE is a name or a file.\n"
+          "Exit status: 0 good, 1 failed, 2 wrong usage, 3 no such instance or service.\n",f);
     return f==stdout?OK:USAGE;
 }
 static void size_text(double b,char *out,size_t n) {
@@ -183,6 +190,88 @@ static int snapshot(const char *name) {
     (void)close(fd);return OK;
 }
 
+/* --- local services -------------------------------------------------------------- */
+static const char *condition(uint32_t c) {
+    return c==AIOS_SERVICE_READY?"ready":c==AIOS_SERVICE_WAITING?"waiting for capacity":c==AIOS_SERVICE_CLOSING?"closing":"unknown";
+}
+static aios_client *reach(const char *name,uint64_t within,int *rc,char *why,size_t n) {
+    aios_client *k=NULL;
+    *rc=aios_client_connect(&(aios_client_config){.service=name,.timeout_ns=within},&k,why,n);
+    return k;
+}
+static int by_name(const void *a,const void *b){return strcmp(a,b);}
+static int services(void) {
+    const char *r=getenv("XDG_RUNTIME_DIR");char directory[256],name[64][AIOS_SERVICE_NAME_MAX+1];size_t n=0;
+    DIR *d=r && *r=='/' && snprintf(directory,sizeof(directory),"%s/aios/services",r)<(int)sizeof(directory)?opendir(directory):NULL;
+    for(struct dirent *e;d && n<64 && (e=readdir(d));) {
+        size_t length=strlen(e->d_name);
+        if(length<6 || length-5>AIOS_SERVICE_NAME_MAX || strcmp(e->d_name+length-5,".sock"))continue;
+        memcpy(name[n],e->d_name,length-5);name[n++][length-5]=0;
+    }
+    if(d)(void)closedir(d);
+    qsort(name,n,sizeof(name[0]),by_name);
+    size_t shown=0;
+    for(size_t i=0;i<n;i++) {
+        char why[200];int rc;aios_service_info f;
+        aios_client *k=reach(name[i],2000*MS,&rc,why,sizeof(why));
+        /* Only the remains of a process: whoever takes the name next removes them. */
+        if(rc==AIOS_REFUSED && !strncmp(why,"no service answers",18))continue;
+        if(!shown++)printf("%-20s %-22s %-12s %s\n","NAME","STATE","CONNECTIONS","TITLE");
+        if(!k){printf("%-20s %s\n",name[i],why);continue;}
+        (void)aios_client_describe(k,&f);(void)aios_client_close(k);
+        char c[32];(void)snprintf(c,sizeof(c),"%u of %u",f.state.connections-1,f.state.connection_limit);
+        printf("%-20s %-22s %-12s %s\n",name[i],condition(f.state.condition),c,f.title);
+    }
+    if(shown)return OK;
+    puts("No local service answers. Services belong to applications that offer them (aios/service.h).");
+    return NO_INSTANCE;
+}
+static int service(const char *name) {
+    char why[300];int rc;aios_service_info f;aios_client_event e;
+    uint64_t from=now_ns();
+    aios_client *k=reach(name,5000*MS,&rc,why,sizeof(why));
+    if(!k){fprintf(stderr,"%s\n",why);return NO_INSTANCE;}
+    const double greeting=(double)(now_ns()-from)/1e6;
+    (void)aios_client_describe(k,&f);
+    from=now_ns();
+    rc=aios_client_ask(k);if(rc==AIOS_OK)rc=aios_client_next(k,2000*MS,&e);
+    const double asking=(double)(now_ns()-from)/1e6;
+    if(rc==AIOS_OK && e.type==AIOS_CLIENT_STATE)f.state=*(const aios_service_state*)e.data;
+    (void)aios_client_close(k);
+    printf("%s  (%s)\n",f.name,f.title);
+    printf("  %-26s version %u; this tool speaks 1 to %u\n","Protocol",f.protocol,AIOS_SERVICE_PROTOCOL);
+    printf("  %-26s %s\n","Software",f.software);
+    printf("  %-26s %s, %u lanes granted\n","State",rc==AIOS_OK?condition(f.state.condition):"does not answer",f.state.lanes);
+    printf("  %-26s %u of %u, this one included\n","Connections",f.state.connections,f.state.connection_limit);
+    printf("  %-26s %u unfinished, at most %u per connection\n","Calls",f.state.calls,f.calls);
+    show_size("Longest message",f.message_bytes);
+    printf("  %-26s 0x%llx\n","Capabilities",(unsigned long long)f.capabilities);
+    printf("  %-26s %.2f ms to connect, %.2f ms to answer\n","Time",greeting,asking);
+    return rc==AIOS_OK?OK:FAILED;
+}
+static int call(int n,char **a) {
+    char why[300],*end;int rc;aios_client_event e;uint64_t id;
+    if(n<2 || n>3)return usage(stderr);
+    errno=0;const unsigned long long operation=strtoull(a[1],&end,0);
+    if(!*a[1] || *end || errno || operation>UINT32_MAX)return usage(stderr);
+    aios_client *k=reach(a[0],5000*MS,&rc,why,sizeof(why));
+    if(!k){fprintf(stderr,"%s\n",why);return NO_INSTANCE;}
+    rc=aios_client_call(k,(uint32_t)operation,n==3?a[2]:NULL,n==3?strlen(a[2]):0,5000*MS,&id);
+    while(rc==AIOS_OK && (rc=aios_client_next(k,UINT64_MAX,&e))==AIOS_OK) {
+        /* Kind 0 is the answer proper; whatever else a service sends goes beside it. */
+        if(e.type==AIOS_CLIENT_PIECE && !e.kind)(void)fwrite(e.data,1,e.bytes,stdout);
+        else if(e.type==AIOS_CLIENT_PIECE)fprintf(stderr,"[%u] %.*s\n",e.kind,(int)(e.bytes<200?e.bytes:200),(const char*)e.data);
+        else if(e.type==AIOS_CLIENT_END)break;
+    }
+    (void)aios_client_close(k);
+    if(rc!=AIOS_OK){fprintf(stderr,"the call was not possible: status %d\n",rc);return FAILED;}
+    if(e.outcome==AIOS_CALL_DONE)return OK;
+    static const char *const how[]={"","failed","was cancelled","took too long","was refused","is lost: the service has gone"};
+    (void)fflush(stdout);
+    fprintf(stderr,"the call %s (code %d)\n",e.outcome<=AIOS_CALL_LOST?how[e.outcome]:"ended",e.code);
+    return FAILED;
+}
+
 /* --- the host ------------------------------------------------------------------ */
 static const char *pressure(aios_pressure p) {
     return p==AIOS_PRESSURE_NORMAL?"normal":p==AIOS_PRESSURE_WARNING?"warning":p==AIOS_PRESSURE_CRITICAL?"critical":"unknown";
@@ -318,16 +407,32 @@ static int work(void *user,aios_lane_view *v) {
     for(size_t i=0;i<n;i++)*sum+=w[i];
     v->operations=1;return AIOS_TASK_DONE;
 }
+static int echo(void *user,aios_call *q,aios_lane_view *v) {
+    aios_call_info c;uint32_t piece;(void)user;(void)v;
+    int rc=aios_call_describe(q,&c);
+    if(rc!=AIOS_OK || aios_call_piece_bytes(q,&piece)!=AIOS_OK)return AIOS_INVALID;
+    if(c.operation!=1)return AIOS_INVALID;
+    if(c.bytes>piece)return AIOS_OVERFLOW;                /* it asked for shorter pieces than it sends */
+    rc=aios_call_answer(q,0,c.data,c.bytes);
+    return rc==AIOS_BUSY?AIOS_TASK_DEFER:rc;
+}
 /* Runs made-up work until the time is over, a signal comes, or limit runs are done. */
-static int exercise(const aios_profile *profile,uint64_t for_ns,uint64_t limit,uint64_t *done) {
-    aios_instance *i;aios_instance_parts p;*done=0;
+static int exercise(const aios_profile *profile,uint64_t for_ns,uint64_t limit,int serve,uint64_t *done) {
+    aios_instance *i;aios_instance_parts p;aios_service *offered=NULL;*done=0;
     int rc=aios_instance_open(profile,&i);if(rc!=AIOS_OK)return rc;
     (void)aios_instance_get(i,&p);
     if(profile->diagnostics && !p.diagnostics) {
         puts("It is not visible to other programs: no usable runtime directory (XDG_RUNTIME_DIR).");(void)fflush(stdout);
     }
+    if(serve) {
+        const aios_service_config s={.name="demo",.title="Echo service of aiosctl demo",.connections=2,.message_bytes=4096,.serve=echo};
+        int off=aios_service_create(&p,&s,&offered);
+        if(off!=AIOS_OK)printf("The service \"demo\" is not offered: %s.\n",off==AIOS_BUSY?"another process has the name":"no usable runtime directory, or no memory");
+        (void)fflush(stdout);
+    }
     static uint64_t sums[64];aios_drone c[64];
-    uint32_t want=profile->contexts<8?profile->contexts:8,n=0;uint64_t end=now_ns()+for_ns;
+    const uint32_t mine=profile->contexts>2*(uint32_t)serve?profile->contexts-2*(uint32_t)serve:1;
+    uint32_t want=mine<8?mine:8,n=0;uint64_t end=now_ns()+for_ns;
     while(!stop && now_ns()<end && *done<limit) {
         if(n<want && aios_context_admit(p.authority,&(aios_context_config){profile->context_bytes/2},&c[n])==AIOS_OK){n++;continue;}
         aios_request_spec r;memset(&r,0,sizeof(r));aios_request id;
@@ -340,6 +445,7 @@ static int exercise(const aios_profile *profile,uint64_t for_ns,uint64_t limit,u
             for(uint32_t k=0;k<got;k++)if(d[k].outcome==AIOS_TASK_COMPLETED)++*done;
         if(limit==UINT64_MAX)rest(20*MS);
     }
+    if(offered)rc=aios_service_close(offered,1,10000*MS);
     /* Whatever is still queued is cancelled, taken, and only then the contexts go. */
     (void)aios_async_close(p.async,AIOS_POOL_CANCEL);
     aios_async_stats s;
@@ -363,7 +469,7 @@ static int demo(int n,char **a) {
     printf("Instance \"demo\" in this process (%ld), for %.0f s. Its work is made up.\n",(long)getpid(),seconds);
     (void)fflush(stdout);
     signal(SIGINT,on_signal);signal(SIGTERM,on_signal);
-    uint64_t done;int rc=exercise(&p,(uint64_t)(seconds*1e9),UINT64_MAX,&done);
+    uint64_t done;int rc=exercise(&p,(uint64_t)(seconds*1e9),UINT64_MAX,1,&done);
     printf("%llu runs, closed %s\n",(unsigned long long)done,rc==AIOS_OK?"cleanly":"with an error");
     return rc==AIOS_OK?OK:FAILED;
 }
@@ -393,7 +499,7 @@ static int doctor(void) {
     puts("Runtime (a test instance inside aiosctl)");
     aios_profile p;aios_profile_defaults(&p);strcpy(p.name,"doctor");p.sample_interval_ns=100*MS;
     p.host_reserve_bytes=0;p.diagnostics=0;
-    uint64_t done;rc=exercise(&p,10000*MS,100,&done);
+    uint64_t done;rc=exercise(&p,10000*MS,100,0,&done);
     (void)snprintf(t,sizeof(t),"%llu callbacks",(unsigned long long)done);
     result(done>=100,"Admission and execution",done>=100?t:"not permitted within 10 s: the host is busy or short of memory");
     (void)snprintf(t,sizeof(t),"status %d",rc);
@@ -407,7 +513,10 @@ int main(int n,char **a) {
     if(!strcmp(c,"help") || !strcmp(c,"--help") || !strcmp(c,"-h"))return usage(stdout);
     if(!strcmp(c,"config"))return config(n-2,a+2);
     if(!strcmp(c,"demo"))return demo(n-2,a+2);
+    if(!strcmp(c,"call"))return call(n-2,a+2);
     if(n>3)return usage(stderr);
+    if(!strcmp(c,"services") && !name)return services();
+    if(!strcmp(c,"service") && name)return service(name);
     if(!strcmp(c,"version") || !strcmp(c,"--version")) {
         printf("aiosctl %s\nlibaios %s, ABI %u%s\n",AIOS_VERSION_STRING,aios_version(),aios_abi_version(),
                aios_abi_version()==AIOS_ABI_VERSION?"":" (built for another ABI)");

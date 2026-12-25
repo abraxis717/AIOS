@@ -1,6 +1,7 @@
 /* Core-private declarations. Not part of the public ABI. */
 #ifndef AIOS_CORE_INTERNAL_H
 #define AIOS_CORE_INTERNAL_H
+#include <stdatomic.h>
 #include "aios/api.h"
 #include "aios/async.h"
 #include "aios/control.h"
@@ -24,7 +25,7 @@ void AIOS_FREE(void *pointer);
 
 /* pins: work and memory the application must finish itself. holds: what runtime
    services keep for the context and aios_context_retire gives back. */
-typedef struct {uint32_t generation,pins,holds;int resident,busy,retiring;} aios_registry_entry;
+typedef struct {uint32_t generation,pins,holds;int resident,busy,retiring;void *state;} aios_registry_entry;
 struct aios_registry {
     aios_platform platform;void *mutex;aios_registry_entry *entries;
     uint32_t capacity,count;uint64_t identity;
@@ -64,8 +65,9 @@ struct aios_authority {
 };
 
 /* Lock order: async, exchange, port, directory, authority, registry, memory,
-   ledger, pool. The pool lock is a leaf: nothing else is ever locked, allocated
-   or called back while holding it. No lock is held across an application callback
+   ledger, pool. That of the control service comes after the authority's and is, like the
+   pool's, a leaf: nothing else is ever locked, allocated or called back while
+   holding it. No lock is held across an application callback
    or a memory operation of the host. The clock is read under the authority's lock
    and, for a message with a time limit, the port's. */
 int aios_authority_lock(aios_authority *);
@@ -97,6 +99,8 @@ int aios_registry_hold(aios_registry *,aios_drone);
 void aios_registry_unhold(aios_registry *,aios_drone);
 /* The same answer, changing nothing. */
 int aios_registry_check(aios_registry *,aios_drone);
+/* The application's pointer: stores *set if given, reports what is there then. */
+int aios_registry_state(aios_registry *,aios_drone,void *const *set,void **get);
 /* AIOS_BUSY while pinned or busy. Afterwards nothing can pin or hold the drone
    until end_retire, which retires it (needs no holds left) or lets it stay. */
 int aios_registry_begin_retire(aios_registry *,aios_drone);
@@ -121,6 +125,15 @@ int aios_authority_exchange(aios_authority *,const aios_ticket *old,uint32_t ope
                             uint32_t requested,aios_ticket *,uint64_t *lane_generation);
 /* Caller holds the authority lock. Lanes the publication allows; ignores expiry. */
 uint32_t aios_authority_open_lanes_locked(const aios_authority *);
+/* Looks before it sleeps, for a thread that has run out of work: watches the bell without
+   any lock for up to limit nanoseconds. 1: it rang. misses and skips are kept under the lock
+   of whoever uses this: after the first look in vain in a row the next is still tried, then
+   every third, seventh, up to one in 127, so that waiting for what comes too rarely costs
+   next to nothing. */
+typedef struct {uint32_t misses,skips;} aios_looking;
+int aios_bell_watch(const aios_platform *,const atomic_uint *bell,unsigned old,uint64_t limit);
+int aios_looking_due(aios_looking *);
+void aios_looking_done(aios_looking *,int heard);
 /* Caller holds the authority lock. Capacity may have changed. */
 void aios_pool_notify_locked(aios_pool *,uint32_t open_lanes);
 

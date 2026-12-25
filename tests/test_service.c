@@ -84,6 +84,57 @@ static void *asker(void *path) {
     for(int i=0;i<100;i++){json *j=ask(path);if(j)atomic_fetch_add(&asked,1);aios_json_free(j);}
     return NULL;
 }
+static int quick(void *user,aios_lane_view *v){atomic_fetch_add((atomic_uint*)user,1);v->operations=1;return AIOS_TASK_DONE;}
+static void heard(void *user,const aios_entitlement *e){if(e->permitted)atomic_store((atomic_uint*)user,e->lane_ceiling);}
+/* Two parts of a program that know nothing of each other but the function. */
+typedef struct {aios_instance *i;aios_instance_parts p;aios_async *own;aios_drone context;} part;
+static void join(part *x,const aios_profile *c) {
+    CHECK(aios_instance_open_shared(c,NULL,&x->i)==AIOS_OK && aios_instance_get(x->i,&x->p)==AIOS_OK);
+    MUST(aios_instance_wait(x->i,UINT64_C(60000000000))==AIOS_OK);
+    CHECK(aios_async_create(x->p.threads,&(aios_async_config){.capacity=16},x->p.pool,&x->own)==AIOS_OK);
+    CHECK(aios_context_admit(x->p.authority,&(aios_context_config){4096},&x->context)==AIOS_OK);
+}
+static void use(part *x,atomic_uint *ran) {
+    aios_request r;aios_completion c;
+    aios_request_spec q={.context=x->context,.run=quick,.user=ran,.width=1};
+    unsigned before=atomic_load(ran);
+    CHECK(aios_async_submit(x->own,&q,&r)==AIOS_OK && aios_async_wait(x->own,r,UINT64_C(60000000000),&c)==AIOS_OK);
+    CHECK(c.outcome==AIOS_TASK_COMPLETED && atomic_load(ran)==before+1);
+}
+static int leave(part *x) {
+    if(x->own)CHECK(aios_async_close(x->own,AIOS_POOL_DRAIN)==AIOS_OK && aios_async_destroy(x->own)==AIOS_OK);
+    x->own=NULL;
+    return aios_instance_close(x->i,0);
+}
+static void together(void) {
+    aios_profile c;aios_profile_defaults(&c);strcpy(c.name,"shared");c.lanes=2;c.diagnostics=0;c.sample_interval_ns=UINT64_C(100000000);
+    aios_profile other=c;other.lanes=7;
+    aios_instance *i=(aios_instance*)1;part a,b;atomic_uint ran,lanes;
+    atomic_init(&ran,0);atomic_init(&lanes,0);
+    CHECK(aios_instance_open_shared(NULL,NULL,&i)==AIOS_REFUSED && !i && aios_instance_open_shared(&c,NULL,NULL)==AIOS_INVALID);
+    c.lanes=0;CHECK(aios_instance_open_shared(&c,NULL,&i)==AIOS_INVALID && !i);c.lanes=2;
+    join(&a,&c);join(&b,&other);
+    CHECK(a.i==b.i && a.p.authority==b.p.authority && a.p.pool==b.p.pool && a.own!=b.own);
+    aios_lane_status l;CHECK(aios_authority_lanes(b.p.authority,&l)==AIOS_OK && l.capacity==2);
+    /* An instance opened the other way is not it. */
+    CHECK(aios_instance_open(&c,&i)==AIOS_OK && i!=a.i && aios_instance_close(i,0)==AIOS_OK);
+    aios_control_listener *ear;
+    CHECK(aios_control_listen(b.p.control,&(aios_control_listener_config){.changed=heard,.user=&lanes},&ear)==AIOS_OK);
+    use(&a,&ran);use(&b,&ran);
+    while(!atomic_load(&lanes))usleep(1000);
+    CHECK(atomic_load(&lanes)<=2);
+    /* The first leaves; for the second nothing changes. */
+    CHECK(aios_context_retire(a.p.authority,a.context)==AIOS_OK && leave(&a)==AIOS_OK);
+    use(&b,&ran);
+    CHECK(aios_instance_open_shared(NULL,NULL,&i)==AIOS_OK && i==b.i && aios_instance_close(i,0)==AIOS_OK);
+    /* The last finds a listener and a context left over, and nobody can join any more. */
+    CHECK(leave(&b)==AIOS_BUSY && aios_instance_open_shared(&c,NULL,&i)==AIOS_BUSY && !i);
+    while(aios_control_unlisten(ear)==AIOS_BUSY)usleep(1000);
+    CHECK(leave(&b)==AIOS_BUSY && aios_context_retire(b.p.authority,b.context)==AIOS_OK && leave(&b)==AIOS_OK);
+    CHECK(aios_instance_open_shared(NULL,NULL,&i)==AIOS_REFUSED);
+    join(&a,&c);use(&a,&ran);
+    CHECK(aios_context_retire(a.p.authority,a.context)==AIOS_OK && leave(&a)==AIOS_OK);
+}
 static void instance(const char *runtime) {
     aios_profile p;aios_profile_defaults(&p);
     strcpy(p.name,"t");p.host_reserve_bytes=0;p.sample_interval_ns=100000000;p.lanes=2;p.contexts=4;p.sample_validity_ns=UINT64_C(60000000000);
@@ -151,7 +202,7 @@ int main(void) {
     char runtime[]="/tmp/aios-test-XXXXXX";
     CHECK(mkdtemp(runtime) && setenv("XDG_RUNTIME_DIR",runtime,1)==0);
     CHECK(!strcmp(aios_version(),AIOS_VERSION_STRING) && aios_abi_version()==AIOS_ABI_VERSION);
-    layout();reader();profiles();instance(runtime);
+    layout();reader();profiles();instance(runtime);together();
     char d[64];(void)snprintf(d,sizeof(d),"%s/aios",runtime);
     CHECK(rmdir(d)==0 && rmdir(runtime)==0);           /* nothing left in it */
     SUITE_END("service");

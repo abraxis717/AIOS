@@ -759,7 +759,102 @@ def idle():
     return s
 
 
-scenarios = {f.__name__: f for f in (shell, metro, recovery, keyboard, chat, scales, idle)}
+def service():
+    """The chat with a service that runs on an AIOS runtime of its own, through everything that can happen to one."""
+    s = Session('service', files={'.config/aios/chat.json': json.dumps({'service': {'endpoint': 'service:made-up', 'connect_timeout_ms': 2000, 'idle_timeout_ms': 2000}, 'transcript': {'save': True}})})
+    program = str(pathlib.Path(__file__).with_name('chat.py'))
+    ctl = lambda *a, **k: s.run('aios-chatctl', *a, **k)
+
+    def begin():
+        p = s.start('python3', '-B', program, 'made-up')
+        s.check(p.stdout.readline() == 'service:made-up\n', 'the service is offered')
+        return p
+
+    def answers():
+        return ''.join(f.read_text() for f in sorted((s.home / 'Documents/Chat').glob('*.txt')))
+
+    def write(text):
+        s.run('xdotool', 'type', '--delay', '5', text)
+        s.key('Return')
+
+    def alive(what):
+        """The desktop goes on: it answers at once, and Start opens."""
+        longest = 0
+        for _ in range(20):
+            began = time.monotonic()
+            ok = s.state()
+            longest = max(longest, time.monotonic() - began)
+            if not ok:
+                break
+        s.metrics['longest_answer_of_the_shell_ms'] = max(s.metrics.get('longest_answer_of_the_shell_ms', 0), round(1000 * longest))
+        s.check(ok and longest < 1, f'{what}: the desktop answers within {1000 * longest:.0f} ms')
+
+    r = ctl('status')
+    s.check(r.returncode == 1 and 'not reached: no service answers' in r.stdout and 'service:made-up' in r.stdout, 'without the service, that is what the terminal says')
+    s.click(s.part('taskbar', 'chat'))
+    s.check(s.until(lambda: s.window('Chat'), 10), 'and the window opens as always')
+    write('nobody there')
+    alive('no service')
+    p = begin()
+    s.check('made-up' in s.run('aiosctl', 'services').stdout, 'it is found by its name')
+    r = ctl('status')
+    s.check(r.returncode == 0 and re.search('Made-up conversation, (ready|waiting for capacity); protocol 1', r.stdout), 'the terminal tells what it is and how it is')
+    r = ctl('send', '/progress')
+    s.check(r.returncode == 0 and r.stdout.endswith(': /progress\n') and r.stderr.count('[Part') == 3, 'progress and answer in a terminal')
+    for text, why in (('/error', 'the service refused: refused as asked'), ('/garbage', 'not JSON'), ('/empty', 'was empty'), ('/silent', 'in time')):
+        r = ctl('send', text)
+        s.check(r.returncode == 1 and why in r.stderr, f'{text} is told as what it is')
+    write('hello')
+    s.check(s.until(lambda: 'with 5 characters: hello' in answers(), 10), 'the window has the answer')
+    write('/progress')
+    time.sleep(0.05)
+    s.check(s.until(lambda: ': /progress' in answers(), 10), 'and one that takes its time')
+    s.look('chat-service')
+    # It crashes within an answer, is away, and comes back.
+    write('/slow')
+    time.sleep(0.5)
+    p.kill()
+    p.wait()
+    alive('after a crash')
+    s.look('chat-service-gone')
+    write('are you there')
+    time.sleep(0.3)
+    s.check(s.window('Chat') and 'are you there' not in answers().split('Service:')[-1], 'without it there is no answer')
+    p = begin()
+    write('back again')
+    s.check(s.until(lambda: answers().endswith('back again\n\n'), 10), 'the restarted one is used without anything else')
+    write('/crash')
+    s.check(s.until(lambda: p.poll() is not None, 10), 'a message that kills the service')
+    alive('and after that')
+    s.check(s.window('Chat'), 'does not kill the window')
+    # It hangs. Nobody else does.
+    p = begin()
+    p.send_signal(signal.SIGSTOP)
+    write('is anybody')
+    alive('while the service hangs')
+    r = ctl('test')
+    s.check(r.returncode == 1 and 'did not answer in time' in r.stderr, 'a service that hangs is no service')
+    p.send_signal(signal.SIGCONT)
+    write('awake')
+    s.check(s.until(lambda: answers().endswith('awake\n\n'), 10), 'it goes on when the service does')
+    # What the window held is given back when it closes in the middle of an answer.
+    write('/slow')
+    s.check(s.until(lambda: 'made-up' in (t := s.run('aiosctl', 'services').stdout) and '1 of 4' in t, 5), 'one connection within an answer')
+    s.key('alt+F4')
+    s.check(s.until(lambda: not s.window('Chat')), 'the window closes')
+    s.check(s.until(lambda: '0 of 4' in s.run('aiosctl', 'services').stdout, 5), 'and gives its connection back')
+    s.check(p.poll() is None and ctl('send', 'still there').returncode == 0, 'the service goes on without it')
+    # Other ways to configure it, checks included.
+    s.check(ctl('set', 'service.endpoint', 'service:../else').returncode == 1, 'a name that is none is refused')
+    s.check(ctl('set', 'service.idle_timeout_ms', '300').returncode == 0 and 'in time' in ctl('send', '/silent').stderr, 'timeouts are taken from the configuration')
+    s.check(ctl('reset').returncode == 0 and 'No service is configured' in ctl('status').stdout and ctl('validate').returncode == 0, 'and the factory setting is no service')
+    p.terminate()
+    s.check(p.wait(10) == 0, 'the service ends in order')
+    s.end()
+    return s
+
+
+scenarios = {f.__name__: f for f in (shell, metro, recovery, keyboard, chat, service, scales, idle)}
 if __name__ == '__main__':
     a = argparse.ArgumentParser()
     a.add_argument('output')

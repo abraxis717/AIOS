@@ -156,7 +156,7 @@ static void churn(void) {
     rig_open(&g,&c);rig_capacity(&g,4);
     aios_async_config a;memset(&a,0,sizeof(a));a.capacity=CAPACITY;
     CHECK(aios_async_create(&g.ops,&a,g.pool,&s)==AIOS_OK);
-    CHECK(aios_pool_set_spin(g.pool,5000)==AIOS_OK);
+    CHECK(aios_pool_set_spin(g.pool,5000)==AIOS_OK && aios_async_set_spin(s,5000)==AIOS_OK);
     CHECK(aios_pool_set_lock(g.pool,aios_posix_lock_briefly)==AIOS_OK);
     pthread_t producer[PRODUCERS],consumer[2],other[2];
     atomic_store(&producing,PRODUCERS);atomic_store(&consuming,2);
@@ -215,6 +215,7 @@ static void shutdowns(void) {
         rig_open(&g,&c);rig_capacity(&g,round%3?2:0);
         aios_async_config a;memset(&a,0,sizeof(a));a.capacity=64;
         MUST(aios_async_create(&g.ops,&a,g.pool,&s)==AIOS_OK);
+        MUST(aios_async_set_spin(s,round%2?100000:0)==AIOS_OK);
         atomic_store(&finished,0);
         aios_request r[48];
         for(uint32_t i=0;i<48;i++) {

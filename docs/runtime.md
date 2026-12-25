@@ -57,6 +57,7 @@ the next publication or completion.
 |--------|--------|------|
 | Sleep at once | default of a pool | a wake-up through the kernel, about 50 µs on the development host |
 | Look for work, then sleep | `aios_pool_set_spin(pool, max_ns)`, at most 1 ms; 20 µs in an instance | a processor for at most `max_ns` after a run |
+| Look for completions, then sleep | `aios_async_set_spin(async, max_ns)`, the same | a processor for at most `max_ns` in a wait |
 
 At most one worker of a pool looks, once after each run, without the pool's lock. If it
 looks in vain, the next chance is still taken, then every third, seventh, up to one in
