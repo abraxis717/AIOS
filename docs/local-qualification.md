@@ -41,6 +41,23 @@ cmake -DPHASE=AIOS_LOCAL_ARCH -P qualification/qualify.cmake
 A sanitizer runtime that is not installed makes its arm `BLOCKED` and the status
 `PARTIAL`; it is never counted as a pass.
 
+## The live system on a real computer
+
+CI and QEMU say nothing about hardware. To qualify one computer, start the image from a USB
+stick ([usb-deployment.md](usb-deployment.md)) and record for each point PASS, FAIL or NOT_TESTED:
+
+1. image digest and `build.json`; maker and model; UEFI or BIOS; Secure Boot off;
+2. boot menu, text console, desktop, safe mode;
+3. picture: resolution, `readlink /sys/class/drm/card*/device/driver`;
+4. keyboard, pointer, sound, wired network, Wi-Fi, a second USB stick;
+5. `aiosctl doctor`, `aiosctl resources`, `systemctl --failed`;
+6. before and after, on an unmounted internal disk that you can read: `sudo sha256sum /dev/...`;
+7. shutdown and restart; persistence, if you use it;
+8. `systemd-analyze`, and `aios-shellctl state` for the desktop.
+
+On a Mac the package and image scripts do not run, and the desktop is not built; only the
+library is qualified there.
+
 ## One configuration, faster
 
 ```sh

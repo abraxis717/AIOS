@@ -1,0 +1,191 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "aios:chat",
+ "title": "AIOS chat window, format 1",
+ "$comment": "x-order: how the settings show the values.",
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "$schema": {
+   "type": "string"
+  },
+  "format": {
+   "const": 1,
+   "description": "Version of this format"
+  },
+  "service": {
+   "type": "object",
+   "description": "The conversational service. It is not part of AIOS",
+   "additionalProperties": false,
+   "properties": {
+    "endpoint": {
+     "type": "string",
+     "pattern": "^(|https?://[^\\s]+|unix:/[^\\s:]+(:/[^\\s]*)?)$",
+     "maxLength": 500,
+     "description": "http://127.0.0.1:PORT/PATH, or unix:/SOCKET:/PATH; empty: none"
+    },
+    "allow_remote": {
+     "type": "boolean",
+     "description": "Permit an address outside this computer"
+    },
+    "request": {
+     "enum": ["messages", "text"],
+     "description": "messages: the whole conversation as role and content; text: only the new text as {\"text\": ...}"
+    },
+    "model": {
+     "type": "string",
+     "maxLength": 200,
+     "description": "Sent as \"model\" unless empty"
+    },
+    "extra": {
+     "type": "object",
+     "description": "Added to every request"
+    },
+    "answer": {
+     "type": "string",
+     "pattern": "^(/[^/]+)*$",
+     "maxLength": 200,
+     "description": "JSON pointer to the text of a complete answer"
+    },
+    "delta": {
+     "type": "string",
+     "pattern": "^(/[^/]+)*$",
+     "maxLength": 200,
+     "description": "JSON pointer to the text of one piece of a streamed answer"
+    },
+    "stream": {
+     "type": "boolean",
+     "description": "Ask for the answer piece by piece"
+    },
+    "connect_timeout_ms": {
+     "type": "integer",
+     "minimum": 100,
+     "maximum": 120000,
+     "description": "Until the service has taken the request"
+    },
+    "idle_timeout_ms": {
+     "type": "integer",
+     "minimum": 100,
+     "maximum": 3600000,
+     "description": "Longest silence before and within an answer"
+    }
+   },
+   "required": ["endpoint", "allow_remote", "request", "model", "extra", "answer", "delta", "stream", "connect_timeout_ms", "idle_timeout_ms"],
+   "x-order": ["endpoint", "allow_remote", "request", "model", "extra", "answer", "delta", "stream", "connect_timeout_ms", "idle_timeout_ms"]
+  },
+  "labels": {
+   "type": "object",
+   "description": "Words in the window",
+   "additionalProperties": false,
+   "properties": {
+    "title": {
+     "type": "string",
+     "maxLength": 60,
+     "description": "Title"
+    },
+    "you": {
+     "type": "string",
+     "maxLength": 40,
+     "description": "Before your messages"
+    },
+    "service": {
+     "type": "string",
+     "maxLength": 40,
+     "description": "Before the answers"
+    }
+   },
+   "required": ["title", "you", "service"],
+   "x-order": ["title", "you", "service"]
+  },
+  "input": {
+   "type": "object",
+   "description": "Writing",
+   "additionalProperties": false,
+   "properties": {
+    "send_with": {
+     "enum": ["Return", "Ctrl+Return"],
+     "description": "Shift+Return always starts a new line"
+    },
+    "max_characters": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000000,
+     "description": "Longest message"
+    }
+   },
+   "required": ["send_with", "max_characters"],
+   "x-order": ["send_with", "max_characters"]
+  },
+  "shortcuts": {
+   "type": "object",
+   "description": "Keys",
+   "additionalProperties": false,
+   "properties": {
+    "stop": {
+     "type": "string",
+     "maxLength": 40,
+     "description": "Stop an answer"
+    },
+    "clear": {
+     "type": "string",
+     "maxLength": 40,
+     "description": "Clear the conversation"
+    },
+    "configure": {
+     "type": "string",
+     "maxLength": 40,
+     "description": "Open the settings"
+    }
+   },
+   "required": ["stop", "clear", "configure"],
+   "x-order": ["stop", "clear", "configure"]
+  },
+  "window": {
+   "type": "object",
+   "description": "First size, before scaling",
+   "additionalProperties": false,
+   "properties": {
+    "width": {
+     "type": "integer",
+     "minimum": 280,
+     "maximum": 4000,
+     "description": "Pixels"
+    },
+    "height": {
+     "type": "integer",
+     "minimum": 240,
+     "maximum": 4000,
+     "description": "Pixels"
+    }
+   },
+   "required": ["width", "height"],
+   "x-order": ["width", "height"]
+  },
+  "transcript": {
+   "type": "object",
+   "description": "Keeping conversations",
+   "additionalProperties": false,
+   "properties": {
+    "save": {
+     "type": "boolean",
+     "description": "Write each conversation to a file. Off: nothing is written"
+    },
+    "directory": {
+     "type": "string",
+     "maxLength": 300,
+     "description": "Where; empty: ~/Documents/Chat"
+    },
+    "max_messages": {
+     "type": "integer",
+     "minimum": 2,
+     "maximum": 10000,
+     "description": "Older ones are dropped from the window and from requests"
+    }
+   },
+   "required": ["save", "directory", "max_messages"],
+   "x-order": ["save", "directory", "max_messages"]
+  }
+ },
+ "required": ["format", "service", "labels", "input", "shortcuts", "window", "transcript"],
+ "x-order": ["service", "labels", "input", "shortcuts", "window", "transcript"]
+}

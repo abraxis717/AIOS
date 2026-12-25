@@ -1,0 +1,9 @@
+# They are for building the image only, this one included.
+[Trigger]
+Operation = Install
+Type = Package
+Target = *
+[Action]
+Description = Removing the hooks of the image build...
+When = PostTransaction
+Exec = /bin/sh -c "rm -f /etc/pacman.d/hooks/10-aios-mirrors.hook /etc/pacman.d/hooks/zz-aios-remove-build-hooks.hook"

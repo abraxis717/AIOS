@@ -1,0 +1,8 @@
+[Trigger]
+Operation = Install
+Type = Package
+Target = pacman-mirrorlist
+[Action]
+Description = Choosing a mirror for the live system...
+When = PostTransaction
+Exec = /bin/sh -c "sed -i 's|^#Server = https://geo.mirror|Server = https://geo.mirror|' /etc/pacman.d/mirrorlist"

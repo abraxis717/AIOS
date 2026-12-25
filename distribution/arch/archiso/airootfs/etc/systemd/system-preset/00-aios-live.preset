@@ -1,0 +1,5 @@
+# A live system starts for the first time every time, and systemd then enables what
+# presets say. Only this.
+enable getty@.service
+enable NetworkManager.service
+disable *

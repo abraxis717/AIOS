@@ -1,0 +1,132 @@
+/* Runtime profiles: one table says what exists, where it goes and what is allowed. */
+#include "aios/instance.h"
+#include "json.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef enum {U32,U64,REAL,FLAG} kind;
+static const struct field {
+    const char *path;size_t at;kind kind;double low,high,unit;
+} fields[]={
+#define F(path,member,kind,low,high,unit) {path,offsetof(aios_profile,member),kind,low,high,unit}
+    F("lanes",lanes,U32,1,64,1),
+    F("contexts",contexts,U32,1,65536,1),
+    F("queue.ready",queue_capacity,U32,1,1048576,1),
+    F("queue.deferrable",deferrable_capacity,U32,0,1048576,1),
+    F("queue.completions",async_capacity,U32,1,1048576,1),
+    F("objects.resources",resources,U32,1,1048576,1),
+    F("objects.references",references,U32,1,1048576,1),
+    F("objects.ports",ports,U32,1,65536,1),
+    F("memory.arena_mib",arena_bytes,U64,1,1048576,1048576),
+    F("memory.cap_mib",memory_cap_bytes,U64,1,1048576,1048576),
+    F("memory.host_reserve_mib",host_reserve_bytes,U64,0,1048576,1048576),
+    F("memory.scratch_kib",scratch_bytes,U64,1,1048576,1024),
+    F("memory.context_kib",context_bytes,U64,1,1048576,1024),
+    F("memory.warning_available_mib",warning_available_bytes,U64,0,1048576,1048576),
+    F("memory.critical_available_mib",critical_available_bytes,U64,0,1048576,1048576),
+    F("cpu.reserved_cores",reserved_cores,REAL,0,1024,1),
+    F("cpu.cores_per_lane",cores_per_lane,REAL,0.05,64,1),
+    F("sampling.interval_ms",sample_interval_ns,U64,100,60000,1e6),
+    F("sampling.validity_ms",sample_validity_ns,U64,200,600000,1e6),
+    F("sampling.recovery_samples",recovery_samples,U32,1,1000,1),
+    F("diagnostics",diagnostics,FLAG,0,1,1),
+#undef F
+};
+#define FIELDS (sizeof(fields)/sizeof(fields[0]))
+
+void aios_profile_defaults(aios_profile *p) {
+    if(!p)return;
+    memset(p,0,sizeof(*p));
+    strcpy(p->name,"default");
+    p->lanes=2;p->contexts=32;
+    p->queue_capacity=256;p->deferrable_capacity=64;p->async_capacity=128;
+    p->resources=64;p->references=256;p->ports=32;
+    p->arena_bytes=UINT64_C(16)<<20;p->memory_cap_bytes=UINT64_C(64)<<20;
+    p->host_reserve_bytes=UINT64_C(256)<<20;
+    p->scratch_bytes=65536;p->context_bytes=65536;
+    p->sample_interval_ns=UINT64_C(500000000);p->sample_validity_ns=UINT64_C(2000000000);
+    p->recovery_samples=2;p->diagnostics=1;
+    p->reserved_cores=0;p->cores_per_lane=0.25;
+}
+static int complain(char *error,size_t size,int line,const char *path,const char *what) {
+    if(error && size) {
+        if(line)(void)snprintf(error,size,"line %d: %s: %s",line,path,what);
+        else (void)snprintf(error,size,"%s: %s",path,what);
+    }
+    return AIOS_INVALID;
+}
+static int known(const char *path,int section) {
+    size_t n=strlen(path);
+    if(!section && (!strcmp(path,"name") || !strcmp(path,"format") || !strcmp(path,"$schema") ||
+                    !strcmp(path,"description")))return 1;
+    for(size_t i=0;i<FIELDS;i++)
+        if(section?!strncmp(fields[i].path,path,n) && fields[i].path[n]=='.':!strcmp(fields[i].path,path))return 1;
+    return 0;
+}
+static int valid_name(const char *s) {
+    size_t n=strlen(s);
+    return n>0 && n<=32 && strspn(s,"abcdefghijklmnopqrstuvwxyz0123456789-")==n;
+}
+int aios_profile_parse(const char *text,size_t length,aios_profile *out,char *error,size_t size) {
+    if(error && size)*error=0;
+    if(!text || !out)return AIOS_INVALID;
+    json *j=aios_json_parse(text,length,error,size);
+    if(!j)return AIOS_INVALID;
+    aios_profile p=*out;int rc=AIOS_OK;
+    if(j->type!=JSON_OBJECT)rc=complain(error,size,j->line,"profile","must be an object");
+    /* Unknown names are errors, so that a typing mistake cannot pass unnoticed. */
+    for(const json *a=rc==AIOS_OK?j->child:NULL;a && rc==AIOS_OK;a=a->next) {
+        if(a->type==JSON_OBJECT) {
+            if(!known(a->key,1))rc=complain(error,size,a->line,a->key,"unknown section");
+            for(const json *b=a->child;b && rc==AIOS_OK;b=b->next) {
+                char path[96];
+                if(snprintf(path,sizeof(path),"%s.%s",a->key,b->key)>=(int)sizeof(path) || !known(path,0))
+                    rc=complain(error,size,b->line,b->key,"unknown setting");
+            }
+        } else if(!known(a->key,0))rc=complain(error,size,a->line,a->key,"unknown setting");
+    }
+    const json *v;
+    if(rc==AIOS_OK && (v=aios_json_get(j,"format")) && (v->type!=JSON_NUMBER || v->number!=1))
+        rc=complain(error,size,v->line,"format","this version understands format 1 only");
+    if(rc==AIOS_OK && (v=aios_json_get(j,"name"))) {
+        if(v->type!=JSON_STRING || !valid_name(v->text))
+            rc=complain(error,size,v->line,"name","must be 1 to 32 of a-z, 0-9 and -");
+        else strcpy(p.name,v->text);
+    }
+    for(size_t i=0;i<FIELDS && rc==AIOS_OK;i++) {
+        const struct field *f=&fields[i];
+        if(!(v=aios_json_path(j,f->path)))continue;
+        char *at=(char*)&p+f->at,range[96];
+        if(f->kind==FLAG) {
+            if(v->type!=JSON_TRUE && v->type!=JSON_FALSE)rc=complain(error,size,v->line,f->path,"must be true or false");
+            else {uint32_t b=v->type==JSON_TRUE;memcpy(at,&b,sizeof(b));}
+            continue;
+        }
+        (void)snprintf(range,sizeof(range),"must be a%s number from %g to %g",f->kind==REAL?"":" whole",f->low,f->high);
+        if(v->type!=JSON_NUMBER || !(v->number>=f->low && v->number<=f->high) ||
+           (f->kind!=REAL && floor(v->number)<v->number)){rc=complain(error,size,v->line,f->path,range);continue;}
+        double d=v->number*f->unit;
+        if(f->kind==REAL)memcpy(at,&d,sizeof(d));
+        else if(f->kind==U64){uint64_t u=(uint64_t)d;memcpy(at,&u,sizeof(u));}
+        else {uint32_t u=(uint32_t)d;memcpy(at,&u,sizeof(u));}
+    }
+    /* What only makes sense together. */
+    if(rc==AIOS_OK && p.sample_validity_ns<2*p.sample_interval_ns)
+        rc=complain(error,size,0,"sampling.validity_ms","must be at least twice interval_ms, or work stops between samples");
+    if(rc==AIOS_OK && p.arena_bytes+p.scratch_bytes*p.lanes>p.memory_cap_bytes)
+        rc=complain(error,size,0,"memory.cap_mib","is smaller than the arena and the scratch of all lanes");
+    if(rc==AIOS_OK && p.critical_available_bytes>p.warning_available_bytes && p.warning_available_bytes)
+        rc=complain(error,size,0,"memory.critical_available_mib","is above warning_available_mib");
+    aios_json_free(j);
+    if(rc==AIOS_OK)*out=p;
+    return rc;
+}
+int aios_profile_load(const char *path,aios_profile *out,char *error,size_t size) {
+    if(!path || !out)return AIOS_INVALID;
+    size_t n;char *text=aios_json_read_file(path,&n,error,size);
+    if(!text)return AIOS_REFUSED;
+    int rc=aios_profile_parse(text,n,out,error,size);
+    free(text);return rc;
+}

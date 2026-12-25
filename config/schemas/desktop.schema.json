@@ -1,0 +1,264 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "aios:desktop",
+ "title": "AIOS desktop, format 1",
+ "$comment": "x-order: how the settings show the values.",
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "$schema": {
+   "type": "string"
+  },
+  "format": {
+   "const": 1,
+   "description": "Version of this format"
+  },
+  "theme": {
+   "type": "object",
+   "description": "Look",
+   "additionalProperties": false,
+   "properties": {
+    "palette": {
+     "type": "object",
+     "description": "Colors",
+     "additionalProperties": false,
+     "properties": {
+      "desktop_background": {
+       "type": "string",
+       "pattern": "^#[0-9A-Fa-f]{6}$",
+       "description": "Behind the icons"
+      },
+      "surface": {
+       "type": "string",
+       "pattern": "^#[0-9A-Fa-f]{6}$",
+       "description": "Panels, buttons, title bars"
+      },
+      "surface_light": {
+       "type": "string",
+       "pattern": "^#[0-9A-Fa-f]{6}$",
+       "description": "Outer lit edge"
+      },
+      "surface_highlight": {
+       "type": "string",
+       "pattern": "^#[0-9A-Fa-f]{6}$",
+       "description": "Inner lit edge, and surfaces under the pointer"
+      },
+      "surface_shadow": {
+       "type": "string",
+       "pattern": "^#[0-9A-Fa-f]{6}$",
+       "description": "Inner shaded edge"
+      },
+      "surface_dark": {
+       "type": "string",
+       "pattern": "^#[0-9A-Fa-f]{6}$",
+       "description": "Outer shaded edge; selected text"
+      },
+      "text": {
+       "type": "string",
+       "pattern": "^#[0-9A-Fa-f]{6}$",
+       "description": "Text"
+      },
+      "field": {
+       "type": "string",
+       "pattern": "^#[0-9A-Fa-f]{6}$",
+       "description": "Behind text that can be edited"
+      }
+     },
+     "required": ["desktop_background", "surface", "surface_light", "surface_highlight", "surface_shadow", "surface_dark", "text", "field"],
+     "x-order": ["desktop_background", "surface", "surface_light", "surface_highlight", "surface_shadow", "surface_dark", "text", "field"]
+    },
+    "font": {
+     "type": "object",
+     "description": "Fonts",
+     "additionalProperties": false,
+     "properties": {
+      "family": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 100,
+       "description": "Everywhere"
+      },
+      "monospace": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 100,
+       "description": "Terminals and transcripts"
+      },
+      "pixels": {
+       "type": "integer",
+       "minimum": 8,
+       "maximum": 32,
+       "description": "Height before scaling"
+      }
+     },
+     "required": ["family", "monospace", "pixels"],
+     "x-order": ["family", "monospace", "pixels"]
+    },
+    "scale": {
+     "type": "number",
+     "minimum": 1,
+     "maximum": 4,
+     "description": "Enlarges everything; from the next session"
+    }
+   },
+   "required": ["palette", "font", "scale"],
+   "x-order": ["palette", "font", "scale"]
+  },
+  "desktop": {
+   "type": "object",
+   "description": "Icons on the desktop",
+   "additionalProperties": false,
+   "properties": {
+    "icons": {
+     "type": "array",
+     "maxItems": 100,
+     "items": {
+      "type": "object",
+      "description": "One icon",
+      "additionalProperties": false,
+      "properties": {
+       "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 60,
+        "description": "Below the icon"
+       },
+       "icon": {
+        "type": "string",
+        "maxLength": 300,
+        "description": "Name in the icon theme, or a file"
+       },
+       "open": {
+        "type": "string",
+        "pattern": "^[^/\\s]+\\.desktop$",
+        "maxLength": 200,
+        "description": "A desktop entry by file name"
+       }
+      },
+      "required": ["name", "icon", "open"],
+      "x-order": ["name", "icon", "open"]
+     }
+    }
+   },
+   "required": ["icons"],
+   "x-order": ["icons"]
+  },
+  "taskbar": {
+   "type": "object",
+   "description": "The bar at the bottom",
+   "additionalProperties": false,
+   "properties": {
+    "height": {
+     "type": "integer",
+     "minimum": 24,
+     "maximum": 96,
+     "description": "Before scaling"
+    },
+    "order": {
+     "type": "array",
+     "description": "From left to right; what is left out is not shown",
+     "uniqueItems": true,
+     "minItems": 1,
+     "maxItems": 6,
+     "items": {
+      "enum": ["start", "quick", "tasks", "tray", "clock", "chat"]
+     }
+    },
+    "quick_launch": {
+     "type": "array",
+     "maxItems": 20,
+     "items": {
+      "type": "string",
+      "pattern": "^[^/\\s]+\\.desktop$",
+      "maxLength": 200,
+      "description": "A desktop entry by file name"
+     }
+    },
+    "chat": {
+     "type": "string",
+     "pattern": "^[^/\\s]+\\.desktop$",
+     "maxLength": 200,
+     "description": "A desktop entry by file name"
+    }
+   },
+   "required": ["height", "order", "quick_launch", "chat"],
+   "x-order": ["height", "order", "quick_launch", "chat"]
+  },
+  "start": {
+   "type": "object",
+   "description": "Start button and menu",
+   "additionalProperties": false,
+   "properties": {
+    "label": {
+     "type": "string",
+     "maxLength": 30,
+     "description": "On the button"
+    },
+    "logo": {
+     "type": "string",
+     "maxLength": 300,
+     "description": "A PNG file: absolute, or in ~/.local/share/aios or /usr/share/aios/desktop"
+    },
+    "shortcuts": {
+     "type": "array",
+     "maxItems": 20,
+     "description": "Entries at the top of the menu",
+     "items": {
+      "type": "string",
+      "pattern": "^[^/\\s]+\\.desktop$",
+      "maxLength": 200,
+      "description": "A desktop entry by file name"
+     }
+    }
+   },
+   "required": ["label", "logo", "shortcuts"],
+   "x-order": ["label", "logo", "shortcuts"]
+  },
+  "clock": {
+   "type": "object",
+   "description": "Clock in the taskbar",
+   "additionalProperties": false,
+   "properties": {
+    "hours": {
+     "enum": [
+      12,
+      24
+     ],
+     "description": "12 or 24"
+    },
+    "seconds": {
+     "type": "boolean",
+     "description": "Show seconds"
+    },
+    "date": {
+     "type": "boolean",
+     "description": "Show the date too"
+    },
+    "format": {
+     "type": "string",
+     "maxLength": 60,
+     "description": "Qt date format, instead of the three above; empty: not used"
+    }
+   },
+   "required": ["hours", "seconds", "date", "format"],
+   "x-order": ["hours", "seconds", "date", "format"]
+  },
+  "telemetry": {
+   "type": "object",
+   "description": "Measurements for the desktop",
+   "additionalProperties": false,
+   "properties": {
+    "interval_ms": {
+     "type": "integer",
+     "minimum": 500,
+     "maximum": 60000,
+     "description": "Shortest time between two; none are made while nothing shows them"
+    }
+   },
+   "required": ["interval_ms"],
+   "x-order": ["interval_ms"]
+  }
+ },
+ "required": ["format", "theme", "desktop", "taskbar", "start", "clock", "telemetry"],
+ "x-order": ["theme", "desktop", "taskbar", "start", "clock", "telemetry"]
+}

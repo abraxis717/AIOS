@@ -1,0 +1,32 @@
+# The desktop. It does not link the runtime: it reads what running instances serve.
+pkgname=aios-desktop
+pkgver=0.7.0
+pkgrel=1
+pkgdesc='Desktop with a shell, a relief style, a launcher and a chat window for a local service'
+arch=(x86_64)
+url='https://github.com/abraxis717/AIOS'
+license=('LicenseRef-AIOS-none')   # the project has not chosen one; not for redistribution
+depends=(glibc libgcc libstdc++ qt6-base libxcb fvwm3 bash coreutils dbus hwdata hicolor-icon-theme ttf-liberation
+         xorg-server xorg-xinit xorg-xsetroot xorg-xrandr xorg-xset xorg-xinput xorg-setxkbmap)
+makedepends=(cmake ninja)
+optdepends=('aios-runtime: its version in System Properties'
+            'aios-tools: aiosctl, and persistence in the live system'
+            'pcmanfm-qt: files' 'qterminal: terminal' 'xterm: terminal if nothing else starts'
+            'pavucontrol-qt: sound' 'networkmanager: network settings with nmtui'
+            'adwaita-icon-theme-legacy: icons in programs that bring none')
+options=(!lto !debug)
+source=("aios-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cmake -S "aios-$pkgver/desktop" -B build -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr \
+        -DBUILD_TESTING=ON
+    cmake --build build
+}
+check() {
+    QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -j4
+}
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+    install -Dm644 "aios-$pkgver/distribution/arch/packages/LICENSE-NOTICE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

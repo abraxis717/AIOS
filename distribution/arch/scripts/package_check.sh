@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Inside the builder, as root: installs the built packages in an isolated root,
+# builds and runs programs of its own against them, and removes them again.
+set -euo pipefail
+. /aios/distribution/arch/scripts/root.sh
+root=/build/stage/root; n=0
+ok() { n=$((n+1)); echo "ok $n - $*"; }
+listing() { (cd "$root" && find usr etc \( -path etc/ld.so.cache -o -path etc/pacman.d \) -prune -o -print | sort); }
+new_root "$root" filesystem bash coreutils gcc cmake make pkgconf rust
+enter_root "$root"; trap 'leave_root "$root"' EXIT
+# The builder's pacman and keyring, working on that root.
+pac() {
+    local progress=(--noconfirm --noprogressbar); [[ "$1" != -Q* ]] || progress=()
+    pacman --root "$root" --cachedir /var/cache/pacman/pkg "${progress[@]}" "$@"
+}
+no() { echo "FAIL: $*" >&2; exit 1; }
+listing >/tmp/before
+version=$(sed -n 's/^pkgver=//p' /aios/distribution/arch/packages/aios-runtime/PKGBUILD)
+one() { find /out/packages -maxdepth 1 -name "$1-$version-*" -print; }
+
+# The runtime alone needs nothing but the C library.
+pac -U "$(one aios-runtime)" >/dev/null; ok "aios-runtime installs"
+[ "$(pac -Qi aios-runtime | sed -n 's/^Depends On *: //p' | xargs)" = glibc ]; ok "aios-runtime depends on glibc only"
+needed=$(in_root "$root" objdump -p /usr/lib/libaios.so.1 | awk '/NEEDED/{print $2}' | sort | xargs)
+[[ "$needed" =~ ^(libc\.so\.6)(\ libm\.so\.6)?$ ]]; ok "libaios.so.1 needs $needed"
+[ "$(in_root "$root" objdump -p /usr/lib/libaios.so.1 | awk '/SONAME/{print $2}')" = libaios.so.1 ]; ok "SONAME libaios.so.1"
+[ ! -e "$root/usr/include/aios" ]; [ ! -e "$root/usr/lib/libaios.so" ]; ok "no development files without the devel package"
+
+pac -U "$(one aios-runtime-devel)" "$(one aios-tools)" >/dev/null; ok "devel and tools install"
+pac -Qkk aios-runtime aios-runtime-devel aios-tools >/dev/null; ok "installed files match the packages"
+[ "$(in_root "$root" pkg-config --modversion aios)" = "$version" ]; ok "pkg-config finds $version"
+
+cp -r /aios/examples "$root/tmp/examples"      # nothing else of the repository
+in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror examples/consumer/main.c $(pkg-config --cflags --libs aios) -o by_pkgconfig && ./by_pkgconfig /usr/share/aios/profiles/live.json'
+ok "C program built with pkg-config runs"
+in_root "$root" bash -c 'cd /tmp && cmake -S examples/consumer -B c >/dev/null && cmake --build c >/dev/null && ./c/consumer && ./c/consumer_static &&
+    ldd c/consumer | grep -q "libaios.so.1 => /usr/lib/libaios.so.1" && ! ldd c/consumer_static | grep -q libaios.so'
+ok "C programs built with find_package(AIOS) run, shared and static"
+in_root "$root" bash -c 'cd /tmp/examples/rust_consumer && CARGO_HOME=/tmp/cargo cargo build --offline --quiet --release && ./target/release/aios-rust-consumer &&
+    ldd target/release/aios-rust-consumer | grep -q "libaios.so.1 => /usr/lib/libaios.so.1"'
+ok "Rust program runs over the C ABI"
+cp /aios/distribution/arch/tests/idle.c "$root/tmp/"
+in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror idle.c $(pkg-config --cflags --libs aios) -o idle && ./idle /usr/share/aios/profiles/live.json 10' | tee /out/packages/runtime-idle.json
+ok "the cost of an idle runtime is measured"
+in_root "$root" aiosctl version; in_root "$root" aiosctl doctor | tail -1 | grep -q 'works here'; ok "aiosctl doctor"
+in_root "$root" aiosctl config list | grep -q '^live '; ok "profiles are found where they are installed"
+
+if [ -n "$(one aios-desktop)" ]; then
+    pac -U "$(one aios-desktop)" >/tmp/desktop.log 2>&1 || { tail -20 /tmp/desktop.log; exit 1; }; ok "aios-desktop installs with its dependencies"
+    pac -Qkk aios-desktop >/dev/null; ok "aios-desktop files match the package"
+    if pac -Qi aios-runtime | grep '^Required By' | grep -q aios-desktop; then no "the runtime package knows the desktop"; fi; ok "desktop and runtime do not require each other"
+    for p in "$root"/usr/bin/aios-* "$root"/usr/lib/aios/*; do
+        [ -f "$p" ] && head -c4 "$p" | grep -q ELF || continue
+        if in_root "$root" ldd "${p#"$root"}" | grep 'not found'; then no "unresolved libraries in $p"; fi
+    done; ok "every desktop program finds its libraries"
+    in_root "$root" env HOME=/root aios-config validate; ok "shipped configuration is valid"
+    if [ -n "$(one aios-live-profile)" ]; then
+        pac -U "$(one aios-live-profile)" >/dev/null; pac -Qkk aios-live-profile >/dev/null; ok "aios-live-profile installs"
+        [ -z "$(find "$root/etc/systemd/system" -lname '*aios*')" ] || no "enabled by itself"
+        ! grep -q '^aios:' "$root/etc/passwd" || no "makes an account"; ok "it enables nothing and makes no account"
+        pac -R aios-live-profile >/dev/null; ok "aios-live-profile is removed"
+    fi
+    pac -R aios-desktop >/dev/null; ok "aios-desktop is removed"
+    in_root "$root" aiosctl version >/dev/null; ok "the runtime works without the desktop"
+fi
+pac -R aios-tools aios-runtime-devel aios-runtime >/dev/null; ok "packages are removed"
+listing >/tmp/after
+if comm -13 /tmp/before /tmp/after | grep -i aios; then no "files left"; fi; ok "no file of ours is left"
+if in_root "$root" /tmp/by_pkgconfig 2>/dev/null; then no "still runs"; fi; ok "programs no longer find the library"
+echo "SUITE=packages ASSERTIONS=$n RESULT=PASS"

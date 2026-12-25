@@ -1,0 +1,58 @@
+# AIOS
+aios-runtime
+aios-tools
+aios-desktop
+aios-live-profile
+# System, kernel, firmware
+base
+linux
+linux-firmware
+linux-firmware-marvell
+sof-firmware
+intel-ucode
+amd-ucode
+mkinitcpio
+mkinitcpio-archiso
+syslinux
+sudo
+polkit
+# Graphics and input. Free drivers and software rendering; no proprietary driver
+mesa
+xf86-input-libinput
+# Network
+networkmanager
+wireless-regdb
+iw
+ethtool
+# Sound
+pipewire
+pipewire-alsa
+pipewire-pulse
+wireplumber
+alsa-utils
+# Applications
+pcmanfm-qt
+gvfs
+qterminal
+xterm
+featherpad
+pavucontrol-qt
+adwaita-icon-theme-legacy
+# Console utilities and diagnostics
+nano
+less
+htop
+pciutils
+usbutils
+dmidecode
+nvme-cli
+smartmontools
+# Filesystems a person may want to open or prepare
+e2fsprogs
+dosfstools
+exfatprogs
+btrfs-progs
+ntfs-3g
+cryptsetup
+# Lets the automatic test run commands; idle outside of QEMU
+qemu-guest-agent

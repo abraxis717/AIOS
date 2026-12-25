@@ -1,0 +1,48 @@
+// Talks to one conversational service over HTTP, on a local TCP port or a Unix
+// socket. Knows no window. Nothing is kept, logged or sent anywhere else.
+#pragma once
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QPointer>
+#include <QTimer>
+
+struct ChatMessage { bool mine; QString text; };
+class ChatAdapter : public QObject {
+    Q_OBJECT
+public:
+    explicit ChatAdapter(const QJsonObject &chatConfig, QObject *parent = nullptr);
+    void configure(const QJsonObject &chatConfig);
+    // Why nothing can be sent, or "". Unconfigured is one reason.
+    QString problem() const { return problem_; }
+    bool configured() const { return !service_["endpoint"].toString().isEmpty(); }
+    QString place() const;                   // the service in words
+    bool busy() const { return reply_; }
+    // The conversation up to and including the new message. One at a time.
+    void send(const QList<ChatMessage> &);
+    void stop();
+    void test();                             // connects without sending a message
+    // As sent, for documentation and tests.
+    QByteArray body(const QList<ChatMessage> &) const;
+signals:
+    void piece(const QString &text);
+    void finished();
+    void failed(const QString &why);         // pieces that came before stay valid
+    void stopped();
+    void tested(bool reachable, const QString &detail);
+private:
+    void received();
+    void done();
+    void end(const QString &error);
+    bool line(const QByteArray &);           // one JSON document of a stream; false ends it with failure_
+    QNetworkRequest request() const;
+    QJsonObject service_;
+    QString problem_, failure_, socket_;
+    QUrl url_;
+    QNetworkAccessManager net_;
+    QPointer<QNetworkReply> reply_;
+    QTimer limit_;
+    QByteArray buffer_;
+    bool any_ = false, stopping_ = false, complete_ = false;
+};
+QJsonValue pointer(const QJsonValue &, const QString &jsonPointer);

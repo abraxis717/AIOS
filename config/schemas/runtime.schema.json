@@ -1,0 +1,182 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "aios:runtime",
+ "title": "AIOS runtime profile, format 1",
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "$schema": {
+   "type": "string"
+  },
+  "format": {
+   "const": 1
+  },
+  "name": {
+   "type": "string",
+   "pattern": "^[a-z0-9-]{1,32}$",
+   "description": "Also the name of the instance in diagnostics"
+  },
+  "description": {
+   "type": "string"
+  },
+  "lanes": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 64,
+   "description": "Callbacks that may run at once, and worker threads"
+  },
+  "contexts": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 65536,
+   "description": "Contexts that may be resident"
+  },
+  "queue": {
+   "type": "object",
+   "description": "Bounds; a full queue refuses instead of growing",
+   "additionalProperties": false,
+   "properties": {
+    "ready": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1048576,
+     "description": "Tasks waiting or running"
+    },
+    "deferrable": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1048576,
+     "description": "Tasks that may wait for something"
+    },
+    "completions": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1048576,
+     "description": "Requests not yet taken"
+    }
+   }
+  },
+  "objects": {
+   "type": "object",
+   "description": "Handles",
+   "additionalProperties": false,
+   "properties": {
+    "resources": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1048576,
+     "description": "Shared resources"
+    },
+    "references": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1048576,
+     "description": "References to them"
+    },
+    "ports": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 65536,
+     "description": "Channels and publications"
+    }
+   }
+  },
+  "memory": {
+   "type": "object",
+   "description": "Limits on memory obtained from the runtime",
+   "additionalProperties": false,
+   "properties": {
+    "arena_mib": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1048576,
+     "description": "Fixed size of the arena"
+    },
+    "cap_mib": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1048576,
+     "description": "All accounts together"
+    },
+    "host_reserve_mib": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1048576,
+     "description": "Available memory that is never counted on"
+    },
+    "scratch_kib": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1048576,
+     "description": "Per lane"
+    },
+    "context_kib": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1048576,
+     "description": "Expected private memory of one context"
+    },
+    "warning_available_mib": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1048576,
+     "description": "Below this, fewer lanes; 0: off"
+    },
+    "critical_available_mib": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1048576,
+     "description": "Below this, no lane; 0: off"
+    }
+   }
+  },
+  "cpu": {
+   "type": "object",
+   "description": "Processors",
+   "additionalProperties": false,
+   "properties": {
+    "reserved_cores": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1024,
+     "description": "Left to everything else"
+    },
+    "cores_per_lane": {
+     "type": "number",
+     "minimum": 0.05,
+     "maximum": 64,
+     "description": "What one lane needs to be free"
+    }
+   }
+  },
+  "sampling": {
+   "type": "object",
+   "description": "Measuring the host",
+   "additionalProperties": false,
+   "properties": {
+    "interval_ms": {
+     "type": "integer",
+     "minimum": 100,
+     "maximum": 60000,
+     "description": "Time between measurements"
+    },
+    "validity_ms": {
+     "type": "integer",
+     "minimum": 200,
+     "maximum": 600000,
+     "description": "A permission lapses this long after its measurement; at least twice interval_ms"
+    },
+    "recovery_samples": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000,
+     "description": "Good measurements needed after a stop"
+    }
+   }
+  },
+  "diagnostics": {
+   "type": "boolean",
+   "description": "Serve snapshots to aiosctl and the desktop, for the same user only"
+  }
+ }
+}

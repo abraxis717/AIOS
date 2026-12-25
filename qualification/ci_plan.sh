@@ -3,12 +3,13 @@
 # when a commit with byte-identical buildable source already passed on both
 # platforms. Anything uncertain means true.
 #
-# Documentation and receipts are not buildable source; everything else is,
-# including the workflows and the qualification script itself.
+# Documentation, receipts, the desktop and the distribution are not source of the
+# runtime; everything else is, including the runtime's workflows and the
+# qualification script itself. The desktop has a workflow of its own.
 set -u
 jobs=("qualify (ubuntu-24.04 x86_64)" "qualify (archlinux container x86_64)")
 digest() {
-    git ls-tree -r "$1" | grep -vE $'\t(docs/|README\\.md$|CLAUDE\\.md$|qualification/[^/]*_receipt\\.json$)' |
+    git ls-tree -r "$1" | grep -vE $'\t(docs/|README\\.md$|CLAUDE\\.md$|desktop/|distribution/|Makefile$|config/defaults/|config/schemas/(desktop|metro|chat)|\\.github/workflows/(desktop|image)|qualification/[^/]*_receipt\\.json$)' |
         sha256sum | cut -d' ' -f1
 }
 passed() {   # commit: did every job really run and succeed there?

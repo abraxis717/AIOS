@@ -1,0 +1,49 @@
+# The portable runtime. No graphical, accelerator or network dependency.
+# Built by distribution/arch/scripts/packages.sh, which makes the source archive
+# from this repository; its digest is in the package manifest instead of here.
+pkgbase=aios-runtime
+pkgname=(aios-runtime aios-runtime-devel aios-tools)
+pkgver=0.7.0
+pkgrel=1
+pkgdesc='Portable native execution runtime'
+arch=(x86_64)
+url='https://github.com/abraxis717/AIOS'
+license=('LicenseRef-AIOS-none')   # the project has not chosen one; not for redistribution
+makedepends=(cmake)
+options=(staticlibs !lto !debug)
+source=("aios-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cmake -S "aios-$pkgver" -B build -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_INSTALL_SYSCONFDIR=/etc -DAIOS_PACKAGE=ON
+    cmake --build build
+}
+check() {
+    ctest --test-dir build --output-on-failure -j2
+}
+notice() { install -Dm644 "aios-$pkgver/distribution/arch/packages/LICENSE-NOTICE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"; }
+package_aios-runtime() {
+    pkgdesc='Portable native execution runtime: shared library'
+    depends=(glibc)
+    provides=(libaios.so)
+    DESTDIR="$pkgdir" cmake --install build --component runtime
+    notice
+}
+package_aios-runtime-devel() {
+    pkgdesc='Portable native execution runtime: headers, static library, CMake and pkg-config files'
+    depends=("aios-runtime=$pkgver-$pkgrel")
+    optdepends=('cmake: find_package(AIOS)' 'pkgconf: pkg-config aios')
+    DESTDIR="$pkgdir" cmake --install build --component devel
+    notice
+    install -Dm644 -t "$pkgdir/usr/share/doc/aios" "aios-$pkgver"/docs/{abi,runtime,memory,async,communication,governance}.md
+    install -Dm644 -t "$pkgdir/usr/share/doc/aios/examples" "aios-$pkgver"/examples/{minimal,services}_runtime.c
+}
+package_aios-tools() {
+    pkgdesc='Diagnostics and utilities for the AIOS runtime'
+    depends=("aios-runtime=$pkgver-$pkgrel" glibc bash coreutils diffutils gawk grep util-linux)
+    optdepends=('systemd: limits with aios-run' 'sudo: aios-persist in the live system')
+    backup=()
+    DESTDIR="$pkgdir" cmake --install build --component tools
+    notice
+}

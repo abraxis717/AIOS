@@ -1,0 +1,21 @@
+{
+  "$schema": "../schemas/chat.schema.json",
+  "format": 1,
+  "service": {
+    "endpoint": "",
+    "allow_remote": false,
+    "request": "messages",
+    "model": "",
+    "extra": {},
+    "answer": "/choices/0/message/content",
+    "delta": "/choices/0/delta/content",
+    "stream": true,
+    "connect_timeout_ms": 5000,
+    "idle_timeout_ms": 60000
+  },
+  "labels": {"title": "Chat", "you": "You", "service": "Service"},
+  "input": {"send_with": "Return", "max_characters": 32768},
+  "shortcuts": {"stop": "Esc", "clear": "Ctrl+L", "configure": "Ctrl+,"},
+  "window": {"width": 420, "height": 480},
+  "transcript": {"save": false, "directory": "", "max_messages": 500}
+}

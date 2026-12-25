@@ -1,0 +1,30 @@
+#!/bin/sh
+# Decides at boot what a live system starts, from the kernel command line:
+#   aios.mode=desktop   the desktop on tty1 (default)
+#   aios.mode=safe      the same with factory settings
+#   aios.mode=console   text consoles only
+#   aios.persist=on     attach the filesystem labelled AIOS_PERSIST
+# Does nothing on a system that was not started from a live image.
+set -eu
+normal=${1:-/tmp} early=${2:-/tmp}
+units=/usr/lib/systemd/system
+[ -d "${AIOS_LIVE_MARK:-/run/archiso}" ] || exit 0
+mode=desktop persist=off
+for word in $(cat "${AIOS_CMDLINE:-/proc/cmdline}"); do
+    case "$word" in
+        aios.mode=desktop|aios.mode=safe|aios.mode=console) mode=${word#*=};;
+        aios.persist=on) persist=on;;
+    esac
+done
+want() { mkdir -p "$normal/$1.wants"; ln -sf "$units/$2" "$normal/$1.wants/${3:-$2}"; }
+want sysinit.target aios-efivars-readonly.service
+[ $persist = off ] || want multi-user.target aios-persist.service
+if [ $mode = console ]; then
+    ln -sf $units/multi-user.target "$early/default.target"
+else
+    ln -sf $units/graphical.target "$early/default.target"
+    want graphical.target aios-desktop@.service aios-desktop@tty1.service
+    # The text login on tty1 comes only if the desktop gives up.
+    mkdir -p "$normal/getty@tty1.service.d"
+    printf '[Unit]\nConditionPathExists=/run/aios-desktop-failed\n' >"$normal/getty@tty1.service.d/50-aios-live.conf"
+fi

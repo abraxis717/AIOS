@@ -27,7 +27,8 @@ Build a native **platform-independent** C/RS + FMS substrate for Elpis swarm exe
 
 The programme of S3 to S6 as carried out differs from this list: they became native
 memory, governance, asynchronous execution and shared resources, without an external
-application. Status in `docs/qualification.md`.
+application. S7 then added packages, a live image and a desktop around the runtime
+(`docs/deployment.md`), without changing its core. Status in `docs/qualification.md`.
 
 ## SEND BACK
 

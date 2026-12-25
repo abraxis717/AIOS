@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Checks the packaged desktop on virtual displays: windows, menus, launcher, chat
+# with a made-up service, recovery, scale factors. Needs the packages (packages.sh).
+#
+#   desktop_check.sh [--only NAME,...] [--jobs N]     see desktop/tests/session.py
+#
+# Pictures and measurements are in $AIOS_OUT_DIR/desktop afterwards.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+if [ "${AIOS_INSIDE:-}" != 1 ]; then exec "$here/builder.sh" run env AIOS_INSIDE=1 bash /aios/distribution/arch/scripts/desktop_check.sh "$@"; fi
+. /aios/distribution/arch/scripts/root.sh
+root=/build/stage/desktop
+# Two small programs that only the test needs: one takes pictures, one is a window.
+cmake -S /aios/desktop -B /build/desktop-helpers -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON >/dev/null
+cmake --build /build/desktop-helpers --target grab window >/dev/null
+new_root "$root" base python xorg-server-xvfb xorg-xprop xorg-xwininfo xdotool xterm qt6-base
+trap 'leave_root "$root"' EXIT
+enter_root "$root"
+packages=(); for name in aios-runtime aios-tools aios-desktop; do
+    mapfile -t -O ${#packages[@]} packages < <(find /out/packages -maxdepth 1 -name "$name-[0-9]*.pkg.tar.zst"); done
+[ ${#packages[@]} = 3 ] || { echo "build the packages first" >&2; exit 1; }
+pacman --root "$root" --cachedir /var/cache/pacman/pkg -U --noconfirm --noprogressbar "${packages[@]}" >/tmp/install.log 2>&1 || { tail -20 /tmp/install.log >&2; exit 1; }
+useradd --root "$root" -m -u 1000 tester
+install -d -o 1000 -g 1000 "$root/work" "$root/work/shots" "$root/work/helpers"
+cp /build/desktop-helpers/{grab,window} "$root/work/helpers/"
+cp /aios/desktop/tests/session.py "$root/work/"; mount -t tmpfs -o mode=1777 tmpfs "$root/tmp"
+status=0
+in_root "$root" runuser -u tester -- env HOME=/home/tester LANG=C.UTF-8 python3 /work/session.py /work/shots --helpers /work/helpers "$@" || status=$?
+umount "$root/tmp"
+mkdir -p /out/desktop; cp "$root"/work/shots/* /out/desktop/
+exit $status

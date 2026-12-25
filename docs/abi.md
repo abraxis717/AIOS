@@ -52,6 +52,9 @@ specification of each call; this page is the overview and the rules they share.
 | `exchange.h` | Ports | `aios_exchange_` create, get_stats, destroy; `aios_port_` close, destroy, describe |
 | | Messages, versions | `aios_channel_` create, send, receive; `aios_publication_` create, publish, acquire, acquire_version |
 | `host.h` | Live measurements | `aios_host_platform`; `aios_host_sampler_` create, sample, destroy; `aios_host_source` |
+| `instance.h` | Everything from one profile (libaios) | `aios_profile_` defaults, parse, load; `aios_instance_` open, wait, get, close |
+| `diagnostics.h` | Snapshots for other processes (libaios) | `aios_diagnostics_` create, snapshot, destroy |
+| `version.h` | The loaded library (libaios) | `aios_version`, `aios_abi_version` |
 | Adapters | POSIX | `aios_posix_platform`, `aios_posix_threads`, `aios_posix_memory` |
 
 Only `api.h` is needed for tickets alone. A pool adds `pool.h` and `fms.h`; the
@@ -68,8 +71,13 @@ S6 libraries: all pass but `ledger`, which expects memory class 4 not to exist; 
 is now `AIOS_MEMORY_COMMUNICATION`. A change to an existing layout or meaning would
 raise `AIOS_ABI_VERSION`.
 
-Libraries are static: `aios_core`, `aios_posix`, `aios_host`. There is no
-installed package yet.
+For installation on Linux everything is one library: `libaios.so.1`, whose number is
+`AIOS_ABI_VERSION`, and `libaios.a`. The shared one exports exactly the functions of
+the public headers, under the version node `AIOS_1`; the test `abi_exports` compares
+the two. Programs that embed the sources can still take the separate static libraries
+`aios_core`, `aios_posix` and `aios_host`, and `-DAIOS_PACKAGE=OFF` leaves the
+combined ones out. [arch-packages.md](arch-packages.md) covers installation,
+[runtime-configuration.md](runtime-configuration.md) profiles and diagnostics.
 
 ## Start and stop
 

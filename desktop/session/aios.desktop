@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=AIOS
+Comment=The AIOS desktop
+Exec=aios-session
+DesktopNames=AIOS

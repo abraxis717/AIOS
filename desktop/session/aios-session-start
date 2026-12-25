@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Starts the AIOS desktop from a text console: an X server and a session in it.
+#   aios-session-start [--factory] [-- X SERVER ARGUMENTS]
+# --factory: shipped settings only; your files are neither read nor changed.
+set -euo pipefail
+[ -z "${DISPLAY:-}" ] || { echo "A display is already in use here ($DISPLAY)." >&2; exit 1; }
+factory=(); [ "${1:-}" != --factory ] || { factory=(--factory); shift; }
+[ "${1:-}" != -- ] || shift
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+    echo "XDG_RUNTIME_DIR is not set: log in through systemd-logind." >&2; exit 1
+fi
+terminal=${XDG_VTNR:-$(fgconsole 2>/dev/null || echo 1)}
+exec xinit /usr/bin/aios-session "${factory[@]}" -- /usr/bin/X ":$((terminal - 1))" "vt$terminal" -keeptty -nolisten tcp "$@"

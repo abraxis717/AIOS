@@ -1,0 +1,18 @@
+{
+  "$schema": "../schemas/runtime.schema.json",
+  "format": 1,
+  "name": "workstation",
+  "description": "A machine with several processors and memory to spare; two processors stay free for everything else.",
+  "lanes": 8,
+  "contexts": 256,
+  "queue": {"ready": 4096, "deferrable": 1024, "completions": 4096},
+  "objects": {"resources": 1024, "references": 4096, "ports": 512},
+  "memory": {
+    "arena_mib": 256, "cap_mib": 512, "host_reserve_mib": 2048,
+    "scratch_kib": 1024, "context_kib": 256,
+    "warning_available_mib": 3072, "critical_available_mib": 1536
+  },
+  "cpu": {"reserved_cores": 2, "cores_per_lane": 1},
+  "sampling": {"interval_ms": 250, "validity_ms": 1000, "recovery_samples": 3},
+  "diagnostics": true
+}

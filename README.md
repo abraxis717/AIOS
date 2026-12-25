@@ -6,7 +6,7 @@ measures host resources, publishes a bounded and expiring entitlement, admits
 logical contexts, executes application callbacks on worker lanes, and gives them
 bounded memory, shared resources and messages.
 
-It is not an operating system, kernel module or hypervisor. It does not know what
+The library is not an operating system, kernel module or hypervisor. It does not know what
 the callbacks compute, and it limits only memory obtained from it, not that of the
 whole process or host.
 
@@ -22,6 +22,29 @@ ctest --test-dir build --output-on-failure
 ./build/aios_example             # the least an application needs
 ./build/aios_example_services    # every service, start to stop
 ```
+
+## The operating environment
+
+This repository also builds a bootable Arch Linux system around the library, with
+diagnostics and a desktop of its own in gray relief. Arch supplies the kernel, drivers and
+most programs. The library needs none of it.
+
+```sh
+sudo make builder live-image      # in an isolated root; the result is one ISO file
+sudo make qemu-test               # boots it in virtual machines and uses it
+```
+
+It starts from a CD or USB stick, with BIOS or UEFI, keeps changes in memory, and leaves the
+disks of the computer alone. It has run in QEMU only, not on physical hardware.
+
+| | |
+|---|---|
+| [docs/deployment.md](docs/deployment.md) | parts, owners, boundaries |
+| [docs/arch-packages.md](docs/arch-packages.md) | packages: build, install, use the library |
+| [docs/live-image.md](docs/live-image.md), [docs/usb-deployment.md](docs/usb-deployment.md) | the image; USB sticks and persistence |
+| [docs/runtime-configuration.md](docs/runtime-configuration.md) | profiles, `aiosctl`, limits by the kernel |
+| [docs/desktop.md](docs/desktop.md) | the desktop: settings, logo, recovery |
+| [docs/relief-style.md](docs/relief-style.md), [docs/metro.md](docs/metro.md), [docs/chat.md](docs/chat.md) | its look, launcher, and chat window for a service of yours |
 
 ## Design
 
@@ -73,8 +96,8 @@ Start with [`examples/minimal_runtime.c`](examples/minimal_runtime.c) or
 
 **Not production qualified.** See [docs/qualification.md](docs/qualification.md)
 for what was verified where. Not covered: parity with the historical unpublished
-sources, any external application, accelerators, macOS for the current sources, and
-memory limits beyond the runtime's own.
+sources, any external application, accelerators, macOS for the current sources, memory
+limits beyond the runtime's own, and the live system on physical computers.
 
 ## Licensing
 

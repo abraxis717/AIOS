@@ -1,0 +1,7 @@
+// The person sitting at the live system may set up its network. Attaching disks
+// built into this computer still needs an administrator, on purpose: with
+// "sudo mount -o ro" in a terminal nobody does it by accident.
+polkit.addRule(function (action, subject) {
+    if (action.id.indexOf("org.freedesktop.NetworkManager.") === 0 && subject.user === "aios" && subject.local && subject.active)
+        return polkit.Result.YES;
+});
