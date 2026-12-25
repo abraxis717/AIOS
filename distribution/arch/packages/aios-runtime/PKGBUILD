@@ -2,14 +2,14 @@
 # Built by distribution/arch/scripts/packages.sh, which makes the source archive
 # from this repository; its digest is in the package manifest instead of here.
 pkgbase=aios-runtime
-pkgname=(aios-runtime aios-runtime-devel aios-tools)
-pkgver=0.7.0
+pkgname=(aios-runtime aios-runtime-devel aios-tools aios-python)
+pkgver=0.8.0
 pkgrel=1
 pkgdesc='Portable native execution runtime'
 arch=(x86_64)
 url='https://github.com/abraxis717/AIOS'
 license=('LicenseRef-AIOS-none')   # the project has not chosen one; not for redistribution
-makedepends=(cmake)
+makedepends=(cmake python)
 options=(staticlibs !lto !debug)
 source=("aios-$pkgver.tar.gz")
 sha256sums=('SKIP')
@@ -36,8 +36,17 @@ package_aios-runtime-devel() {
     optdepends=('cmake: find_package(AIOS)' 'pkgconf: pkg-config aios')
     DESTDIR="$pkgdir" cmake --install build --component devel
     notice
-    install -Dm644 -t "$pkgdir/usr/share/doc/aios" "aios-$pkgver"/docs/{abi,runtime,memory,async,communication,governance}.md
+    install -Dm644 -t "$pkgdir/usr/share/doc/aios" "aios-$pkgver"/docs/{abi,abi-contracts,runtime,memory,async,communication,governance}.md
     install -Dm644 -t "$pkgdir/usr/share/doc/aios/examples" "aios-$pkgver"/examples/{minimal,services}_runtime.c
+}
+package_aios-python() {
+    pkgdesc='Use the AIOS runtime from Python: one module of ctypes'
+    arch=(any)
+    depends=("aios-runtime>=0.8" python)
+    local site; site=$(python -c 'import site; print(site.getsitepackages()[0])')
+    install -Dm644 -t "$pkgdir$site" "aios-$pkgver/bindings/python/aios.py"
+    python -m compileall -q -s "$pkgdir" -p / "$pkgdir$site"
+    notice
 }
 package_aios-tools() {
     pkgdesc='Diagnostics and utilities for the AIOS runtime'

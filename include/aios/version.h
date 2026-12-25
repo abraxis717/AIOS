@@ -5,7 +5,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#define AIOS_VERSION_STRING "0.7.0"
+#define AIOS_VERSION_STRING "0.8.0"
 const char *aios_version(void);        /* of the loaded library */
 uint32_t aios_abi_version(void);       /* compare with AIOS_ABI_VERSION */
 #ifdef __cplusplus

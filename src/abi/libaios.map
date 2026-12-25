@@ -145,6 +145,8 @@ AIOS_1.1 {
 global:
     aios_control_get_pace_stats;
     aios_control_set_pace;
+    aios_directory_get_external_stats;
+    aios_directory_limit_external;
     aios_host_look;
     aios_host_notifier_create;
     aios_host_notifier_destroy;
@@ -153,5 +155,6 @@ global:
     aios_instance_open_tuned;
     aios_profile_load_tuned;
     aios_profile_parse_tuned;
+    aios_resource_adopt;
     aios_tuning_defaults;
 } AIOS_1;

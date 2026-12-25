@@ -39,6 +39,14 @@ ok "C programs built with find_package(AIOS) run, shared and static"
 in_root "$root" bash -c 'cd /tmp/examples/rust_consumer && CARGO_HOME=/tmp/cargo cargo build --offline --quiet --release && ./target/release/aios-rust-consumer &&
     ldd target/release/aios-rust-consumer | grep -q "libaios.so.1 => /usr/lib/libaios.so.1"'
 ok "Rust program runs over the C ABI"
+in_root "$root" bash -c 'cd /tmp && cmake -S examples/integration -B i >/dev/null && cmake --build i >/dev/null && ./i/integration /usr/lib/libc.so.6 /usr/share/aios/profiles/live.json'
+ok "an application with a loop, data and algorithm of its own uses the installed runtime"
+pac -S --needed python >/tmp/python.log 2>&1 || { tail -5 /tmp/python.log; exit 1; }
+listing >/tmp/before_python
+pac -U "$(one aios-python)" >/dev/null; pac -Qkk aios-python >/dev/null
+in_root "$root" python /tmp/examples/python_consumer/main.py /usr/share/aios/profiles/live.json; ok "Python program runs over the C ABI"
+pac -R aios-python >/dev/null; listing | comm -13 /tmp/before_python - >/tmp/left
+[ ! -s /tmp/left ] || no "aios-python left $(head -3 /tmp/left | xargs)"; ok "aios-python is removed"
 cp /aios/distribution/arch/tests/idle.c "$root/tmp/"
 in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror idle.c $(pkg-config --cflags --libs aios) -o idle && ./idle /usr/share/aios/profiles/live.json 10' | tee /out/packages/runtime-idle.json
 ok "the cost of an idle runtime is measured"

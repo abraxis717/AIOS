@@ -2,7 +2,7 @@
 # on a system that was not started from a live image. Accounts, passwordless rights
 # and automatic login are not in here but in the image (distribution/arch/archiso).
 pkgname=aios-live-profile
-pkgver=0.7.0
+pkgver=0.8.0
 pkgrel=1
 pkgdesc='Session, persistence and protection of the host for the AIOS live system'
 arch=(any)

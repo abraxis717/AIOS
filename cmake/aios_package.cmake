@@ -60,5 +60,30 @@ if(BUILD_TESTING)
     -DLIB=$<TARGET_FILE:aios_shared> -DNM=${CMAKE_NM} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi_exports.cmake)
   add_test(NAME aiosctl COMMAND ${CMAKE_COMMAND} -DCTL=$<TARGET_FILE:aiosctl> -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/aiosctl_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/aiosctl_check.cmake)
+  # The Python binding and the integration example, as programs of their own.
+  add_executable(aios_example_integration examples/integration/main.c)
+  target_link_libraries(aios_example_integration PRIVATE aios_shared)
+  target_compile_options(aios_example_integration PRIVATE ${AIOS_WARNINGS})
+  add_test(NAME example_integration COMMAND aios_example_integration $<TARGET_FILE:aios_shared>)
+  find_package(Python3 3.9 COMPONENTS Interpreter)
+  if(Python3_FOUND)
+    add_library(aios_python_native MODULE tests/python_native.c)
+    target_include_directories(aios_python_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_compile_options(aios_python_native PRIVATE ${AIOS_WARNINGS})
+    add_test(NAME python COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_python.py
+      $<TARGET_FILE:aios_shared> $<TARGET_FILE:aios_python_native>)
+    # An instrumented library needs its runtime in the interpreter first, and the
+    # interpreter itself keeps memory until it ends.
+    if(CMAKE_C_FLAGS MATCHES "fsanitize=(address|thread)")
+      if(CMAKE_MATCH_1 STREQUAL "address")
+        set(preload asan)
+      else()
+        set(preload tsan)
+      endif()
+      execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=lib${preload}.so
+        OUTPUT_VARIABLE preload OUTPUT_STRIP_TRAILING_WHITESPACE)
+      set_tests_properties(python PROPERTIES ENVIRONMENT "LD_PRELOAD=${preload};ASAN_OPTIONS=detect_leaks=0")
+    endif()
+  endif()
   add_test(NAME tools COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools_check.sh ${CMAKE_CURRENT_BINARY_DIR}/tools_test)
 endif()

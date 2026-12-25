@@ -32,7 +32,7 @@ repository is touched.
 On an Arch system, from the directory with the packages:
 
 ```sh
-sudo pacman -U aios-runtime-0.7.0-1-x86_64.pkg.tar.zst aios-tools-0.7.0-1-x86_64.pkg.tar.zst
+sudo pacman -U aios-runtime-0.8.0-1-x86_64.pkg.tar.zst aios-tools-0.8.0-1-x86_64.pkg.tar.zst
 aiosctl doctor
 sudo pacman -Rs aios-tools aios-runtime
 ```

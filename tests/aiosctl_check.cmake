@@ -24,7 +24,7 @@ function(expect code pattern)   # arguments of aiosctl...
   math(EXPR n "${checks} + 1")
   set(checks ${n} PARENT_SCOPE)
 endfunction()
-expect(0 "libaios 0\\.7\\.0, ABI 1" version)
+expect(0 "libaios 0\\.8\\.0, ABI 1" version)
 expect(2 "usage:")
 expect(2 "usage:" nonsense)
 expect(3 "no instance is attached" status)

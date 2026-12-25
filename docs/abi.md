@@ -2,6 +2,8 @@
 
 ISO C11, usable from C++. `AIOS_ABI_VERSION` is 1. The headers are the
 specification of each call; this page is the overview and the rules they share.
+[abi-contracts.md](abi-contracts.md) has ownership, lifetimes, threads and callbacks,
+memory of others, devices, and the use from Rust and Python.
 
 ## Rules for every call
 
@@ -41,18 +43,18 @@ specification of each call; this page is the overview and the rules they share.
 | | Identities | `aios_registry_` create, bind, admit, admit_entitled, begin, end, retire, count, counters, destroy |
 | | Bare arithmetic | `aios_governor_` init, evaluate |
 | `fms.h` | Policy and publication | `aios_fms_` create, tick, set_graduated, get_status, get_demand, classify, destroy; `aios_fms_policy_` init, evaluate |
-| `control.h` | Governance in the background | `aios_control_` create, step, poke, get_stats, destroy |
+| `control.h` | Governance in the background | `aios_control_` create, step, poke, get_stats, set_pace, get_pace_stats, destroy |
 | `ledger.h` | Accounts | `aios_ledger_` create, bind, reserve, commit, rollback, release, get_usage, get_class, context_bytes, destroy |
 | `memory.h` | Arena, private blocks | `aios_memory_` create, grant, allocate, free, pin, unpin, describe, get_account, trim, get_stats, destroy |
 | `context.h` | Whole contexts | `aios_context_` admit, retire, get_status |
-| `resource.h` | Shared resources | `aios_directory_` create, get_stats, destroy; `aios_resource_` create, seal, acquire, retire, transfer, describe |
+| `resource.h` | Shared resources | `aios_directory_` create, get_stats, limit_external, get_external_stats, destroy; `aios_resource_` create, adopt, seal, acquire, retire, transfer, describe |
 | | References | `aios_reference_` data, share, transfer, release, pin, unpin, describe |
 | `pool.h` | Execution | `aios_pool_` create, submit, submit_group, execute, resume, cancel, wait, wait_idle, task_state, set_spin, trim, get_stats, get_direct_stats, close, destroy; `aios_lane_cancel_requested` |
 | `async.h` | Completions | `aios_async_` create, submit, submit_group, resume, cancel, take, wait, get_stats, close, destroy |
 | `exchange.h` | Ports | `aios_exchange_` create, get_stats, destroy; `aios_port_` close, destroy, describe |
 | | Messages, versions | `aios_channel_` create, send, receive; `aios_publication_` create, publish, acquire, acquire_version |
-| `host.h` | Live measurements | `aios_host_platform`; `aios_host_sampler_` create, sample, destroy; `aios_host_source` |
-| `instance.h` | Everything from one profile (libaios) | `aios_profile_` defaults, parse, load; `aios_instance_` open, wait, get, close |
+| `host.h` | Live measurements | `aios_host_platform`; `aios_host_sampler_` create, sample, watch, destroy; `aios_host_source`, `aios_host_look`; `aios_host_notifier_` create, status, destroy |
+| `instance.h` | Everything from one profile (libaios) | `aios_profile_` defaults, parse, load, parse_tuned, load_tuned; `aios_tuning_defaults`; `aios_instance_` open, open_tuned, wait, get, close |
 | `diagnostics.h` | Snapshots for other processes (libaios) | `aios_diagnostics_` create, snapshot, destroy |
 | `version.h` | The loaded library (libaios) | `aios_version`, `aios_abi_version` |
 | Adapters | POSIX | `aios_posix_platform`, `aios_posix_threads`, `aios_posix_memory` |
@@ -73,8 +75,10 @@ raise `AIOS_ABI_VERSION`.
 
 For installation on Linux everything is one library: `libaios.so.1`, whose number is
 `AIOS_ABI_VERSION`, and `libaios.a`. The shared one exports exactly the functions of
-the public headers, under the version node `AIOS_1`; the test `abi_exports` compares
-the two. Programs that embed the sources can still take the separate static libraries
+the public headers; the test `abi_exports` compares the two. The version node `AIOS_1`
+holds what 0.7 exported and never changes, which the test checks as well. `AIOS_1.1` holds
+the calls added in 0.8: a program that uses one of them is refused by an older library
+when it starts, and every other program runs with either. Programs that embed the sources can still take the separate static libraries
 `aios_core`, `aios_posix` and `aios_host`, and `-DAIOS_PACKAGE=OFF` leaves the
 combined ones out. [arch-packages.md](arch-packages.md) covers installation,
 [runtime-configuration.md](runtime-configuration.md) profiles and diagnostics.

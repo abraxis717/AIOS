@@ -18,7 +18,9 @@ typedef struct {
     uint32_t flags,rights,references,next_free;
     uint64_t type;
     aios_drone owner;
-    aios_block memory;void *data;size_t bytes;
+    aios_block memory;                  /* serial 0: somebody else's */
+    void *data;size_t bytes;
+    aios_external external;
 } resource;
 typedef struct {
     uint64_t serial;                    /* 0: free */
@@ -40,7 +42,7 @@ struct aios_directory {
     uint64_t id,next_serial;
     uint32_t max_resources,max_references,contexts,free_resource,free_reference;
     resource *resources;reference *references;account *accounts;
-    aios_directory_stats stats;
+    aios_directory_stats stats;aios_external_stats external;
 };
 static atomic_uint_fast64_t next_directory=1;
 
@@ -120,15 +122,17 @@ static int add_reference(aios_directory *d,uint32_t slot,aios_drone holder,uint3
     return AIOS_OK;
 }
 /* What is left of a resource that has just ceased to exist. */
-typedef struct {aios_block memory;void *data;size_t bytes;int writable;} remains;
+typedef struct {aios_block memory;void *data;size_t bytes;int any,writable;aios_external external;} remains;
 static int over(const resource *r) {
     return !r->references && (r->state==AIOS_RESOURCE_RETIRING ||
         (r->state==AIOS_RESOURCE_SEALED && r->flags&AIOS_RESOURCE_TRANSIENT));
 }
 static void erase_resource(aios_directory *d,resource *r,remains *left) {
-    *left=(remains){r->memory,r->data,r->bytes,!(r->flags&AIOS_RESOURCE_PROTECT)};
+    *left=(remains){r->memory,r->data,r->bytes,1,!(r->flags&AIOS_RESOURCE_PROTECT),r->external};
     detach(d,r->owner);
-    d->stats.destroyed++;d->stats.resources--;d->stats.resource_bytes-=r->bytes;
+    d->stats.destroyed++;d->stats.resources--;
+    if(r->memory.serial)d->stats.resource_bytes-=r->bytes;
+    else {d->external.bytes-=r->bytes;d->external.released++;}
     uint32_t generation=r->generation;
     memset(r,0,sizeof(*r));r->generation=generation;
     if(generation<AIOS_RESOURCE_GENERATION_LIMIT) {
@@ -145,9 +149,27 @@ static void remove_reference(aios_directory *d,uint32_t i,remains *left) {
     d->stats.references--;d->stats.released++;
     if(over(r))erase_resource(d,r,left);
 }
+static int add_resource(aios_directory *d,const resource *new,aios_resource *out) {
+    if(d->free_resource==d->max_resources)return AIOS_BUSY;
+    int rc=attach(d,new->owner);if(rc!=AIOS_OK)return rc;
+    uint32_t i=d->free_resource;
+    resource *r=&d->resources[i];
+    d->free_resource=r->next_free;
+    uint32_t generation=r->generation+1;
+    *r=*new;r->generation=generation;
+    d->stats.created++;
+    if(++d->stats.resources>d->stats.peak_resources)d->stats.peak_resources=d->stats.resources;
+    *out=(aios_resource){d->id,i,generation};
+    return AIOS_OK;
+}
 /* The lock is not held. */
 static int bury(aios_directory *d,const remains *left) {
-    if(!left->memory.serial)return AIOS_OK;
+    if(!left->any)return AIOS_OK;
+    if(!left->memory.serial) {
+        const aios_external *e=&left->external;
+        if(e->release)e->release(e->user,e->address,left->bytes);
+        return AIOS_OK;
+    }
     /* Pages that cannot be made writable again must not be handed out. */
     if(!left->writable && aios_memory_protect(d->memory,left->data,left->bytes,0)!=AIOS_OK)
         return AIOS_INTERNAL;
@@ -163,24 +185,16 @@ int aios_resource_create(aios_directory *d,const aios_resource_spec *s,
        (s->flags&~(AIOS_RESOURCE_PROTECT|AIOS_RESOURCE_TRANSIENT)) ||
        ((s->flags&AIOS_RESOURCE_TRANSIENT) && s->public_rights) ||
        ((s->flags&AIOS_RESOURCE_PROTECT) && !aios_memory_can_protect(d->memory)))return AIOS_INVALID;
-    aios_block b;void *p;
+    aios_block b;void *p;aios_external none;memset(&none,0,sizeof(none));
     int rc=aios_memory_take(d->memory,AIOS_MEMORY_SHARED_IMMUTABLE,s->bytes,s->alignment,
         s->flags&AIOS_RESOURCE_PROTECT?AIOS_TAKE_WHOLE_PAGES:0,&b,&p);
     if(rc!=AIOS_OK)return rc;
     rc=lock(d);
     if(rc==AIOS_OK) {
-        if(d->free_resource==d->max_resources)rc=AIOS_BUSY;
-        else rc=attach(d,s->owner);
+        rc=add_resource(d,&(resource){0,AIOS_RESOURCE_BUILDING,s->flags,s->public_rights,0,0,
+                          s->type,s->owner,b,p,s->bytes,none},out);
         if(rc==AIOS_OK) {
-            uint32_t i=d->free_resource;
-            resource *r=&d->resources[i];
-            d->free_resource=r->next_free;
-            uint32_t generation=r->generation+1;
-            *r=(resource){generation,AIOS_RESOURCE_BUILDING,s->flags,s->public_rights,0,0,
-                          s->type,s->owner,b,p,s->bytes};
-            d->stats.created++;d->stats.resource_bytes+=s->bytes;
-            if(++d->stats.resources>d->stats.peak_resources)d->stats.peak_resources=d->stats.resources;
-            *out=(aios_resource){d->id,i,generation};*writable=p;
+            d->stats.resource_bytes+=s->bytes;*writable=p;
         } else d->stats.refusals++;
         rc=unlock(d,rc);
     }
@@ -220,6 +234,47 @@ int aios_resource_seal(aios_directory *d,const aios_drone *caller,aios_resource 
         }
     }
     r->state=AIOS_RESOURCE_SEALED;
+    return unlock(d,AIOS_OK);
+}
+int aios_resource_adopt(aios_directory *d,const aios_resource_spec *s,const aios_external *e,
+                        aios_resource *out,aios_reference *first) {
+    if(out)memset(out,0,sizeof(*out));
+    if(first)memset(first,0,sizeof(*first));
+    if(!d || !s || !e || !out || !e->address || !s->bytes || (s->public_rights&~ALL_RIGHTS) ||
+       (s->flags&~AIOS_RESOURCE_TRANSIENT) || (s->flags && (s->public_rights || !first)) ||
+       (s->alignment&(s->alignment-1)) || (s->alignment && (uintptr_t)e->address%s->alignment) ||
+       s->bytes-1>UINTPTR_MAX-(uintptr_t)e->address)return AIOS_INVALID;
+    int rc=lock(d);if(rc!=AIOS_OK)return rc;
+    aios_external_stats *x=&d->external;
+    if(s->bytes>x->limit_bytes || x->bytes>x->limit_bytes-s->bytes){x->refusals++;return unlock(d,AIOS_REFUSED);}
+    aios_block none;memset(&none,0,sizeof(none));
+    union {const void *given;void *kept;} address={e->address};        /* read only all the same */
+    rc=add_resource(d,&(resource){0,AIOS_RESOURCE_SEALED,s->flags,s->public_rights,0,0,
+                      s->type,s->owner,none,address.kept,s->bytes,*e},out);
+    if(rc==AIOS_OK) {
+        x->bytes+=s->bytes;x->adopted++;
+        if(first)rc=add_reference(d,out->slot,s->owner,ALL_RIGHTS,first);
+        if(rc!=AIOS_OK) {
+            /* As if it had never been there. */
+            remains left;erase_resource(d,&d->resources[out->slot],&left);
+            d->stats.created--;d->stats.destroyed--;x->adopted--;x->released--;
+            memset(out,0,sizeof(*out));
+        } else if(x->bytes>x->peak_bytes)x->peak_bytes=x->bytes;
+    }
+    if(rc!=AIOS_OK)d->stats.refusals++;
+    return unlock(d,rc);
+}
+int aios_directory_limit_external(aios_directory *d,uint64_t bytes) {
+    if(!d)return AIOS_INVALID;
+    int rc=lock(d);if(rc!=AIOS_OK)return rc;
+    d->external.limit_bytes=bytes;
+    return unlock(d,AIOS_OK);
+}
+int aios_directory_get_external_stats(aios_directory *d,aios_external_stats *out) {
+    if(out)memset(out,0,sizeof(*out));
+    if(!d || !out)return AIOS_INVALID;
+    int rc=lock(d);if(rc!=AIOS_OK)return rc;
+    *out=d->external;
     return unlock(d,AIOS_OK);
 }
 int aios_resource_acquire(aios_directory *d,aios_resource id,const aios_drone *holder,
@@ -416,14 +471,14 @@ int aios_directory_context_drop(aios_directory *d,aios_drone who) {
         if(more && c->first!=NONE)remove_reference(d,c->first,&left);
         else if(more) {
             /* What remains are resources it owns. Others may still read them. */
-            for(;next<d->max_resources && !left.memory.serial;next++) {
+            for(;next<d->max_resources && !left.any;next++) {
                 resource *r=&d->resources[next];
                 if(!r->state || !same(r->owner,who))continue;
                 r->state=AIOS_RESOURCE_RETIRING;
                 if(over(r))erase_resource(d,r,&left);
                 else {detach(d,who);r->owner=nobody;}
             }
-            more=left.memory.serial!=0;
+            more=left.any;
         }
         rc=unlock(d,AIOS_OK);if(rc!=AIOS_OK)return rc;
         rc=bury(d,&left);if(rc!=AIOS_OK)return rc;
@@ -458,6 +513,7 @@ int aios_directory_create(aios_memory *m,const aios_directory_config *c,aios_dir
     aios_authority *a=aios_memory_authority(m);
     aios_directory *d=AIOS_CALLOC(1,sizeof(*d));if(!d)return AIOS_NOMEM;
     d->platform=a->platform;d->authority=a;d->registry=a->registry;d->memory=m;
+    d->external.limit_bytes=UINT64_MAX;
     d->max_resources=c->resources;d->max_references=c->references;d->contexts=a->registry->capacity;
     int rc=AIOS_NOMEM;
     if(!(d->resources=AIOS_CALLOC(c->resources,sizeof(resource))) ||

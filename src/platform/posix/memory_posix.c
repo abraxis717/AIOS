@@ -8,10 +8,17 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#define SMALL_ARENA ((size_t)64<<20)
 static void *acquire(void *context,size_t bytes) {
     (void)context;
     void *p=mmap(NULL,bytes,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
-    return p==MAP_FAILED?NULL:p;
+    if(p==MAP_FAILED)return NULL;
+#ifdef MADV_NOHUGEPAGE
+    /* A host that uses huge pages everywhere would make 2 MiB resident for every
+       small block in a new place. A large arena is left to the host's policy. */
+    if(bytes<SMALL_ARENA)(void)madvise(p,bytes,MADV_NOHUGEPAGE);
+#endif
+    return p;
 }
 static void release(void *context,void *base,size_t bytes){(void)context;(void)munmap(base,bytes);}
 static int discard(void *context,void *start,size_t bytes) {
