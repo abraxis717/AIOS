@@ -1,0 +1,918 @@
+{
+ "phase": "AIOS_S8_ENVIRONMENT",
+ "status": "PASS",
+ "source_head": "29cfcbf54f61145f426882c3fd2050f424fa136b",
+ "source_state": "committed",
+ "source_archive_sha256": "72ef899fd637bef874b2e582aa4b6af92c6a18144452fce213ebc867939eee64",
+ "platform": "Linux x86_64; Arch Linux root on Ubuntu 24.04.5 LTS; kernel 6.18.44-fc-v5705",
+ "assertions_total": 1755,
+ "arms": [
+  {
+   "name": "packages",
+   "result": "PASS",
+   "exit": 0,
+   "assertions": 8,
+   "suites": [
+    {
+     "name": "live_profile",
+     "assertions": 8,
+     "result": "PASS"
+    }
+   ],
+   "scenarios": {},
+   "log_sha256": "6ced22f4555e4dbae59bd9ff26dc7054f704f9c1d59ff5a6f43ba2718faa674f",
+   "ctest": [
+    {
+     "failed": 0,
+     "total": 51
+    },
+    {
+     "failed": 0,
+     "total": 5
+    }
+   ]
+  },
+  {
+   "name": "package_check",
+   "result": "PASS",
+   "exit": 0,
+   "assertions": 34,
+   "suites": [
+    {
+     "name": "packages",
+     "assertions": 34,
+     "result": "PASS"
+    }
+   ],
+   "scenarios": {},
+   "log_sha256": "c8529e1dbf0bed95aee267e331fd9494b0604b192ae8645dc68868b4f9e1afee"
+  },
+  {
+   "name": "desktop",
+   "result": "PASS",
+   "exit": 0,
+   "assertions": 231,
+   "suites": [
+    {
+     "name": "desktop_session",
+     "assertions": 231,
+     "result": "PASS"
+    }
+   ],
+   "scenarios": {
+    "shell": {
+     "assertions": 67,
+     "result": "PASS"
+    },
+    "metro": {
+     "assertions": 35,
+     "result": "PASS"
+    },
+    "recovery": {
+     "assertions": 31,
+     "result": "PASS"
+    },
+    "keyboard": {
+     "assertions": 14,
+     "result": "PASS"
+    },
+    "chat": {
+     "assertions": 9,
+     "result": "PASS"
+    },
+    "scales": {
+     "assertions": 70,
+     "result": "PASS"
+    },
+    "idle": {
+     "assertions": 5,
+     "result": "PASS"
+    }
+   },
+   "log_sha256": "470a22a0bbcbb4ada644f2049819ddfe971b645c122faf7b8b2533e9e384471b"
+  },
+  {
+   "name": "desktop_soak",
+   "result": "PASS",
+   "exit": 0,
+   "assertions": 1169,
+   "suites": [
+    {
+     "name": "desktop_soak",
+     "assertions": 1169,
+     "result": "PASS"
+    }
+   ],
+   "scenarios": {},
+   "log_sha256": "56daf2ce22220cbb41c7dc2b8ddca2a09eaa7513d6672ac3cd79da33843bc1e6"
+  },
+  {
+   "name": "image",
+   "result": "PASS",
+   "exit": 0,
+   "assertions": 0,
+   "suites": [],
+   "scenarios": {},
+   "log_sha256": "15bcd9cddfae33aadaae1fa63be87c8a9c78e58eeec0c73ebf364ed2fdca40ad"
+  },
+  {
+   "name": "image-check",
+   "result": "PASS",
+   "exit": 0,
+   "assertions": 51,
+   "suites": [
+    {
+     "name": "image",
+     "assertions": 51,
+     "result": "PASS"
+    }
+   ],
+   "scenarios": {},
+   "log_sha256": "c7e10660d89bae296621ab5a09811d8bb3ec522b65d1fbaa71006f42ffcfe36d"
+  },
+  {
+   "name": "qemu",
+   "result": "PASS",
+   "exit": 0,
+   "assertions": 157,
+   "suites": [
+    {
+     "name": "qemu",
+     "assertions": 157,
+     "result": "PASS"
+    }
+   ],
+   "scenarios": {
+    "desktop_uefi": {
+     "assertions": 34,
+     "result": "PASS"
+    },
+    "desktop_bios": {
+     "assertions": 21,
+     "result": "PASS"
+    },
+    "console_bios": {
+     "assertions": 20,
+     "result": "PASS"
+    },
+    "persist_uefi": {
+     "assertions": 24,
+     "result": "PASS"
+    },
+    "persist_missing": {
+     "assertions": 9,
+     "result": "PASS"
+    },
+    "safe_uefi": {
+     "assertions": 9,
+     "result": "PASS"
+    },
+    "safe_bios": {
+     "assertions": 8,
+     "result": "PASS"
+    },
+    "desktop_memory": {
+     "assertions": 17,
+     "result": "PASS"
+    },
+    "desktop_pressure": {
+     "assertions": 15,
+     "result": "PASS"
+    }
+   },
+   "log_sha256": "d19893d6681295c4a62fd32cf741ee9460fe17f0a6d27855c52b1be7e31950d1"
+  },
+  {
+   "name": "image-core",
+   "result": "PASS",
+   "exit": 0,
+   "assertions": 0,
+   "suites": [],
+   "scenarios": {},
+   "log_sha256": "2e9a154521f688d7d9fa9e68327b4b0fe9b263b9f224ea0c9b6e8ad50d64682a"
+  },
+  {
+   "name": "image-core-check",
+   "result": "PASS",
+   "exit": 0,
+   "assertions": 51,
+   "suites": [
+    {
+     "name": "image_core",
+     "assertions": 51,
+     "result": "PASS"
+    }
+   ],
+   "scenarios": {},
+   "log_sha256": "d9d7ff5e60bc25f978dfb226267bc6e9bb35c3873139d9fac5413412dc51d262"
+  },
+  {
+   "name": "qemu-core",
+   "result": "PASS",
+   "exit": 0,
+   "assertions": 54,
+   "suites": [
+    {
+     "name": "qemu_core",
+     "assertions": 54,
+     "result": "PASS"
+    }
+   ],
+   "scenarios": {
+    "core_uefi": {
+     "assertions": 23,
+     "result": "PASS"
+    },
+    "core_bios": {
+     "assertions": 18,
+     "result": "PASS"
+    },
+    "core_pressure": {
+     "assertions": 13,
+     "result": "PASS"
+    }
+   },
+   "log_sha256": "2bce313ebfa3cfe55762f0b153836ee9597c6e75148c2f5e476dac39f68e46c6"
+  }
+ ],
+ "packages_sha256": {
+  "aios-desktop-0.8.0-1-x86_64.pkg.tar.zst": "10b82d98ec34c2c1a031ea038acd1dfbcc099e2975a6a842051cc0e3e20f503d",
+  "aios-fvwm3-1.1.6-1-x86_64.pkg.tar.zst": "1fcf3e27dc00073cb520c598315fb0441cd6d1a00cb8f66447ed7b86dcf6c8b7",
+  "aios-live-desktop-0.8.0-1-any.pkg.tar.zst": "d9bfc36bc15b9833907d00c3bdf4f65c485f8b22c23b269df91904f88130474a",
+  "aios-live-profile-0.8.0-1-any.pkg.tar.zst": "b7982ba069de6527a3119cbf5da6abc0df36fd96b96b96b5c98f683aaa655250",
+  "aios-python-0.8.0-1-any.pkg.tar.zst": "7d912dc4d00121d6ea9223455df4a547742079acee197f15f98c82eebf1e90f5",
+  "aios-runtime-0.8.0-1-x86_64.pkg.tar.zst": "65a83f93ae2f3057374c00dfe916e83324a8f4ab1d991565d21385587c457e67",
+  "aios-runtime-devel-0.8.0-1-x86_64.pkg.tar.zst": "ab354799e1d722fe9c4d59f2a47d541be1b1afd5ea3a38ab0fe5db4736ddcfcc",
+  "aios-tools-0.8.0-1-x86_64.pkg.tar.zst": "6a0651078cfa379a6f4f68f7a94019f3df677535c0ee16b70b2c78f1346e3ba8"
+ },
+ "images": {
+  "desktop": {
+   "image": "aios-0.8.0-x86_64.iso",
+   "image_bytes": 959787008,
+   "image_sha256": "0b6120ec07c4c169ad1d80ba661e45edf553efda83d053a18b584e5b0334bc62",
+   "packages": 382,
+   "installed_bytes": 1986368441,
+   "files_bytes": 1717781973,
+   "builder": {
+    "archiso": "92-1",
+    "pacman": "7.1.0.r9.g54d9411-4",
+    "squashfs-tools": "4.7.5-1",
+    "libisoburn": "1.5.8.2-1",
+    "mtools": "1:4.0.50-1",
+    "gcc": "16.2.1+r23+gd564253eb6c8-1",
+    "cmake": "4.5.2-1",
+    "qt6-base": "6.12.1-2"
+   },
+   "package_source": "https://geo.mirror.pkgbuild.com/$repo/os/$arch",
+   "snapshot": "",
+   "build_seconds": 168,
+   "manifests_sha256": {
+    "build.json": "22c697fed90b68e9bc8eee5ae83c1c5d90a5b30ecf22ff255f23b228863e3df1",
+    "packages.txt": "0769fa2ee3be8a3ce444a055a06e274fe642207b8363b5b33fc593b19c55609f",
+    "dependencies.txt": "f8364ec57b229bda95d37e3581c48f7b9752e7ea63134aaa24c8fedafa5f0d67",
+    "SHA256SUMS": "2e42d6aa4ae475ba9a108d3121f8e73abdcad03286a8d96da6957342b678cb87"
+   }
+  },
+  "core": {
+   "image": "aios-core-0.8.0-x86_64.iso",
+   "image_bytes": 690302976,
+   "image_sha256": "88da8c5e561c010f772cd379e0900ee7092ec9488fcc2a6a43da06dae6ec8174",
+   "packages": 189,
+   "installed_bytes": 1228199858,
+   "files_bytes": 998736063,
+   "builder": {
+    "archiso": "92-1",
+    "pacman": "7.1.0.r9.g54d9411-4",
+    "squashfs-tools": "4.7.5-1",
+    "libisoburn": "1.5.8.2-1",
+    "mtools": "1:4.0.50-1",
+    "gcc": "16.2.1+r23+gd564253eb6c8-1",
+    "cmake": "4.5.2-1",
+    "qt6-base": "6.12.1-2"
+   },
+   "package_source": "https://geo.mirror.pkgbuild.com/$repo/os/$arch",
+   "snapshot": "",
+   "build_seconds": 106,
+   "manifests_sha256": {
+    "build.json": "23efaea553aa7627f1b53eac7623833f07df4209dcde5e309291e2554c5f6dc8",
+    "packages.txt": "befa4e1d9e3622a1c6cbbd1390f28c97066f9c970082ec1fc299e952669547ce",
+    "dependencies.txt": "91c0835c312506b69a684e4922396f3626864abe8a76ed8af0a9fd7ea708f0e7",
+    "SHA256SUMS": "6cccd09bbaa04d875871a48665dbf12cdd5c1a7c9b156b5f3adbdb6f48faa0e5"
+   }
+  }
+ },
+ "pictures_sha256": {
+  "desktop/calendar.png": "816d0960b7ee649f04c9416d3d689f516d481dbcf74322ac13e51d4a7f48dea1",
+  "desktop/chat-stopped.png": "44cd1ffd02a4716b89f200f23b90519d1421b4eb162aebb1ce67a05511da91e5",
+  "desktop/chat.png": "8e6efbbff0c6130bab0801b19275efabd9ee2d04cbe0f4418cfcb15a363ae168",
+  "desktop/configuration-recovery.png": "6afec3f8f03adb5388860ca6baecc1b552e757b7d5d02796fa79f79bb6652be5",
+  "desktop/default-desktop.png": "bf80c3ed11ad4d93d67d0b329bd83002316ecfa054f65b79a459581a4aaea83e",
+  "desktop/depth-16.png": "02f4f61091c62c1b5e91d203a9404b2214baa61cdabd4cac6585b9b22c9e5d57",
+  "desktop/depth-24.png": "93fab204e718cdc9ba0df8264f72092dffb3f575163a742ec0723cfabdb662f5",
+  "desktop/log-out.png": "a368c271c34ff7291b9dfb659f36e83128b53c1dca005cb2918d19bc1f9ef09e",
+  "desktop/menu-entry-hovered.png": "f703023c546940708fd0ef026dd054f1807c94326776cac7de280394cea1ef5f",
+  "desktop/menu-entry-pressed.png": "05cdf4b9d2410fb7c9f5a2686291df0bccf1d59596903b8f9c20cc20f42ebb5b",
+  "desktop/metro-configuration.png": "64771d75d52dbe07476b0e3010a67aa2c12153064ef9372a847c82810b86e080",
+  "desktop/metro-fullscreen.png": "4758b37425ffdc45878b594f654f00e3e97f4f307f78ea0600750b77609d030d",
+  "desktop/metro-search.png": "c03a640c99e467259aefca5fcd92843a1c0e00121df0f35d4b45163510e0eeac",
+  "desktop/metro-widgets.png": "4b173dcffe99f38766cbffbad8cae57b21cd1219289711619db0ae0665b81e0e",
+  "desktop/metro.png": "72f32019a8d90b79fad9241991fb5a714760a162dae2dd23a2f1f68fdb594446",
+  "desktop/notice.png": "f425ee3871678376440f9c09d9b46f6bdfe76068c3d1091da6ff185f92ed3f63",
+  "desktop/scale-1.25.png": "92183e00872958693385ac5438dd7eb8b8520a37b55b734b7efc210453cba608",
+  "desktop/scale-1.5.png": "8385494073ef6141de9eef6e668f2612f542d7a66e6c8ef833236d2f3eeef7fe",
+  "desktop/scale-1.png": "7a0d82a676777fee0717d0d325351af40f84e17824a0430fcc547f8bbef25c3e",
+  "desktop/scale-2.png": "b224560674162836485c5b849fb3d9830bfe18f03071d97ac3a066d7c24a0cd1",
+  "desktop/scale-3.png": "1b577db1f7450bd5faf3d2d80a22061960e743a5d3e833ef655f79524c062818",
+  "desktop/start-menu.png": "5ff63dac7b81bb952b6254ff3e591f945581331701a7883b4b99db69b1bd7265",
+  "desktop/start-submenu.png": "b44247cd2f94f7b23450df659f0baef8ce192ec23858240a6d0b9ba368c91ddb",
+  "desktop/system-properties.png": "9e4ad90d980ff571ac01a33180ccdf349540c1cb0669672f7c578dad69512857",
+  "desktop/title-bar-controls.png": "d855678e2d731d950755b3c18353e1e032bec64ddb97494b4f092b39197df4d3",
+  "qemu/console-bios-boot-menu.png": "187a758c909e2cbb3b241f65c202495f0ba844cb27282a9e35e0c612457877bc",
+  "qemu/console-bios-console.png": "5b3a9076d5b1bee40f23cc8d2335ded82e4bff08c86ae0310852d0b11a07c362",
+  "qemu/desktop-bios-boot-menu.png": "187a758c909e2cbb3b241f65c202495f0ba844cb27282a9e35e0c612457877bc",
+  "qemu/desktop-bios-desktop.png": "68bdfdf5415d999c7cd0832bea27c7ca22d71133707b34d811c899aee329b036",
+  "qemu/desktop-bios-metro.png": "08a449ac012e779ba6c7f2b8aec8e121e3acefbdf648a75e70079fdf900da552",
+  "qemu/desktop-memory-boot-menu.png": "bd1f18cd32686e4eac3964286af64676cf5fa79e4f793b297b518c00c4f98edf",
+  "qemu/desktop-memory-desktop.png": "29211a7a72cf536fef3d941c2e7104587609d81f19ba4496893239ac85595396",
+  "qemu/desktop-memory-low-memory.png": "231d25dd116647d76b9e455cf3b3c412d954cbbdc489ffc2e5671bb339ffaf89",
+  "qemu/desktop-pressure-boot-menu.png": "bd1f18cd32686e4eac3964286af64676cf5fa79e4f793b297b518c00c4f98edf",
+  "qemu/desktop-pressure-desktop.png": "29211a7a72cf536fef3d941c2e7104587609d81f19ba4496893239ac85595396",
+  "qemu/desktop-pressure-start-menu-without-lanes.png": "f065c6949b88d17b8984eb74e1af951615f88b6416180960af9080f53367c043",
+  "qemu/desktop-uefi-boot-menu.png": "bd1f18cd32686e4eac3964286af64676cf5fa79e4f793b297b518c00c4f98edf",
+  "qemu/desktop-uefi-desktop.png": "443683a1ff66bbf959a2b564e8a6da82afac89a8b2450bc3872938b0f6585ebc",
+  "qemu/desktop-uefi-files-and-terminal.png": "616e48bfd291ddbdd59e1b9d25847c5e2d6c59ef40cc83f78d32a3358b410af7",
+  "qemu/desktop-uefi-shut-down.png": "bc5f26ddd6d49b0cd70b9b5bbd086d72aa1102a51cac3250b4869811c5033ab8",
+  "qemu/desktop-uefi-start-menu.png": "c20484be0ba4c2475951d59a251e957d4bcefe3cf0ba0b400e8202e7ae028d7e",
+  "qemu/desktop-uefi-system-properties.png": "6e56af3423c1742798c96c67891a9026e36fede451b09a792f0ef4276652ea2a",
+  "qemu/persist-missing-boot-menu.png": "187a758c909e2cbb3b241f65c202495f0ba844cb27282a9e35e0c612457877bc",
+  "qemu/persist-missing-desktop.png": "73d4aacceef89ffe7aebcd4835ff0091401891172b4c2abf09b9c4d4a450a1e8",
+  "qemu/persist-uefi-boot-menu.png": "d6cbe9a9d874b620b2311c4b958816d7018fa1c6787ed1f94f0427eb8186d3c1",
+  "qemu/persist-uefi-desktop.png": "f3354ce2abcd0213ab30bd811ff0d2cd7f13dbb47466bdf1cb51180e1236cc5e",
+  "qemu/safe-bios-boot-menu.png": "187a758c909e2cbb3b241f65c202495f0ba844cb27282a9e35e0c612457877bc",
+  "qemu/safe-bios-desktop.png": "0dca1bc03397ecc03e1db07401b92b7b0650745e8c18dac356852a3490eef64e",
+  "qemu/safe-uefi-boot-menu.png": "bd1f18cd32686e4eac3964286af64676cf5fa79e4f793b297b518c00c4f98edf",
+  "qemu/safe-uefi-desktop.png": "5ada827d5fc221bfedbd362a65bd55f8bfed02b7bc23d80a4fadc5a894c169df",
+  "qemu-core/core-bios-boot-menu.png": "2397889bbf07a6a7c96f05d7a1ebcd23c14c8efeab2f34cb924eaef0bfa0c01f",
+  "qemu-core/core-bios-console.png": "1548320fff7fb7423d498bd8e4235c5150d6432b8df4ee8b17e135e454fa91af",
+  "qemu-core/core-pressure-boot-menu.png": "c1a00ca7d3226f2542e3726654e64b027950b7b60a3c8730a5c9887d16d6f9d0",
+  "qemu-core/core-uefi-boot-menu.png": "c1a00ca7d3226f2542e3726654e64b027950b7b60a3c8730a5c9887d16d6f9d0",
+  "qemu-core/core-uefi-console.png": "d72c39a5a772756d0346424d30c2ee2b4009b576656df4026956c1b0f045c538"
+ },
+ "measurements": {
+  "desktop_on_virtual_display": {
+   "shell": {
+    "start_ms": 124,
+    "application_launch_ms": 27
+   },
+   "metro": {
+    "start_ms": 126
+   },
+   "recovery": {
+    "start_ms": 127,
+    "config_set_and_reload_ms": 20
+   },
+   "keyboard": {
+    "start_ms": 77
+   },
+   "chat": {
+    "start_ms": 77,
+    "chat_idle_rss_bytes": 39157760,
+    "chat_idle_cpu_permille": 3.3
+   },
+   "scales": {
+    "start_ms": 80
+   },
+   "idle": {
+    "start_ms": 80,
+    "desktop_idle_rss_bytes": 47792128,
+    "desktop_idle_cpu_permille": 0.0,
+    "shell_rss_bytes": 36794368,
+    "widgets_cpu_permille": 0.0,
+    "widgets_measurements_in_10_s": 5,
+    "config_reload_ms": 10.1
+   }
+  },
+  "virtual_machines": {
+   "acceleration": "tcg",
+   "processors": 2,
+   "memory_mb": 3072,
+   "iso_sha256": "0b6120ec07c4c169ad1d80ba661e45edf553efda83d053a18b584e5b0334bc62",
+   "desktop_uefi": {
+    "firmware_to_menu_ms": 2609,
+    "power_on_to_answer_ms": 60947,
+    "kernel_to_desktop_ms_at_most": 81300,
+    "kernel_to_desktop_ms": 77730,
+    "memory_used_after_start_bytes": 408444928,
+    "pss_private_rss_bytes": {
+     "dbus-broker": [
+      1646592,
+      1130496,
+      6389760
+     ],
+     "xinit": [
+      515072,
+      221184,
+      2777088
+     ],
+     "Xorg": [
+      105111552,
+      102535168,
+      112091136
+     ],
+     "fvwm3": [
+      5355520,
+      3555328,
+      10362880
+     ],
+     "aios-shell": [
+      28332032,
+      24817664,
+      36474880
+     ],
+     "FvwmMFL": [
+      595968,
+      516096,
+      2306048
+     ]
+    },
+    "session_pss_bytes": 141556736,
+    "systemd_analyze": "Startup finished in 14.500s (kernel) + 49.079s (userspace) = 1min 3.580s ",
+    "memory_used_bytes": 462561280,
+    "desktop_rss_bytes": 49295360,
+    "display_server_rss_bytes": 112091136,
+    "desktop_cpu_ticks_in_20_s": 0,
+    "shutdown_ms": 9751
+   },
+   "desktop_bios": {
+    "firmware_to_menu_ms": 508,
+    "power_on_to_answer_ms": 63587,
+    "kernel_to_desktop_ms_at_most": 81720,
+    "kernel_to_desktop_ms": 78390,
+    "systemd_analyze": "Startup finished in 14.778s (kernel) + 48.730s (userspace) = 1min 3.508s ",
+    "shutdown_ms": 7773
+   },
+   "console_bios": {
+    "firmware_to_menu_ms": 505,
+    "power_on_to_answer_ms": 55620,
+    "kernel_to_console_ms": 55444,
+    "systemd_analyze": "Startup finished in 13.343s (kernel) + 42.184s (userspace) = 55.527s ",
+    "shutdown_ms": 11059
+   },
+   "persist_uefi": {
+    "firmware_to_menu_ms": 2812,
+    "power_on_to_answer_ms": 59331,
+    "kernel_to_desktop_ms_at_most": 84020,
+    "kernel_to_desktop_ms": 79970
+   },
+   "persist_missing": {
+    "firmware_to_menu_ms": 406,
+    "power_on_to_answer_ms": 57603,
+    "kernel_to_desktop_ms_at_most": 97860,
+    "kernel_to_desktop_ms": 94220,
+    "shutdown_ms": 7226
+   },
+   "safe_uefi": {
+    "firmware_to_menu_ms": 2414,
+    "power_on_to_answer_ms": 58634,
+    "kernel_to_desktop_ms_at_most": 77150,
+    "kernel_to_desktop_ms": 73870,
+    "shutdown_ms": 7571
+   },
+   "safe_bios": {
+    "firmware_to_menu_ms": 406,
+    "power_on_to_answer_ms": 55427,
+    "kernel_to_desktop_ms_at_most": 74900,
+    "kernel_to_desktop_ms": 71770,
+    "shutdown_ms": 7622
+   },
+   "desktop_memory": {
+    "shipped": {
+     "memory_used_bytes": 424804352,
+     "session_pss_bytes": 142074880,
+     "pss_private_rss_bytes": {
+      "dbus-broker": [
+       1651712,
+       1134592,
+       6443008
+      ],
+      "xinit": [
+       560128,
+       229376,
+       2863104
+      ],
+      "Xorg": [
+       105772032,
+       103174144,
+       112730112
+      ],
+      "fvwm3": [
+       5488640,
+       3678208,
+       10346496
+      ],
+      "aios-shell": [
+       28045312,
+       24657920,
+       35966976
+      ],
+      "FvwmMFL": [
+       557056,
+       462848,
+       2383872
+      ]
+     }
+    },
+    "low_memory": {
+     "memory_used_bytes": 393973760,
+     "session_pss_bytes": 48283648,
+     "pss_private_rss_bytes": {
+      "dbus-broker": [
+       1650688,
+       1134592,
+       6443008
+      ],
+      "xinit": [
+       562176,
+       212992,
+       2723840
+      ],
+      "Xorg": [
+       11194368,
+       9752576,
+       16084992
+      ],
+      "fvwm3": [
+       5504000,
+       3678208,
+       10412032
+      ],
+      "aios-shell": [
+       28798976,
+       25653248,
+       35962880
+      ],
+      "FvwmMFL": [
+       573440,
+       483328,
+       2396160
+      ]
+     }
+    },
+    "firmware_to_menu_ms": 2510,
+    "power_on_to_answer_ms": 59404,
+    "kernel_to_desktop_ms_at_most": 80230,
+    "kernel_to_desktop_ms": 76510,
+    "shutdown_ms": 13116
+   },
+   "desktop_pressure": {
+    "firmware_to_menu_ms": 2510,
+    "power_on_to_answer_ms": 58331,
+    "kernel_to_desktop_ms_at_most": 79620,
+    "kernel_to_desktop_ms": 75150,
+    "shell_ms_before_and_without_lanes": {
+     "state": [
+      123,
+      126
+     ],
+     "start_menu": [
+      115,
+      112
+     ]
+    },
+    "shutdown_ms": 7213
+   }
+  },
+  "virtual_machines_core": {
+   "acceleration": "tcg",
+   "processors": 2,
+   "memory_mb": 3072,
+   "iso_sha256": "88da8c5e561c010f772cd379e0900ee7092ec9488fcc2a6a43da06dae6ec8174",
+   "core_uefi": {
+    "firmware_to_menu_ms": 2509,
+    "power_on_to_answer_ms": 52264,
+    "kernel_to_console_ms": 49039,
+    "memory_used_after_start_bytes": 363261952,
+    "systemd_analyze": "Startup finished in 12.877s (kernel) + 36.231s (userspace) = 49.109s ",
+    "memory_used_bytes": 391213056,
+    "shutdown_ms": 10053
+   },
+   "core_bios": {
+    "firmware_to_menu_ms": 405,
+    "power_on_to_answer_ms": 47642,
+    "systemd_analyze": "Startup finished in 12.061s (kernel) + 35.471s (userspace) = 47.532s ",
+    "shutdown_ms": 6156
+   },
+   "core_pressure": {
+    "firmware_to_menu_ms": 2408,
+    "power_on_to_answer_ms": 49772,
+    "pressure": {
+     "kernel_some_avg10_peak_percent": 77.35,
+     "kernel_full_avg10_peak_percent": 57.45,
+     "warning_seen_after_ms": 7740,
+     "critical_seen_after_ms": 6580,
+     "normal_again_after_ms": 42520,
+     "lanes_again_after_ms": 43320,
+     "snapshots": 349,
+     "snapshots_with_warning": 120,
+     "snapshots_with_critical": 109
+    },
+    "shutdown_ms": 6523
+   }
+  },
+  "desktop_soak": {
+   "state_alone_ms": {
+    "n": 200,
+    "p50": 1.2,
+    "p95": 1.6,
+    "p99": 1.7,
+    "max": 1.8
+   },
+   "seconds": 120.8,
+   "runtime": {
+    "seconds": 120.3,
+    "cpu_seconds": 334.0,
+    "limit_seconds": 120,
+    "limit_operations": 1000000000,
+    "contexts": 256,
+    "lanes": 4,
+    "drivers": 3,
+    "seed": 1,
+    "sanitized": false,
+    "interrupted": false,
+    "operations": 26263282,
+    "requests_accepted": 21407389,
+    "requests_completed": 18160735,
+    "requests_failed": 2196235,
+    "requests_cancelled": 1050419,
+    "requests_refused": 13983327,
+    "duplicates": 0,
+    "tasks": 4143020,
+    "direct": 712873,
+    "direct_refused": 4229950,
+    "runs": 32170391,
+    "ordered_runs": 13570558,
+    "tickets": 32173304,
+    "private_blocks": 6873695,
+    "private_blocks_refused": 2038576,
+    "contexts_admitted": 212244,
+    "contexts_retired": 212244,
+    "admissions_refused": 4938058,
+    "resources_created": 1796712,
+    "adopted": 662831,
+    "given_back": 662831,
+    "references_acquired": 8603272,
+    "references_released": 8603272,
+    "messages_accepted": 4854397,
+    "messages_delivered": 4147869,
+    "messages_discarded": 497929,
+    "messages_expired": 208599,
+    "messages_refused": 90146,
+    "versions_published": 1197700,
+    "versions_read": 6594344,
+    "control_cycles": 55067,
+    "contractions": 1302,
+    "recoveries": 806,
+    "zero_entitlement_checks": 520,
+    "zero_reached_ms_max": 0.1,
+    "runtimes": 26,
+    "stops": 260,
+    "threads_created": 130,
+    "threads_joined": 130,
+    "rss_samples": 26,
+    "rss_first_bytes": 3502080,
+    "rss_last_bytes": 6287360,
+    "rss_peak_bytes": 12132352,
+    "rss_growth_bytes": 81920,
+    "checks": 5489
+   },
+   "cycles": 100,
+   "menus": 101,
+   "metro": 101,
+   "programs": 101,
+   "windows": 101,
+   "messages": 33,
+   "reloads": 101,
+   "broken": 20,
+   "desktops_shown": 101,
+   "seed": 1,
+   "latency_ms": {
+    "state": {
+     "n": 5261,
+     "p50": 0.6,
+     "p95": 3.0,
+     "p99": 6.6,
+     "max": 14.1
+    },
+    "menu": {
+     "n": 100,
+     "p50": 25.1,
+     "p95": 26.3,
+     "p99": 26.8,
+     "max": 26.8
+    },
+    "metro": {
+     "n": 100,
+     "p50": 7.0,
+     "p95": 12.3,
+     "p99": 14.2,
+     "max": 14.2
+    },
+    "launch": {
+     "n": 100,
+     "p50": 69.9,
+     "p95": 80.1,
+     "p99": 87.8,
+     "max": 87.8
+    },
+    "reload": {
+     "n": 100,
+     "p50": 10.9,
+     "p95": 16.1,
+     "p99": 19.6,
+     "max": 19.6
+    }
+   },
+   "private_growth_bytes": {
+    "Xvfb": 1261568,
+    "bash": 0,
+    "fvwm3": 0,
+    "aios-shell": 376832,
+    "FvwmMFL": 0,
+    "aios-chat-mock": 0
+   },
+   "measurements": 11,
+   "first": {
+    "Xvfb": {
+     "private": 46899200,
+     "pss": 49574912,
+     "rss": 55324672,
+     "threads": 1
+    },
+    "bash": {
+     "private": 1757184,
+     "pss": 2102272,
+     "rss": 4063232,
+     "threads": 1
+    },
+    "fvwm3": {
+     "private": 3846144,
+     "pss": 6205440,
+     "rss": 11194368,
+     "threads": 1
+    },
+    "aios-shell": {
+     "private": 22036480,
+     "pss": 29341696,
+     "rss": 40169472,
+     "threads": 3
+    },
+    "FvwmMFL": {
+     "private": 516096,
+     "pss": 698368,
+     "rss": 2334720,
+     "threads": 1
+    },
+    "aios-chat-mock": {
+     "private": 5783552,
+     "pss": 10712064,
+     "rss": 18755584,
+     "threads": 1
+    }
+   },
+   "last": {
+    "Xvfb": {
+     "private": 48001024,
+     "pss": 49972224,
+     "rss": 54976512,
+     "threads": 1
+    },
+    "bash": {
+     "private": 1757184,
+     "pss": 2134016,
+     "rss": 4063232,
+     "threads": 1
+    },
+    "fvwm3": {
+     "private": 3858432,
+     "pss": 6238208,
+     "rss": 11206656,
+     "threads": 1
+    },
+    "aios-shell": {
+     "private": 22446080,
+     "pss": 29014016,
+     "rss": 39063552,
+     "threads": 3
+    },
+    "FvwmMFL": {
+     "private": 516096,
+     "pss": 718848,
+     "rss": 2334720,
+     "threads": 1
+    },
+    "aios-chat-mock": {
+     "private": 5787648,
+     "pss": 10734592,
+     "rss": 18759680,
+     "threads": 1
+    }
+   },
+   "private_over_time": {
+    "Xvfb": [
+     46899200,
+     47656960,
+     46661632,
+     46739456,
+     47726592,
+     47529984,
+     45424640,
+     47726592,
+     47763456,
+     48001024,
+     48001024
+    ],
+    "bash": [
+     1757184,
+     1757184,
+     1757184,
+     1757184,
+     1757184,
+     1757184,
+     1757184,
+     1757184,
+     1757184,
+     1757184,
+     1757184
+    ],
+    "fvwm3": [
+     3846144,
+     3858432,
+     3858432,
+     3846144,
+     3858432,
+     3850240,
+     3846144,
+     3858432,
+     3854336,
+     3858432,
+     3858432
+    ],
+    "aios-shell": [
+     22036480,
+     22069248,
+     22069248,
+     22130688,
+     22147072,
+     22253568,
+     22257664,
+     22237184,
+     22282240,
+     22446080,
+     22446080
+    ],
+    "FvwmMFL": [
+     516096,
+     516096,
+     516096,
+     516096,
+     516096,
+     516096,
+     516096,
+     516096,
+     516096,
+     516096,
+     516096
+    ],
+    "aios-chat-mock": [
+     5783552,
+     5787648,
+     5787648,
+     5787648,
+     5787648,
+     5787648,
+     5787648,
+     5787648,
+     5787648,
+     5787648,
+     5787648
+    ]
+   },
+   "checks": 1169,
+   "failures": []
+  },
+  "runtime_idle": {
+   "rss_bytes": 2519040,
+   "rss_added_bytes": 479232,
+   "cpu_permille": 0.178,
+   "wakeups_per_second": 1.0,
+   "seconds": 10
+  }
+ },
+ "physical_usb_boot": "NOT_TESTED",
+ "default_live_persistence": "DISABLED",
+ "darwin_qualification": "DEFERRED_LOCAL_HOST",
+ "historical_source_parity": "BLOCKED",
+ "external_application_integrated": false,
+ "canonical_promoted": false,
+ "production_qualified": false
+}
