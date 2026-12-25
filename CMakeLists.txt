@@ -179,7 +179,7 @@ if(BUILD_TESTING)
   # Every public header compiles on its own as strict C11, and as C++ when a
   # C++ compiler is available.
   set(header_sources)
-  foreach(header api async context control diagnostics exchange fms host instance ledger memory pool resource version)
+  foreach(header api async client context control diagnostics exchange fms host instance ledger memory pool resource service version)
     set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/${header}.c)
     file(WRITE ${source}.in "#include \"aios/${header}.h\"\nint aios_header_${header};\n")
     configure_file(${source}.in ${source} COPYONLY)
@@ -194,7 +194,7 @@ if(BUILD_TESTING)
     enable_language(CXX)
     set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/all.cpp)
     file(WRITE ${source}.in
-      "#include \"aios/api.h\"\n#include \"aios/async.h\"\n#include \"aios/context.h\"\n#include \"aios/exchange.h\"\n#include \"aios/control.h\"\n#include \"aios/memory.h\"\n#include \"aios/resource.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\n#include \"aios/ledger.h\"\n#include \"aios/pool.h\"\n#include \"aios/instance.h\"\n#include \"aios/version.h\"\nint aios_headers_cxx;\n")
+      "#include \"aios/api.h\"\n#include \"aios/async.h\"\n#include \"aios/context.h\"\n#include \"aios/exchange.h\"\n#include \"aios/control.h\"\n#include \"aios/memory.h\"\n#include \"aios/resource.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\n#include \"aios/ledger.h\"\n#include \"aios/pool.h\"\n#include \"aios/instance.h\"\n#include \"aios/service.h\"\n#include \"aios/version.h\"\nint aios_headers_cxx;\n")
     configure_file(${source}.in ${source} COPYONLY)
     add_library(aios_header_check_cxx OBJECT ${source})
     target_include_directories(aios_header_check_cxx PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)

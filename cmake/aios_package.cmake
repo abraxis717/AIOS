@@ -7,7 +7,8 @@ set(AIOS_ALL_SOURCES ${AIOS_CORE_SOURCES}
   src/platform/posix/platform_posix.c src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c
   src/platform/common/host_math.c src/platform/common/host_source.c
   src/platform/linux/linux_parse.c src/platform/linux/linux_host.c src/platform/linux/linux_notify.c
-  src/service/version.c src/service/json.c src/service/profile.c src/service/diagnostics.c src/service/instance.c)
+  src/service/version.c src/service/json.c src/service/profile.c src/service/diagnostics.c src/service/instance.c
+  src/service/service.c src/service/client.c)
 
 add_library(aios_shared SHARED ${AIOS_ALL_SOURCES})
 add_library(aios_static STATIC ${AIOS_ALL_SOURCES})
@@ -64,7 +65,12 @@ if(BUILD_TESTING)
   target_compile_options(test_service PRIVATE ${AIOS_WARNINGS})
   target_compile_definitions(test_service PRIVATE AIOS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME service COMMAND test_service)
-  set_tests_properties(service PROPERTIES TIMEOUT 300)
+  add_executable(test_local_service tests/test_local_service.c tests/support/test_rig.c tests/support/test_platform.c)
+  target_include_directories(test_local_service PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/src/service)
+  target_link_libraries(test_local_service PRIVATE aios_shared Threads::Threads)
+  target_compile_options(test_local_service PRIVATE ${AIOS_WARNINGS})
+  add_test(NAME local_service COMMAND test_local_service)
+  set_tests_properties(service local_service PROPERTIES TIMEOUT 300)
   add_test(NAME abi_exports COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
     -DLIB=$<TARGET_FILE:aios_shared> -DNM=${CMAKE_NM} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi_exports.cmake)
   add_test(NAME aiosctl COMMAND ${CMAKE_COMMAND} -DCTL=$<TARGET_FILE:aiosctl> -DROOT=${CMAKE_CURRENT_SOURCE_DIR}

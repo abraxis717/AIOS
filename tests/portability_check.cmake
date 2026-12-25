@@ -9,7 +9,7 @@ file(GLOB sources "${ROOT}/include/aios/*.h" "${ROOT}/src/core/*.[ch]")
 set(allowed_includes "<limits.h>" "<math.h>" "<stdatomic.h>" "<stddef.h>" "<stdint.h>"
     "<stdlib.h>" "<string.h>" "\"internal.h\"" "\"aios/api.h\"" "\"aios/fms.h\""
     "\"aios/ledger.h\"" "\"aios/pool.h\"" "\"aios/context.h\"" "\"aios/control.h\"" "\"aios/async.h\"" "\"aios/exchange.h\"" "\"aios/memory.h\""
-    "\"aios/resource.h\"" "\"aios/host.h\"" "\"aios/diagnostics.h\"" "\"extent.h\"")
+    "\"aios/resource.h\"" "\"aios/host.h\"" "\"aios/diagnostics.h\"" "\"aios/client.h\"" "\"aios/instance.h\"" "\"extent.h\"")
 foreach(path IN LISTS sources)
   math(EXPR files_checked "${files_checked} + 1")
   file(STRINGS "${path}" lines REGEX "^[ \t]*#[ \t]*(include|if|ifdef|ifndef|elif)")

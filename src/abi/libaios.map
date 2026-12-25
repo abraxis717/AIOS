@@ -164,9 +164,26 @@ global:
 AIOS_1.2 {
 global:
     aios_async_end_context;
+    aios_call_answer;
+    aios_call_describe;
+    aios_call_piece_bytes;
+    aios_call_set_state;
+    aios_client_ask;
+    aios_client_call;
+    aios_client_cancel;
+    aios_client_close;
+    aios_client_connect;
+    aios_client_describe;
+    aios_client_descriptor;
+    aios_client_next;
     aios_context_get_state;
     aios_context_set_state;
     aios_control_listen;
     aios_control_unlisten;
     aios_instance_open_shared;
+    aios_service_close;
+    aios_service_create;
+    aios_service_get_state;
+    aios_service_get_stats;
+    aios_service_resume;
 } AIOS_1.1;
