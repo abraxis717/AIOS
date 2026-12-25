@@ -1,0 +1,42 @@
+/* external_fixture [--report FILE] [STAGE...]; without a stage: all. */
+#include "fixture.h"
+#include <stdarg.h>
+
+unsigned long checks;
+static FILE *out;
+_Noreturn void wrong(const char *file,int line,const char *what) {
+    fprintf(stderr,"FAIL %s:%d %s\n",file,line,what);fflush(NULL);
+    _Exit(1);
+}
+void report(const char *format,...) {
+    if(!out)return;
+    va_list a;va_start(a,format);(void)vfprintf(out,format,a);va_end(a);
+}
+static const struct {const char *name;void (*run)(void);} stages[]={
+    {"resources",stage_resources},{"contexts",stage_contexts}};
+#define STAGES (sizeof(stages)/sizeof(*stages))
+int main(int n,char **a) {
+    int chosen=0;
+    if(aios_abi_version()!=AIOS_ABI_VERSION){fprintf(stderr,"another ABI\n");return 2;}
+    for(int i=1;i<n;i++)
+        if(!strcmp(a[i],"--report") && i+1<n){if(!(out=fopen(a[++i],"w"))){perror(a[i]);return 2;}}
+        else {
+            size_t k=0;while(k<STAGES && strcmp(a[i],stages[k].name))k++;
+            if(k==STAGES){fprintf(stderr,"external_fixture [--report FILE] [STAGE...]\n");return 2;}
+            chosen|=1<<k;
+        }
+    if(!chosen)chosen=(1<<STAGES)-1;
+    report("{\"runtime\": \"%s\", \"abi\": %u, \"processors\": %ld",aios_version(),(unsigned)aios_abi_version(),sysconf(_SC_NPROCESSORS_ONLN));
+    for(size_t k=0;k<STAGES;k++) {
+        if(!(chosen&1<<k))continue;
+        const unsigned long before=checks;const uint64_t t=now_ns();
+        report(",\n\"%s\": {",stages[k].name);
+        stages[k].run();
+        report("\"assertions\": %lu, \"seconds\": %.1f}",checks-before,(double)(now_ns()-t)/1e9);
+        printf("SUITE=external_%s ASSERTIONS=%lu RESULT=PASS\n",stages[k].name,checks-before);
+        (void)fflush(stdout);
+    }
+    report("\n}\n");
+    if(out && fclose(out)!=0){perror("report");return 2;}
+    return 0;
+}

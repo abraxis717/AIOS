@@ -88,6 +88,17 @@ if(BUILD_TESTING)
   add_test(NAME example_local_service COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/example_service.sh
     $<TARGET_FILE:aios_example_service> $<TARGET_FILE:aios_example_client> $<TARGET_FILE:aiosctl>)
   set_tests_properties(example_local_service PROPERTIES TIMEOUT 300)
+  # The external fixture: here against the library just built, by itself against an
+  # installed one (qualification/external/CMakeLists.txt).
+  set(AIOS_FIXTURE qualification/external)
+  add_executable(external_fixture ${AIOS_FIXTURE}/main.c ${AIOS_FIXTURE}/host.c ${AIOS_FIXTURE}/model.c
+    ${AIOS_FIXTURE}/resources.c ${AIOS_FIXTURE}/contexts.c)
+  target_link_libraries(external_fixture PRIVATE aios_shared Threads::Threads m)
+  target_compile_options(external_fixture PRIVATE ${AIOS_WARNINGS})
+  foreach(stage resources contexts)
+    add_test(NAME external_${stage} COMMAND external_fixture ${stage})
+    set_tests_properties(external_${stage} PROPERTIES TIMEOUT 300)
+  endforeach()
   find_package(Python3 3.9 COMPONENTS Interpreter)
   if(Python3_FOUND)
     add_library(aios_python_native MODULE tests/python_native.c)
