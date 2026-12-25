@@ -13,13 +13,13 @@ AIOS can be used in two ways that do not depend on each other:
 |------|-------|---------------|
 | Portable runtime | `include/aios`, `src/core` | ISO C11 only |
 | Platform adapters | `src/platform` | their operating system |
-| Service layer: profiles, instances, diagnostics socket | `src/service` | POSIX, the runtime |
+| Service layer: profiles, instances, diagnostics socket, local services | `src/service` | POSIX, the runtime |
 | Command-line tools | `tools` | the runtime; shell tools |
 | Runtime packaging | `cmake`, `distribution/arch/packages/aios-runtime` | CMake, pacman |
 | Drawing primitives and style | `desktop/ui` | Qt Widgets |
 | Shell: desktop, taskbar, menus, Metro | `desktop/shell` | `desktop/ui`, X11 |
 | Applications: properties, settings, chat | `desktop/apps`, `desktop/chat` | `desktop/ui` |
-| Chat service adapters | `desktop/chat/adapter.*` | Qt Core and Network, no window |
+| Chat service adapters | `desktop/chat/adapter.*`, `http.cpp`, `service.cpp` | Qt Core; the first module Qt Network, the second one source file of the runtime that needs no runtime; no window |
 | Shipped configuration and its schemas | `config` | nothing |
 | Live system | `distribution/arch/packages/aios-live-profile`, `distribution/arch/archiso` | Arch, systemd |
 | Building and checking images | `distribution/arch/scripts`, `Makefile` | the isolated builder |
@@ -29,11 +29,11 @@ Rules that keep it that way:
 1. Nothing above the line "Command-line tools" includes, links or starts anything
    below it. The runtime package depends on glibc and nothing else.
 2. The desktop does not link the runtime. It reads the snapshots that running
-   instances serve ([runtime-configuration.md](runtime-configuration.md)), and works
-   without any.
+   instances serve ([runtime-configuration.md](runtime-configuration.md)), its chat can use a
+   [local service](local-services.md), and it works without any.
 3. No area writes to a disk of the machine unless the person using it asks for that.
 4. A service for conversation is somebody else's program. The chat window only talks
-   to one that you configure.
+   to one that you configure. Nothing looks for services by itself.
 
 ## Processes in a session
 

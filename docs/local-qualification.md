@@ -116,7 +116,8 @@ benchmarks/soak.sh 8h             # over night
 benchmarks/soak.sh 24h
 ```
 
-Three fifths of the time run the optimized build, one fifth each ASan with UBSan and TSan.
+Two fifths of the time run the optimized build, one fifth each ASan with UBSan, TSan, and the
+[external fixture](integration-qualification.md), which uses the runtime as an application does.
 Every arm uses contexts, resources, messages, entitlement and withdrawal at once, counts
 everything, and compares at the end ([optimization/sustained.md](optimization/sustained.md)).
 

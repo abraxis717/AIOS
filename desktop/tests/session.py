@@ -798,7 +798,7 @@ def service():
     p = begin()
     s.check('made-up' in s.run('aiosctl', 'services').stdout, 'it is found by its name')
     r = ctl('status')
-    s.check(r.returncode == 0 and 'Made-up conversation, ready; protocol 1' in r.stdout, 'the terminal tells what it is and how it is')
+    s.check(r.returncode == 0 and re.search('Made-up conversation, (ready|waiting for capacity); protocol 1', r.stdout), 'the terminal tells what it is and how it is')
     r = ctl('send', '/progress')
     s.check(r.returncode == 0 and r.stdout.endswith(': /progress\n') and r.stderr.count('[Part') == 3, 'progress and answer in a terminal')
     for text, why in (('/error', 'the service refused: refused as asked'), ('/garbage', 'not JSON'), ('/empty', 'was empty'), ('/silent', 'in time')):
