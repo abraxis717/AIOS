@@ -3,6 +3,7 @@
 #include "fixture.h"
 #include <aios/client.h>
 #include <signal.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 
@@ -69,7 +70,7 @@ pid_t server_start(const char *name) {
     if(!*service_directory){strcpy(service_directory,"/tmp/aios-external-XXXXXX");NEED(mkdtemp(service_directory));}
     (void)fflush(NULL);
     const pid_t child=fork();NEED(child>=0);
-    if(!child){execl("/proc/self/exe","external_fixture","--serve",name,service_directory,(char*)NULL);_exit(127);}
+    if(!child){(void)prctl(PR_SET_PDEATHSIG,SIGKILL);execl("/proc/self/exe","external_fixture","--serve",name,service_directory,(char*)NULL);_exit(127);}
     return child;
 }
 void server_stop(pid_t child,int gently) {

@@ -59,9 +59,9 @@ static double cell(uint32_t contexts,uint32_t lanes,uint64_t length) {
 void stage_matrix(void) {
     static const uint32_t contexts[]={1,8,32,128,256,512,1024},lanes[]={1,2,4,8};
     for(size_t i=0;i<sizeof(contexts)/sizeof(*contexts);i++) {
-        printf("  %4u contexts:",contexts[i]);
-        for(size_t k=0;k<sizeof(lanes)/sizeof(*lanes);k++)printf(" %7.0f",cell(contexts[i],lanes[k],100*MS));
-        printf("  steps/s with 1, 2, 4, 8 lanes\n");
+        say("  %4u contexts:",contexts[i]);
+        for(size_t k=0;k<sizeof(lanes)/sizeof(*lanes);k++)say(" %7.0f",cell(contexts[i],lanes[k],100*MS));
+        say("  steps/s with 1, 2, 4, 8 lanes\n");
     }
     report("], ");
 }
@@ -74,7 +74,7 @@ static uint32_t clock_ns;                       /* what reading the clock adds t
 static uint32_t since(uint64_t t){const uint64_t d=now_ns()-t;return d>clock_ns?(uint32_t)(d-clock_ns):0;}
 static void percentiles(const char *name,uint32_t *s,uint32_t n) {
     qsort(s,n,sizeof(*s),ascending);
-    printf("  %-34s %8u %8u %8u ns\n",name,s[n/2],s[n*95ull/100],s[n*99ull/100]);
+    say("  %-34s %8u %8u %8u ns\n",name,s[n/2],s[n*95ull/100],s[n*99ull/100]);
     report("\"%s\": [%u, %u, %u], ",name,s[n/2],s[n*95ull/100],s[n*99ull/100]);
 }
 typedef struct {actor *a;uint64_t begun,ended;} trace;
@@ -171,7 +171,7 @@ static void between(void) {
             OK(aios_client_next(c,PATIENCE,&e));if(e.type==AIOS_CLIENT_END){NEED(e.outcome==AIOS_CALL_DONE);done++;}
         }
         const double s=(double)(now_ns()-t)/1e9;
-        printf("  another process, 8 at once, %5u bytes %8.0f calls/s %7.1f MB/s each way\n",size[k],done/s,done/s*size[k]/1e6);
+        say("  another process, 8 at once, %5u bytes %8.0f calls/s %7.1f MB/s each way\n",size[k],done/s,done/s*size[k]/1e6);
         report("\"another process, 8 at once, %u bytes\": {\"calls_per_s\": %.0f, \"mb_per_s\": %.1f}, ",size[k],done/s,done/s*size[k]/1e6);
     }
     OK(aios_client_close(c));server_stop(server,1);service_clean("measure");
@@ -183,7 +183,7 @@ void stage_latency(void) {
     host_lanes(&h,4);
     clock_ns=0;for(uint32_t i=0;i<SAMPLES;i++){const uint64_t x=now_ns();sample[i]=since(x);}
     qsort(sample,SAMPLES,sizeof(*sample),ascending);clock_ns=sample[SAMPLES/2];
-    printf("  %-34s %8s %8s %8s\n","","half","95 %","99 %");
+    say("  %-34s %8s %8s %8s\n","","half","95 %","99 %");
     calls(&h,&a[0],t.resource);
     round_trips(&h,&a[0],0,SAMPLES,"busy");round_trips(&h,&a[1],300000,3000,"now and then");
     groups(&h,a);changes(&h,&a[2]);

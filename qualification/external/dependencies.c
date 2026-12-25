@@ -180,7 +180,7 @@ static void start(uint32_t limit) {
     for(uint32_t i=0;i<g.count;i++)consider(i,limit);
     announce(limit);
 }
-/* Until so many are over; sleeps on the bell when there is nothing to do. */
+/* Until so many are over, and whatever is ready by then is submitted; sleeps on the bell when there is nothing to do. */
 static void advance(uint32_t until,way w) {
     const uint32_t limit=w==HANDED_OVER?AIOS_REQUEST_AFTER:0;
     while(g.done<until) {
@@ -199,6 +199,7 @@ static void advance(uint32_t until,way w) {
             for(uint32_t k=0;k<b->count;k++)finished(b->n[k],c[i].outcome,limit);
         }
     }
+    announce(limit);submit(w);                  /* what the last ones have made ready */
 }
 static void whole(way w){start(w==HANDED_OVER?AIOS_REQUEST_AFTER:0);advance(g.count,w);compare();}
 static void ring(void *user){const uint64_t one=1;(void)user;(void)!write(bell,&one,sizeof(one));}
@@ -225,7 +226,7 @@ static void shapes(void) {
         /* Submitting together saves round trips, not callbacks. Fewer callbacks are had by
            an application that gives several of its steps to one of them. */
         CHECK(operations==nodes && (w==JOINT?runs<nodes:runs==nodes));
-        printf("  %-28s %6u steps in %6" PRIu64 " callbacks\n",ways[w],nodes,runs);
+        say("  %-28s %6u steps in %6" PRIu64 " callbacks\n",ways[w],nodes,runs);
         report("%s{\"way\": \"%s\", \"steps\": %u, \"callbacks\": %" PRIu64 "}",w==EACH?"\"graphs\": [":", ",ways[w],nodes,runs);
     }
     report("], ");
@@ -312,7 +313,7 @@ void stage_dependencies(void) {
     CHECK(s.accepted==s.completed+s.failed+s.cancelled && s.taken==s.accepted && s.failed==49 && s.cancelled==2 && !s.duplicates);
     CHECK(s.peak_pending<=300);
     report("\"requests\": %" PRIu64 ", \"completed\": %" PRIu64 ", \"changes_of_entitlement\": %u, ",s.accepted,s.completed,atomic_load(&h.changes));
-    OK(aios_async_close(service,AIOS_POOL_DRAIN));OK(aios_async_destroy(service));NEED(close(bell)==0);
+    OK(aios_async_close(service,AIOS_POOL_DRAIN));count_requests(service);OK(aios_async_destroy(service));NEED(close(bell)==0);
     for(uint32_t i=0;i<CONTEXTS;i++)OK(aios_context_retire(h.authority,a[i].context));
     table_close(&t,&h);host_close(&h);
 }

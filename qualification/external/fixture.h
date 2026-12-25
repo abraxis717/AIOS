@@ -118,6 +118,13 @@ void stage_governance(void);
 void stage_service(void);
 void stage_matrix(void);
 void stage_latency(void);
+void stage_soak(uint32_t seconds);
 /* Printed to the report if there is one. */
 void report(const char *format,...) __attribute__((format(printf,1,2)));
+void say(const char *format,...) __attribute__((format(printf,1,2)));       /* to whoever watches */
+extern int quiet;                               /* neither of the two: a stage runs as part of another one */
+/* Of every request made anywhere here. */
+typedef struct {uint64_t accepted,completed,failed,cancelled,duplicates;} tally;
+extern tally requests;
+void count_requests(aios_async *);              /* before it is destroyed */
 #endif

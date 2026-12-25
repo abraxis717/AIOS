@@ -160,7 +160,7 @@ static void several(void) {
     OK(aios_instance_close(two,0));
     aios_entitlement e;aios_counters n;uint32_t w;OK(aios_authority_snapshot(p.authority,&e,&n,&w));       /* still there for the other */
     OK(aios_instance_close(one,0));
-    printf("  %ld processors: two runtimes were granted %u and %u lanes, a shared one %u for both parts\n",cpus,x,y,z);
+    say("  %ld processors: two runtimes were granted %u and %u lanes, a shared one %u for both parts\n",cpus,x,y,z);
     report("\"separate_lanes\": [%u, %u], \"shared_lanes\": %u, ",x,y,z);
 }
 void stage_governance(void) {
@@ -168,6 +168,7 @@ void stage_governance(void) {
     table_open(&t,&h,TABLE_WORDS);
     for(uint32_t i=0;i<N;i++)actor_open(&a[i],&h,t.resource,i);
     host_lanes(&h,LANES);
+    memset(steps,0,sizeof(steps));
     limits();reduction();nothing();shortage();questions();end_at_zero();
     host_close(&h);
     several();

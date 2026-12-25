@@ -31,7 +31,7 @@ pac -Qkk aios-runtime aios-runtime-devel aios-tools >/dev/null; ok "installed fi
 [ "$(in_root "$root" pkg-config --modversion aios)" = "$version" ]; ok "pkg-config finds $version"
 
 cp -r /aios/examples "$root/tmp/examples"      # nothing else of the repository
-cp /aios/tests/example_service.sh "$root/tmp/"
+cp /aios/tests/example_service.sh "$root/tmp/"; cp -r /aios/qualification/external "$root/tmp/fixture"
 in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror examples/consumer/main.c $(pkg-config --cflags --libs aios) -o by_pkgconfig && ./by_pkgconfig /usr/share/aios/profiles/live.json'
 ok "C program built with pkg-config runs"
 in_root "$root" bash -c 'cd /tmp && cmake -S examples/consumer -B c >/dev/null && cmake --build c >/dev/null && ./c/consumer && ./c/consumer_static &&
@@ -43,6 +43,8 @@ ok "Rust program runs over the C ABI"
 in_root "$root" /tmp/examples/rust_consumer/target/release/graph; ok "a Rust application with dependent steps and a table of its own"
 in_root "$root" bash -c 'cd /tmp && cmake -S examples/integration -B i >/dev/null && cmake --build i >/dev/null && ./i/integration /usr/lib/libc.so.6 /usr/share/aios/profiles/live.json'
 ok "an application with a loop, data and algorithm of its own uses the installed runtime"
+in_root "$root" bash -c 'cd /tmp && cmake -S fixture -B f >/dev/null && cmake --build f >/dev/null && ./f/external_fixture resources contexts dependencies governance service matrix'
+ok "the external fixture, built with the installed packages, passes"
 # Programs of the documentation, from where the package puts them.
 in_root "$root" bash -c 'cd /tmp && cmake -S /usr/share/doc/aios/examples/external -B e >/dev/null && cmake --build e >/dev/null && ./e/graph && ./e/revocation'
 ok "dependent steps, shared and private state, revocation and recovery, with the installed examples"

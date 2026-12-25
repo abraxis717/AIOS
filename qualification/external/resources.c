@@ -48,7 +48,7 @@ static void share(uint32_t n) {
     CHECK(atomic_load(&t.returned)==1 && !external(&h));
     aios_resource_info gone;CHECK(aios_resource_describe(h.directory,t.resource,&gone)==AIOS_STALE);
     free(a);host_close(&h);
-    printf("  %4u contexts: %" PRIu64 " bytes of theirs, %" PRIu64 " KiB resident, %" PRIu64 " bytes more for each\n",
+    say("  %4u contexts: %" PRIu64 " bytes of theirs, %" PRIu64 " KiB resident, %" PRIu64 " bytes more for each\n",
            n,(uint64_t)n*sizeof(state),after.pss/KIB,growth/n);
     report("%s{\"contexts\": %u, \"shared_bytes\": %zu, \"private_bytes\": %zu, \"pss\": %" PRIu64 ", \"rss\": %" PRIu64
            ", \"growth\": %" PRIu64 ", \"per_context\": %" PRIu64 "}",n==1?"\"sharing\": [":", ",n,t.bytes,n*sizeof(state),after.pss,after.rss,growth,growth/n);
