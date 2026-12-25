@@ -116,6 +116,8 @@ void stage_contexts(void);
 void stage_dependencies(void);
 void stage_governance(void);
 void stage_service(void);
+void stage_matrix(void);
+void stage_latency(void);
 /* Printed to the report if there is one. */
 void report(const char *format,...) __attribute__((format(printf,1,2)));
 #endif
