@@ -25,6 +25,7 @@ typedef struct {
     aios_task_id task;
     uint32_t waits_for,waiters;    /* prerequisites left; first edge to this record */
     int early;                     /* resumed while waiting */
+    atomic_int ending;             /* one of many being cancelled: does not start any more */
     uint32_t before,after;         /* ordered requests of the context, undelivered */
     edge edges[EDGES];
     uint32_t outcome;int32_t code;
@@ -121,7 +122,12 @@ static void deliver(aios_async *s,uint32_t i) {
 
 /* --- on the pool's side; no lock held ------------------------------------- */
 static int run(void *argument,aios_lane_view *lane) {
-    const record *q=argument;                /* not written while it runs */
+    record *q=argument;                      /* but for ending, not written while it runs */
+    if(atomic_load_explicit(&q->ending,memory_order_relaxed)) {
+        /* What it waited for was cancelled a moment before it: its turn, but not to run. */
+        (void)aios_pool_cancel(q->owner->pool,lane->task);
+        return AIOS_TASK_YIELD;
+    }
     int code=q->run(q->user,lane);
     if(code==AIOS_TASK_DEFER && !(q->flags&AIOS_TASK_DEFERRABLE))return AIOS_INVALID;
     if((code==AIOS_TASK_DEFER || code==AIOS_TASK_YIELD) &&
@@ -196,6 +202,7 @@ static int submit(aios_async *s,const aios_request_spec *q,uint32_t n,aios_reque
         w->context=q[got].context;w->run=q[got].run;w->user=q[got].user;
         w->flags=q[got].flags;w->max_attempts=q[got].max_attempts;
         w->waits_for=0;w->waiters=NONE;w->early=0;
+        atomic_store_explicit(&w->ending,0,memory_order_relaxed);
         memset(&t[got],0,sizeof(t[got]));
         rc=await(s,i,&q[got]);
         t[got].context=w->context;t[got].run=run;t[got].done=done;t[got].user=w;
@@ -269,25 +276,33 @@ int aios_async_cancel(aios_async *s,aios_request q) {
     return rc==AIOS_STALE?AIOS_REFUSED:rc;
 }
 
+/* Of context d, or of anybody. */
+static int concerns(const record *q,const aios_drone *d) {
+    return q->state!=FREE && (!d || (q->context.slot==d->slot && q->context.generation==d->generation &&
+        q->context.registry_id==d->registry_id));
+}
+/* The lock is held, and released around each cancellation. The end of one request can be
+   what another one waits for, so all are marked before the first one ends. */
+static int cancel_all(aios_async *s,const aios_drone *d) {
+    for(uint32_t i=0;i<s->config.capacity;i++)
+        if(concerns(&s->records[i],d))atomic_store_explicit(&s->records[i].ending,1,memory_order_relaxed);
+    for(uint32_t i=0;i<s->config.capacity;i++) {
+        if(s->records[i].state!=PENDING || !concerns(&s->records[i],d))continue;
+        aios_task_id task=s->records[i].task;
+        int rc=unlock(s,AIOS_OK);if(rc!=AIOS_OK)return rc;
+        rc=aios_pool_cancel(s->pool,task);
+        if(rc==AIOS_INTERNAL)return rc;
+        rc=lock(s);if(rc!=AIOS_OK)return rc;
+    }
+    return AIOS_OK;
+}
 int aios_async_end_context(aios_async *s,aios_drone d,aios_pool_close_mode mode,uint32_t *left) {
     if(left)*left=0;
     if(mode!=AIOS_POOL_DRAIN && mode!=AIOS_POOL_CANCEL)return AIOS_INVALID;
     int rc=enter(s);if(rc!=AIOS_OK)return rc;
+    if(mode==AIOS_POOL_CANCEL){rc=cancel_all(s,&d);if(rc!=AIOS_OK)return rc;}
     uint32_t n=0;
-    /* First the cancellations, each with the lock released, then what is left. */
-    for(int counting=mode==AIOS_POOL_DRAIN;counting<2;counting++)
-        for(uint32_t i=0;i<s->config.capacity;i++) {
-            const record *q=&s->records[i];
-            if(q->state==FREE || q->context.slot!=d.slot || q->context.generation!=d.generation ||
-               q->context.registry_id!=d.registry_id)continue;
-            if(counting){n++;continue;}
-            if(q->state!=PENDING)continue;
-            aios_task_id task=q->task;
-            rc=unlock(s,AIOS_OK);if(rc!=AIOS_OK)return rc;
-            rc=aios_pool_cancel(s->pool,task);
-            if(rc==AIOS_INTERNAL)return rc;
-            rc=lock(s);if(rc!=AIOS_OK)return rc;
-        }
+    for(uint32_t i=0;i<s->config.capacity;i++)n+=concerns(&s->records[i],&d)!=0;
     if(left)*left=n;
     return unlock(s,n?AIOS_BUSY:AIOS_OK);
 }
@@ -397,15 +412,8 @@ int aios_async_close(aios_async *s,aios_pool_close_mode mode) {
     int rc=enter(s);if(rc!=AIOS_OK)return rc;
     s->closed=1;
     (void)s->ops.cond_broadcast(s->ops.context,s->arrived);
-    /* Nothing is added any more, so one pass meets every request. */
-    for(uint32_t i=0;mode==AIOS_POOL_CANCEL && i<s->config.capacity;i++) {
-        if(s->records[i].state!=PENDING)continue;
-        aios_task_id task=s->records[i].task;
-        rc=unlock(s,AIOS_OK);if(rc!=AIOS_OK)return rc;
-        rc=aios_pool_cancel(s->pool,task);
-        if(rc==AIOS_INTERNAL)return rc;
-        rc=lock(s);if(rc!=AIOS_OK)return rc;
-    }
+    /* Nothing is added any more, so this meets every request. */
+    if(mode==AIOS_POOL_CANCEL){rc=cancel_all(s,NULL);if(rc!=AIOS_OK)return rc;}
     return unlock(s,s->stats.pending || s->stats.ready?AIOS_BUSY:AIOS_OK);
 }
 int aios_async_destroy(aios_async *s) {

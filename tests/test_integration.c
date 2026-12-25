@@ -113,6 +113,40 @@ static int pass(void *user,aios_lane_view *v) {
     atomic_fetch_add(&x->tries,1);
     return atomic_load(&x->go)?AIOS_TASK_DONE:AIOS_TASK_DEFER;
 }
+/* What waits for a cancelled request is free to start, unless it is being cancelled as well. */
+static int park(void *user,aios_lane_view *l){(void)user;(void)l;return AIOS_TASK_DEFER;}
+static int count_run(void *user,aios_lane_view *l){(void)l;atomic_fetch_add((atomic_uint*)user,1);return AIOS_TASK_DONE;}
+static void ending(void) {
+    open_all(4,128);
+    atomic_uint theirs,others;atomic_init(&theirs,0);atomic_init(&others,0);
+    for(int round=0;round<200;round++) {
+        aios_async *t=s;aios_completion c[64];uint32_t n=0;const int whole=round%2;
+        if(whole)CHECK(aios_async_create(&g.ops,&(aios_async_config){.capacity=64},g.pool,&t)==AIOS_OK);
+        aios_request first,r;
+        aios_request_spec q=spec(0,park,NULL,AIOS_TASK_ORDERED|AIOS_TASK_DEFERRABLE);
+        MUST(aios_async_submit(t,&q,&first)==AIOS_OK);
+        r=first;
+        for(uint32_t i=0;i<40;i++) {           /* a chain of either kind behind it */
+            q=spec(0,count_run,&theirs,i%2?0:AIOS_TASK_ORDERED);
+            if(i%2){q.after[0]=r;q.after_count=1;}
+            aios_request x;MUST(aios_async_submit(t,&q,&x)==AIOS_OK);
+            if(i%2)r=x;
+        }
+        q=spec(1,count_run,&others,0);q.after[0]=first;q.after_count=1;
+        MUST(aios_async_submit(t,&q,&r)==AIOS_OK);
+        MUST((whole?aios_async_close(t,AIOS_POOL_CANCEL):aios_async_end_context(t,g.context[0],AIOS_POOL_CANCEL,NULL))==AIOS_BUSY);
+        uint32_t cancelled=0;
+        for(uint32_t left=42;left;left-=n) {
+            MUST(aios_async_take(t,c,64,RIG_LIMIT_NS,&n)==AIOS_OK);
+            for(uint32_t i=0;i<n;i++)cancelled+=c[i].outcome==AIOS_TASK_CANCELLED;
+        }
+        CHECK(cancelled==(whole?42u:41u));
+        if(whole)CHECK(aios_async_destroy(t)==AIOS_OK);
+    }
+    CHECK(!atomic_load(&theirs) && atomic_load(&others)==100);
+    shut_all();
+}
+
 static void suspension(void) {
     open_all(2,128);
     atomic_uint runs[CONTEXTS];gate x;
@@ -358,6 +392,7 @@ static void waiting(void) {
 
 int main(void) {
     contexts();
+    ending();
     suspension();
     listening();
     graphs();

@@ -64,7 +64,8 @@ int aios_async_resume(aios_async *,aios_request);
 int aios_async_cancel(aios_async *,aios_request);
 
 /* What one context still has in this service. AIOS_POOL_CANCEL: cancels its requests
- * as aios_async_cancel does, each of them; AIOS_POOL_DRAIN: only counts. *left (may be
+ * as aios_async_cancel does, each of them, and none that waited for another one of them
+ * starts because of it; AIOS_POOL_DRAIN: only counts. *left (may be
  * NULL): those not completed or not taken yet. AIOS_OK: none, so that nothing here
  * stands in the way of aios_context_retire. AIOS_BUSY: take their completions and
  * call again. It does not keep others from submitting for the context meanwhile.
@@ -102,8 +103,8 @@ typedef struct {
 } aios_async_stats;
 int aios_async_get_stats(aios_async *,aios_async_stats *);
 
-/* Stops submission. CANCEL also cancels everything that is not running and asks
- * the rest to stop. AIOS_BUSY while requests are pending or completions untaken. */
+/* Stops submission. CANCEL also cancels everything that is not running, none of which
+ * starts any more, and asks the rest to stop. AIOS_BUSY while requests are pending or completions untaken. */
 int aios_async_close(aios_async *,aios_pool_close_mode);
 /* Before the pool. AIOS_BUSY unless closed, with every completion taken. */
 int aios_async_destroy(aios_async *);
