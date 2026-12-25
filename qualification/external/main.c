@@ -14,10 +14,11 @@ void report(const char *format,...) {
 }
 static const struct {const char *name;void (*run)(void);} stages[]={
     {"resources",stage_resources},{"contexts",stage_contexts},{"dependencies",stage_dependencies},
-    {"governance",stage_governance}};
+    {"governance",stage_governance},{"service",stage_service}};
 #define STAGES (sizeof(stages)/sizeof(*stages))
 int main(int n,char **a) {
     int chosen=0;
+    if(n==4 && !strcmp(a[1],"--serve"))return serve(a[2],a[3]);
     if(aios_abi_version()!=AIOS_ABI_VERSION){fprintf(stderr,"another ABI\n");return 2;}
     for(int i=1;i<n;i++)
         if(!strcmp(a[i],"--report") && i+1<n){if(!(out=fopen(a[++i],"w"))){perror(a[i]);return 2;}}

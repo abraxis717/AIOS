@@ -101,11 +101,21 @@ typedef struct {uint32_t *words;size_t bytes;atomic_uint returned;aios_resource 
 void table_open(table *,host *,size_t words);
 void table_close(table *,host *);
 
+/* --- service.c: the same for another process -------------------------------------- */
+enum {SERVE_STEPS=1,SERVE_WATCH,SERVE_BEGIN,SERVE_ECHO,SERVE_WAIT,SERVE_CRASH};
+int serve(const char *name,const char *directory);
+extern char service_directory[64];
+pid_t server_start(const char *name);
+void server_stop(pid_t,int gently);
+void service_clean(const char *name);
+struct aios_client *client_open(const char *name);
+
 /* --- the stages; each prints a line and may add an object to the report --------- */
 void stage_resources(void);
 void stage_contexts(void);
 void stage_dependencies(void);
 void stage_governance(void);
+void stage_service(void);
 /* Printed to the report if there is one. */
 void report(const char *format,...) __attribute__((format(printf,1,2)));
 #endif
