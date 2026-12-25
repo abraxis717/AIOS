@@ -62,7 +62,7 @@ struct connection {
 struct aios_service {
     aios_service_config config;
     aios_platform platform;
-    aios_authority *authority;aios_memory *memory;aios_async *async;aios_control *control;
+    aios_authority *authority;aios_memory *memory;aios_async *async;
     char name[WIRE_NAME],title[WIRE_TITLE];
     struct sockaddr_un address;
     int lock_file,listener,bell;
@@ -298,9 +298,6 @@ static void greet(aios_service *s,connection *c) {
     memcpy(names,s->name,strlen(s->name));memcpy(names+WIRE_NAME,s->title,strlen(s->title));
     (void)snprintf((char*)names+WIRE_NAME+WIRE_TITLE,WIRE_SOFTWARE,"AIOS %s",aios_version());
     c->at=OPEN;
-    /* Lanes are granted for contexts that exist, with the next sample. This one may be the
-       first, and its first call should not have to wait until that is due. */
-    if(!now.lanes && s->control)(void)aios_control_poke(s->control);
     (void)pthread_mutex_lock(&c->lock);
     (void)emit(s,c,&(wire_head){WIRE_WELCOME_BYTES,WIRE_WELCOME,0,AIOS_SERVICE_PROTOCOL,0},w);
     (void)pthread_mutex_unlock(&c->lock);
@@ -626,7 +623,7 @@ int aios_service_create(const aios_instance_parts *p,const aios_service_config *
     int rc=pthread_cond_init(&s->finished,&monotonic);
     (void)pthread_condattr_destroy(&monotonic);
     if(rc!=0){(void)pthread_mutex_destroy(&s->lock);free(s);return AIOS_INTERNAL;}
-    s->config=settled;s->platform=*p->platform;s->authority=p->authority;s->memory=p->memory;s->control=p->control;
+    s->config=settled;s->platform=*p->platform;s->authority=p->authority;s->memory=p->memory;
     s->lock_file=s->listener=s->bell=-1;s->due=NEVER;
     strcpy(s->name,c->name);strcpy(s->title,c->title?c->title:c->name);
     s->config.name=s->name;s->config.title=s->title;s->config.directory=NULL;

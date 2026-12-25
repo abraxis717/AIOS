@@ -64,8 +64,9 @@ struct aios_authority {
 };
 
 /* Lock order: async, exchange, port, directory, authority, registry, memory,
-   ledger, pool. The pool lock is a leaf: nothing else is ever locked, allocated
-   or called back while holding it. No lock is held across an application callback
+   ledger, pool. That of the control service comes after the authority's and is, like the
+   pool's, a leaf: nothing else is ever locked, allocated or called back while
+   holding it. No lock is held across an application callback
    or a memory operation of the host. The clock is read under the authority's lock
    and, for a message with a time limit, the port's. */
 int aios_authority_lock(aios_authority *);

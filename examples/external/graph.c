@@ -70,8 +70,6 @@ int main(int argc,char **argv) {
         it->table=t;it->s=memset(p,0,sizeof(state));it->s->value=(uint64_t)i;
         for(int b=0;b<STEPS;b++)it->steps[b]=(step){it,b};
     }
-    /* Lanes are granted for contexts that exist, with the next measurement: have it now. */
-    NEED(aios_control_poke(part.control));
     /* Submit whatever there is room for, in any order the application likes; take what is done. */
     int submitted=0,done=0,full=0;
     while(done<CONTEXTS*ROUNDS*STEPS) {

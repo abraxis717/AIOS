@@ -7,10 +7,11 @@
 
 typedef struct {
     aios_registry *registry;aios_memory *memory;aios_directory *directory;aios_exchange *exchange;
+    int idle;                              /* a control service, and not one lane granted */
 } services;
 static int attached(aios_authority *a,services *s) {
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-    *s=(services){a->registry,a->memory,a->directory,a->exchange};
+    *s=(services){a->registry,a->memory,a->directory,a->exchange,a->control && !a->publication.lane_ceiling};
     return aios_authority_unlock(a,s->registry?AIOS_OK:AIOS_INVALID);
 }
 int aios_context_admit(aios_authority *a,const aios_context_config *c,aios_drone *out) {
@@ -30,6 +31,12 @@ int aios_context_admit(aios_authority *a,const aios_context_config *c,aios_drone
         }
     }
     if(rc==AIOS_OK)*out=d;
+    /* Lanes are granted for contexts that exist, with the next sample. This may be the first
+       one, and its work should not wait until that is due. The lock keeps the service. */
+    if(rc==AIOS_OK && s.idle && aios_authority_lock(a)==AIOS_OK) {
+        if(a->control)(void)aios_control_poke(a->control);
+        (void)aios_authority_unlock(a,AIOS_OK);
+    }
     return rc;
 }
 int aios_context_retire(aios_authority *a,aios_drone d) {

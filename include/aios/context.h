@@ -15,7 +15,8 @@ typedef struct {
     uint64_t private_bytes;        /* reserved now; 0: no private memory */
 } aios_context_config;
 /* Residency and budget together or neither, at the platform clock. AIOS_REFUSED:
- * not entitled to one more resident, or no room for the budget. */
+ * not entitled to one more resident, or no room for the budget. While no lane is
+ * granted, it asks the control service, if there is one, for a new sample. */
 int aios_context_admit(aios_authority *,const aios_context_config *,aios_drone *);
 /* Ends the context: destroys its channels and publications, frees its private
  * blocks, budget, references and the resources it owns (those stay readable for

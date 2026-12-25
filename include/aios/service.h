@@ -64,8 +64,7 @@ typedef struct {
     void (*disconnected)(void *user,const aios_peer *,aios_drone context);
     void *user;
 } aios_service_config;
-/* On the authority, memory, pool, threads and platform of parts, and on its control if
- * there is one; the rest is not used.
+/* On the authority, memory, pool, threads and platform of parts; the rest is not used.
  * Calls take deferrable places of the pool. AIOS_REFUSED: no usable directory. AIOS_BUSY:
  * the name is taken. AIOS_NOMEM: the arena could never hold one connection. */
 int aios_service_create(const aios_instance_parts *,const aios_service_config *,aios_service **);
