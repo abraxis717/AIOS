@@ -103,6 +103,7 @@ void table_close(table *,host *);
 /* --- the stages; each prints a line and may add an object to the report --------- */
 void stage_resources(void);
 void stage_contexts(void);
+void stage_dependencies(void);
 /* Printed to the report if there is one. */
 void report(const char *format,...) __attribute__((format(printf,1,2)));
 #endif
