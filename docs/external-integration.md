@@ -31,7 +31,7 @@ and writes nothing to disk.
 ## Getting it
 
 ```cmake
-find_package(AIOS 0.9 REQUIRED)
+find_package(AIOS 0.10 REQUIRED)
 target_link_libraries(program PRIVATE AIOS::aios)
 ```
 
@@ -43,7 +43,7 @@ something. Whoever loads it at run time compares
 if (aios_abi_version() != AIOS_ABI_VERSION) return unusable(aios_version());
 ```
 
-and looks for the newest function it uses. Calls in the version nodes `AIOS_1.1` (0.8) and `AIOS_1.2` (0.9)
+and looks for the newest function it uses. Calls in the version nodes `AIOS_1.1` (0.8), `AIOS_1.2` (0.9) and `AIOS_1.3` (0.10)
 are absent from older libraries; [abi.md](abi.md) says which these are.
 
 ## The life of an application
@@ -176,6 +176,21 @@ What is computed must not depend on the order in which independent callbacks run
 `qualification/external` compares its results bit by bit with a serial reference, on 1 to 8
 lanes and through revocations; [integration-qualification.md](integration-qualification.md) describes how.
 
+## Work on a device
+
+Optional, and the same requests as before. A callback on a lane begins the operation, submits to the
+driver, and returns `AIOS_TASK_SUBMITTED`; the lane is free at once, and the request completes when the
+device is done, so `after` works across devices and processors. An application that already has queues,
+memory and fences of a driver hands them in with `aios_queue_adopt`, `aios_allocation_adopt` and
+`aios_fence_import`, and keeps them.
+
+[`devices.c`](../examples/external/devices.c) lists what there is and copies to each device and back,
+with any adapter: `./devices cuda vulkan ./libaios-spare.so`. The last is
+[`adapter.c`](../examples/external/adapter.c), a complete small one. [devices.md](devices.md) has the
+contracts, [device-adapters.md](device-adapters.md) how to support other hardware. Without a device
+nothing changes: no adapter is loaded unless it is asked for, and one that is missing is a refusal
+with a reason.
+
 ## Being governed
 
 The FMS measures the host and grants lanes and memory, for a limited time. Your application does not
@@ -242,8 +257,8 @@ descriptor.
 
 | | Example | Notes |
 |---|---|---|
-| C, C++ | [`graph.c`](../examples/external/graph.c), [`revocation.c`](../examples/external/revocation.c) | headers have `extern "C"` |
-| Rust | [`graph.rs`](../examples/rust_consumer/src/bin/graph.rs) | declarations and a safe wrapper in the example; `Send` state per context |
+| C, C++ | [`graph.c`](../examples/external/graph.c), [`revocation.c`](../examples/external/revocation.c), [`devices.c`](../examples/external/devices.c) | headers have `extern "C"` |
+| Rust | [`graph.rs`](../examples/rust_consumer/src/bin/graph.rs), [`devices.rs`](../examples/rust_consumer/src/bin/devices.rs) | declarations and a safe wrapper in the example; `Send` state per context |
 | Python | [`main.py`](../examples/python_consumer/main.py) | `import aios`. A native function as callback never touches the interpreter; one written in Python takes its lock, so there is no parallel speed-up |
 | Another process | [`service.c`](../examples/external/service.c), [`client.c`](../examples/external/client.c), [`service.py`](../examples/python_consumer/service.py) | [local-services.md](local-services.md) |
 
@@ -255,4 +270,4 @@ descriptor.
 * `running == 0` in the statistics as proof that a callback has been heard of. The completion is the proof.
 * Freeing `user` when a request is cancelled. It is yours again when its completion has been taken.
 * More lanes than contexts, with ordered work. One context runs one ordered request at a time.
-* Positive return values of a callback: these are the runtime's (`YIELD`, `DEFER`). Failures are negative.
+* Positive return values of a callback: these are the runtime's (`YIELD`, `DEFER`, `SUBMITTED`). Failures are negative.

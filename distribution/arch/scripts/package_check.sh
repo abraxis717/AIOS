@@ -41,13 +41,14 @@ in_root "$root" bash -c 'cd /tmp/examples/rust_consumer && CARGO_HOME=/tmp/cargo
     ldd target/release/aios-rust-consumer | grep -q "libaios.so.1 => /usr/lib/libaios.so.1"'
 ok "Rust program runs over the C ABI"
 in_root "$root" /tmp/examples/rust_consumer/target/release/graph; ok "a Rust application with dependent steps and a table of its own"
+in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror -shared -fPIC -pthread examples/external/adapter.c -o spare.so && examples/rust_consumer/target/release/devices ./spare.so'; ok "a Rust application uses an adapter that was built against the installed headers"
 in_root "$root" bash -c 'cd /tmp && cmake -S examples/integration -B i >/dev/null && cmake --build i >/dev/null && ./i/integration /usr/lib/libc.so.6 /usr/share/aios/profiles/live.json'
 ok "an application with a loop, data and algorithm of its own uses the installed runtime"
-in_root "$root" bash -c 'cd /tmp && cmake -S fixture -B f >/dev/null && cmake --build f >/dev/null && ./f/external_fixture resources contexts dependencies governance service matrix'
+in_root "$root" bash -c 'cd /tmp && cmake -S fixture -B f >/dev/null && cmake --build f >/dev/null && ./f/external_fixture resources contexts dependencies governance service matrix devices device_matrix'
 ok "the external fixture, built with the installed packages, passes"
 # Programs of the documentation, from where the package puts them.
-in_root "$root" bash -c 'cd /tmp && cmake -S /usr/share/doc/aios/examples/external -B e >/dev/null && cmake --build e >/dev/null && ./e/graph && ./e/revocation'
-ok "dependent steps, shared and private state, revocation and recovery, with the installed examples"
+in_root "$root" bash -c 'cd /tmp && cmake -S /usr/share/doc/aios/examples/external -B e >/dev/null && cmake --build e >/dev/null && ./e/graph && ./e/revocation && ./e/devices ./e/libaios-spare.so none-such'
+ok "dependent steps, shared and private state, revocation and recovery, a device adapter, with the installed examples"
 in_root "$root" bash /tmp/example_service.sh /tmp/e/service /tmp/e/client /usr/bin/aiosctl; ok "a local service is used, killed, started again and stopped"
 pac -S --needed python >/tmp/python.log 2>&1 || { tail -5 /tmp/python.log; exit 1; }
 listing >/tmp/before_python

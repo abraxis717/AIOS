@@ -124,7 +124,8 @@ int aios_instance_get(aios_instance *,aios_instance_parts *);
  * point to must last until that. */
 int aios_instance_devices(aios_instance *,const aios_devices_config *,aios_devices **);
 /* aios_backend_load and aios_devices_attach for those devices; the instance unloads it when
- * it ends. AIOS_REFUSED, with the reason in why, is no reason not to go on without. */
+ * it ends. AIOS_REFUSED, with the reason in why, is no reason not to go on without. found
+ * and why may be NULL. */
 int aios_instance_load_backend(aios_instance *,const char *name,const char *options,const aios_device_limits *,
                                uint32_t *found,char *why,size_t size);
 /* Closed for new work from the first call on. AIOS_BUSY while work is unfinished,

@@ -215,19 +215,20 @@ int aios_instance_devices(aios_instance *i,const aios_devices_config *c,aios_dev
 }
 int aios_instance_load_backend(aios_instance *i,const char *name,const char *options,const aios_device_limits *limits,
                                uint32_t *found,char *why,size_t size) {
-    aios_devices *d;aios_backend_loaded *b=NULL;aios_backend table;
+    aios_devices *d;aios_backend_loaded *b=NULL;aios_backend table;uint32_t n=0;
     if(found)*found=0;
     if(why && size)*why=0;
-    int rc=limits && found?aios_instance_devices(i,NULL,&d):AIOS_INVALID;
+    int rc=limits?aios_instance_devices(i,NULL,&d):AIOS_INVALID;
     if(rc!=AIOS_OK)return rc;
     if(pthread_mutex_lock(&i->lock)!=0)return AIOS_INTERNAL;
     rc=i->adapters<ADAPTERS?aios_backend_load(name,options,&b,why,size):AIOS_REFUSED;
     if(rc==AIOS_OK) {
         rc=aios_backend_get(b,&table,NULL);
-        if(rc==AIOS_OK)rc=aios_devices_attach(d,&table,limits,found);
+        if(rc==AIOS_OK)rc=aios_devices_attach(d,&table,limits,&n);
         if(rc==AIOS_OK)i->adapter[i->adapters++]=b;else (void)aios_backend_unload(b);
     }
     (void)pthread_mutex_unlock(&i->lock);
+    if(found)*found=n;
     return rc;
 }
 int aios_instance_close(aios_instance *i,int cancel) {

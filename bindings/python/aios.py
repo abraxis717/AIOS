@@ -15,6 +15,9 @@ Needs CPython 3.9 or later and nothing else. What it adds to the C interface:
 
 * Service offers operations to other processes of the same user, Client uses them.
   A client needs no runtime (docs/local-services.md).
+* Runtime.load_backend and Runtime.devices show accelerators, what is known about them and
+  what is granted (docs/devices.md). Work on them is native code's: Device.handle and
+  Runtime.devices_handle are for it.
 
 A Python callback runs on a worker of the runtime but holds the interpreter lock,
 so two of them never compute at the same time. For parallel work give submit() a
@@ -41,12 +44,12 @@ from ctypes import (CFUNCTYPE, POINTER, Structure, byref, c_char, c_char_p, c_in
                     c_ssize_t, c_ubyte, c_uint32, c_uint64, c_void_p, create_string_buffer)
 
 __all__ = ["Runtime", "Context", "Request", "Task", "Shared", "Listener", "Service", "Call", "Client", "Event",
-           "Peer", "Outcome", "Error", "Refused", "Busy", "Invalid", "Stale", "Foreign", "Overflow", "NoMemory",
+           "Peer", "Device", "Outcome", "Error", "Refused", "Busy", "Invalid", "Stale", "Foreign", "Overflow", "NoMemory",
            "Internal", "Cancelled", "CallError", "DEFER", "YIELD"]
 ABI_VERSION = 1
 
 
-# --- structures of include/aios, checked by tests/python_binding.py --------------
+# --- structures of include/aios, checked by tests/test_python.py -----------------
 class _Drone(Structure):
     _fields_ = [("slot", c_uint32), ("generation", c_uint32), ("registry_id", c_uint64)]
 
@@ -166,6 +169,63 @@ class _ServiceStats(Structure):
                  "calls_refused", "pieces", "bytes_in", "bytes_out", "held_back", "violations")]
 
 
+class _Slot(Structure):            # aios_device, aios_domain
+    _fields_ = [("devices_id", c_uint64), ("slot", c_uint32), ("generation", c_uint32)]
+
+
+class _DomainInfo(Structure):
+    _fields_ = [("kind", c_uint32), ("known", c_uint32), ("total_bytes", c_uint64), ("alignment", c_uint64),
+                ("host_access", c_uint32), ("reserved", c_uint32)]
+
+
+class _EngineInfo(Structure):
+    _fields_ = [("kinds", c_uint32), ("queues", c_uint32)]
+
+
+class _DeviceInfo(Structure):
+    _fields_ = ([("name", c_char * 64), ("backend", c_char * 16), ("identity", c_ubyte * 16)] +
+                [(name, c_uint32) for name in ("device_class", "known", "vendor_id", "product_id", "unified",
+                                               "peer_transfers", "cancellation", "synchronization", "domains",
+                                               "engines")] +
+                [("domain", _DomainInfo * 4), ("engine", _EngineInfo * 8)])
+
+
+class _DeviceLimits(Structure):
+    _fields_ = ([(name, c_uint64) for name in ("memory_bytes", "reserve_bytes", "warning_available_bytes",
+                                               "critical_available_bytes", "transfer_bytes", "max_sample_age_ns",
+                                               "interval_ns")] +
+                [(name, c_uint32) for name in ("operations", "warning_operations", "recovery_samples", "unmeasured")])
+
+
+class _DeviceEntitlement(Structure):
+    _fields_ = [("generation", c_uint64), ("published_ns", c_uint64), ("expires_ns", c_uint64),
+                ("memory_bytes", c_uint64 * 4), ("transfer_bytes", c_uint64), ("operations", c_uint32),
+                ("permitted", c_uint32), ("drain", c_uint32), ("reserved", c_uint32)]
+
+
+class _DeviceSample(Structure):
+    _fields_ = [("timestamp_ns", c_uint64), ("valid_until_ns", c_uint64), ("available_bytes", c_uint64 * 4),
+                ("available_known", c_uint32), ("state", c_uint32), ("health", c_uint32), ("pressure", c_uint32),
+                ("known", c_uint32), ("load_permille", c_uint32), ("epoch", c_uint64)]
+
+
+class _DeviceStatus(Structure):
+    _fields_ = ([("entitlement", _DeviceEntitlement), ("sample", _DeviceSample)] +
+                [(name, c_uint32) for name in ("state", "health", "pressure", "reason", "live", "queues",
+                                               "outstanding", "waiting")] +
+                [(name, c_uint64) for name in ("transfer_bytes", "begun", "submitted", "completed", "failed", "lost",
+                                               "evaluations", "contractions", "recoveries", "sample_failures",
+                                               "reclaimed_bytes", "shortfall_bytes")])
+
+
+class _DomainStatus(Structure):
+    _fields_ = ([("info", _DomainInfo)] +
+                [(name, c_uint32) for name in ("coupled", "devices", "known", "allocations")] +
+                [(name, c_uint64) for name in ("available_bytes", "budget_bytes", "reserved_bytes", "committed_bytes",
+                                               "registered_bytes", "shared_bytes", "private_bytes", "scratch_bytes",
+                                               "in_flight_bytes", "reclaimable_bytes", "peak_bytes")])
+
+
 class _Buffer(Structure):          # Py_buffer
     _fields_ = [("buf", c_void_p), ("obj", c_void_p), ("len", c_ssize_t), ("itemsize", c_ssize_t),
                 ("readonly", c_int), ("ndim", c_int), ("format", c_char_p), ("shape", c_void_p),
@@ -277,6 +337,16 @@ _SIGNATURES = {
     "aios_instance_wait": (c_int, c_void_p, c_uint64),
     "aios_instance_get": (c_int, c_void_p, POINTER(_Parts)),
     "aios_instance_close": (c_int, c_void_p, c_int),
+    "aios_instance_devices": (c_int, c_void_p, c_void_p, POINTER(c_void_p)),
+    "aios_instance_load_backend": (c_int, c_void_p, c_char_p, c_char_p, POINTER(_DeviceLimits), POINTER(c_uint32),
+                                   c_char_p, c_size_t),
+    "aios_device_limits_defaults": (None, POINTER(_DeviceLimits)),
+    "aios_device_set_limits": (c_int, c_void_p, _Slot, POINTER(_DeviceLimits)),
+    "aios_devices_list": (c_int, c_void_p, POINTER(_Slot), c_uint32, POINTER(c_uint32)),
+    "aios_device_describe": (c_int, c_void_p, _Slot, POINTER(_DeviceInfo)),
+    "aios_device_get_status": (c_int, c_void_p, _Slot, POINTER(_DeviceStatus)),
+    "aios_device_domain": (c_int, c_void_p, _Slot, c_uint32, POINTER(_Slot)),
+    "aios_domain_get_status": (c_int, c_void_p, _Slot, POINTER(_DomainStatus)),
     "aios_context_admit": (c_int, c_void_p, POINTER(_ContextConfig), POINTER(_Drone)),
     "aios_context_retire": (c_int, c_void_p, _Drone),
     "aios_context_set_state": (c_int, c_void_p, _Drone, c_void_p),
@@ -766,6 +836,85 @@ class Listener:
         self.close()
 
 
+def _named(names, value):
+    return names[value] if value < len(names) else "unknown"
+
+
+def _limits(library, limits):
+    """memory_bytes=..., operations=... and whatever else aios_device_limits has; the rest as by default."""
+    values = _DeviceLimits()
+    library.aios_device_limits_defaults(byref(values))
+    for name, value in limits.items():
+        if name not in dict(_DeviceLimits._fields_):
+            raise TypeError("a device has no limit %r" % name)
+        setattr(values, name, value)
+    if "warning_operations" not in limits:
+        values.warning_operations = min(values.warning_operations, values.operations)
+    return values
+
+
+class Device:
+    """A device as Runtime.devices lists it. What is not known is None, never 0."""
+    KINDS = ("unknown", "processor", "discrete", "integrated", "virtual", "simulated")
+    MEMORY = ("unknown", "system", "device", "unified", "pinned")
+    STATES = ("unknown", "available", "unavailable", "gone")
+    HEALTH = ("unknown", "good", "degraded", "failed")
+    PRESSURE = {1: "normal", 2: "warning", 4: "critical"}
+
+    def __init__(self, runtime, handle):
+        self._runtime, self.handle = runtime, handle        # aios_device, for native code
+        info, library = _DeviceInfo(), runtime.library
+        _need(library.aios_device_describe(runtime.devices_handle, handle, byref(info)), "describe")
+        self.name = info.name.decode("utf-8", "replace")
+        self.backend = info.backend.decode() or None        # None: the processor
+        self.kind = _named(self.KINDS, info.device_class)
+        self.identity = bytes(info.identity).hex() if info.known & 1 else None
+        self.unified, self.peer_transfers, self.cancellation = (
+            (None, False, True)[value] if value < 3 else None
+            for value in (info.unified, info.peer_transfers, info.cancellation))
+        self._domains = info.domains
+
+    def __repr__(self):
+        return "<aios.Device %r, %s%s>" % (self.name, self.kind, " through " + self.backend if self.backend else "")
+
+    def status(self):
+        """What is granted and going on now, as a dict. Asks the runtime, not the device."""
+        s = _DeviceStatus()
+        _need(self._runtime.library.aios_device_get_status(self._runtime.devices_handle, self.handle, byref(s)),
+              "status")
+        result = {name: getattr(s, name) for name in
+                  ("queues", "outstanding", "waiting", "begun", "submitted", "completed", "failed", "lost",
+                   "contractions", "recoveries", "shortfall_bytes")}
+        result.update(state=_named(self.STATES, s.state), health=_named(self.HEALTH, s.health), live=bool(s.live),
+                      pressure=self.PRESSURE.get(s.pressure, "unknown"),
+                      operations=s.entitlement.operations, permitted=bool(s.entitlement.permitted),
+                      load=s.sample.load_permille / 1000 if s.sample.known & 16 else None)
+        return result
+
+    def memory(self):
+        """Its memories, each a dict: what there is (total_bytes), what is free for anybody (available_bytes),
+        what this runtime may hold (budget_bytes) and holds (committed_bytes), and what others have
+        allocated and registered here (registered_bytes). coupled: it is the system's memory."""
+        library, devices, result = self._runtime.library, self._runtime.devices_handle, []
+        for i in range(self._domains):
+            domain, s = _Slot(), _DomainStatus()
+            _need(library.aios_device_domain(devices, self.handle, i, byref(domain)), "domain")
+            _need(library.aios_domain_get_status(devices, domain, byref(s)), "memory")
+            result.append(dict(
+                kind=_named(self.MEMORY, s.info.kind), coupled=bool(s.coupled), devices=s.devices,
+                total_bytes=s.info.total_bytes if s.info.known & 4 else None,
+                available_bytes=s.available_bytes if s.known & 8 else None,
+                budget_bytes=s.budget_bytes, committed_bytes=s.committed_bytes, registered_bytes=s.registered_bytes,
+                in_flight_bytes=s.in_flight_bytes, peak_bytes=s.peak_bytes))
+        return result
+
+    def set_limits(self, **limits):
+        """New limits, as for Runtime.load_backend. They count from the next measurement on."""
+        values = _limits(self._runtime.library, limits)
+        _need(self._runtime.library.aios_device_set_limits(self._runtime.devices_handle, self.handle, byref(values)),
+              "set_limits")
+
+
 class Runtime:
     """A complete runtime in this process.
 
@@ -919,6 +1068,39 @@ class Runtime:
         if self._state.instance is None:
             raise Refused("the runtime is closed")
         return Listener(self, changed, reclaim)
+
+    @property
+    def devices_handle(self):
+        """aios_devices of this runtime, for native code. The first use makes it."""
+        if self._state.instance is None:
+            raise Refused("the runtime is closed")
+        devices = c_void_p()
+        _need(self.library.aios_instance_devices(self._state.instance, None, byref(devices)), "devices")
+        return devices
+
+    def load_backend(self, name, options=None, **limits):
+        """Uses the devices of an adapter: "cuda", "vulkan", or the file of another one. Returns
+        how many there are. Refused, with the reason, if it is not installed or finds nothing.
+
+        limits: what may be used of each of them, by the names of aios_device_limits. Without
+        memory_bytes nothing can be allocated there."""
+        if self._state.instance is None:
+            raise Refused("the runtime is closed")
+        values, found, why = _limits(self.library, limits), c_uint32(), create_string_buffer(256)
+        status = self.library.aios_instance_load_backend(
+            self._state.instance, os.fsencode(name), None if options is None else options.encode(), byref(values),
+            byref(found), why, len(why))
+        if status != _OK:
+            text = why.value.decode("utf-8", "replace") or "%s: status %d" % (name, status)
+            raise _ERRORS.get(status, Error)(text, status)
+        return found.value
+
+    def devices(self):
+        """All devices as they are now, the processor first."""
+        devices, count = self.devices_handle, c_uint32()
+        handles = (_Slot * 64)()
+        _need(self.library.aios_devices_list(devices, handles, 64, byref(count)), "devices")
+        return [Device(self, _Slot(h.devices_id, h.slot, h.generation)) for h in handles[:count.value]]
 
     def close(self, cancel=False, timeout=None):
         """Finishes the work, or cancels what has not started, and ends the runtime.

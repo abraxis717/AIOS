@@ -1,4 +1,4 @@
-"""The Python binding against a real runtime: python3 test_python.py LIBAIOS NATIVE"""
+"""The Python binding against a real runtime: python3 test_python.py LIBAIOS NATIVE [ADAPTER]"""
 import ctypes
 import gc
 import io
@@ -66,7 +66,11 @@ def layout(native):
              "aios_service_state": aios._ServiceState, "aios_service_info": aios._ServiceInfo,
              "aios_client_config": aios._ClientConfig, "aios_client_event": aios._ClientEvent, "aios_peer": aios._Peer,
              "aios_call_info": aios._CallInfo, "aios_service_config": aios._ServiceConfig,
-             "aios_service_stats": aios._ServiceStats}
+             "aios_service_stats": aios._ServiceStats, "aios_device": aios._Slot, "aios_domain": aios._Slot,
+             "aios_domain_info": aios._DomainInfo, "aios_engine_info": aios._EngineInfo,
+             "aios_device_info": aios._DeviceInfo, "aios_device_limits": aios._DeviceLimits,
+             "aios_device_entitlement": aios._DeviceEntitlement, "aios_device_sample": aios._DeviceSample,
+             "aios_device_status": aios._DeviceStatus, "aios_domain_status": aios._DomainStatus}
     native.native_layout.restype = ctypes.POINTER(Entry)
     table, seen = native.native_layout(), set()
     for i in range(1000):
@@ -460,6 +464,34 @@ def opening():
            library=LIBRARY, timeout=0.3)
 
 
+def devices(adapter):
+    """What is there, what is known about it, and what is granted; with the adapter of the examples."""
+    with runtime() as r:
+        check([d.kind for d in r.devices()] == ["processor"] and r.devices()[0].backend is None)
+        error = raises(aios.Refused, r.load_backend, "none-such")
+        check("not installed" in str(error) and error.status == 1)
+        raises(aios.Invalid, r.load_backend, adapter, "speed=9")
+        raises(TypeError, r.load_backend, adapter, memory_mib=5)
+        check(r.load_backend(adapter, memory_bytes=1 << 20, recovery_samples=1) == 1)
+        processor, spare = r.devices()
+        check((spare.name, spare.backend, spare.kind) == ("A spare thread", "spare", "virtual") and "spare" in repr(spare))
+        check(spare.unified is True and spare.identity is None and spare.cancellation is False)
+        soon(lambda: spare.status()["live"], "it is measured with the host and then granted")
+        s = spare.status()
+        check(s["state"] == "available" and s["health"] == "good" and s["load"] is None and s["pressure"] == "unknown")
+        check(s["operations"] == 64 and s["permitted"] and s["outstanding"] == 0)
+        memory, = spare.memory()
+        check(memory["kind"] == "unified" and memory["coupled"] and memory["total_bytes"] is None)
+        check(memory["available_bytes"] > 0 and memory["budget_bytes"] == 1 << 20 and memory["committed_bytes"] == 0)
+        with r.context() as c:                                  # the rest works as without
+            check(c.submit(lambda task: 6 * 7).result(timeout=30) == 42)
+        spare.set_limits(memory_bytes=1 << 20, operations=0)
+        soon(lambda: spare.status()["operations"] == 0, "its limits are gone")
+        check(processor.status()["live"] and processor.status()["state"] == "available")
+    raises(aios.Refused, r.devices)
+    raises(aios.Refused, r.load_backend, adapter)
+
+
 def main():
     native = ctypes.CDLL(NATIVE)
     layout(native)
@@ -471,6 +503,8 @@ def main():
     governance()
     together()
     services(native)
+    if len(sys.argv) > 3:
+        devices(os.path.abspath(sys.argv[3]))
     print("SUITE=python ASSERTIONS=%d RESULT=PASS" % checks)
 
 

@@ -36,7 +36,7 @@ package_aios-runtime-devel() {
     optdepends=('cmake: find_package(AIOS)' 'pkgconf: pkg-config aios')
     DESTDIR="$pkgdir" cmake --install build --component devel
     notice
-    install -Dm644 -t "$pkgdir/usr/share/doc/aios" "aios-$pkgver"/docs/{external-integration,local-services,integration-performance,abi,abi-contracts,runtime,memory,async,communication,governance}.md
+    install -Dm644 -t "$pkgdir/usr/share/doc/aios" "aios-$pkgver"/docs/{external-integration,local-services,integration-performance,abi,abi-contracts,devices,device-adapters,runtime,memory,async,communication,governance}.md
     install -Dm644 -t "$pkgdir/usr/share/doc/aios/examples" "aios-$pkgver"/examples/{minimal,services}_runtime.c
     # Each of these is a project of its own that needs only the installed packages.
     (cd "aios-$pkgver/examples" && find external integration rust_consumer python_consumer -type f -exec install -Dm644 {} "$pkgdir/usr/share/doc/aios/examples/{}" \;)

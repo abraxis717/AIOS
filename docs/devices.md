@@ -74,8 +74,8 @@ if(aios_instance_load_backend(instance,"cuda",NULL,&limits,&found,why,sizeof(why
 
 `aios_backend_load` does the same without an instance, `aios_backend_symbol` gives the
 functions of its own header. Options are `driver=FILE` and `management=FILE` for `cuda`,
-`loader=FILE` and `software` for `vulkan`. Another adapter needs an `aios_backend` and
-the entry `aios_backend_library_1` (`aios/backend.h`); a name with a `/` is taken as a file.
+`loader=FILE` and `software` for `vulkan`. A name with
+a `/` is taken as a file. [device-adapters.md](device-adapters.md) is how to write another one.
 
 | State | Meaning | Entitlement |
 |---|---|---|

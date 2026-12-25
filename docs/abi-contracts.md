@@ -156,6 +156,7 @@ the certainty that a request does not end while the device still uses its memory
 An adapter is a table of functions, `aios_backend`, that starts with its own size and a
 version, so that a later library can tell the tables of earlier adapters from its own. This
 one takes exactly its own and answers `AIOS_INVALID` to others.
+[device-adapters.md](device-adapters.md) goes through the functions.
 
 ## Languages
 
@@ -186,6 +187,10 @@ compares every structure it declares with the C headers.
   scratch fails with `BufferError`, because the next callback will write there.
 - **Errors.** Every status is an exception of its own class with the number in `status`;
   what a callback raises is raised again by `Request.result`.
+- **Devices.** `Runtime.load_backend` and `Runtime.devices` show what there is, what is
+  known about it and what is granted; what is not known is `None`. Queues, fences and
+  operations have no Python side: work on a device begins on a lane, in a native callback,
+  which gets `Runtime.devices_handle` and `Device.handle`.
 - **Cost.** In the test machine a request with a native callback takes 8 µs from `submit`
   to `result`, one with a Python callback 73 µs, or 58 µs each in batches: a worker
   enters the interpreter anew for every callback. Pieces of work in Python should be

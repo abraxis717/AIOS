@@ -24,7 +24,7 @@ quietly cmake --build "$work/build" --parallel
 export XDG_RUNTIME_DIR=$work/run; mkdir -m 700 "$XDG_RUNTIME_DIR"
 status=0
 for i in $(seq "$runs"); do
-    echo "run $i" ; "$work/build/external_fixture" --report "$work/run-$i.json" resources contexts dependencies governance service matrix latency >"$work/run-$i.txt" 2>&1 || status=$?
+    echo "run $i" ; "$work/build/external_fixture" --report "$work/run-$i.json" resources contexts dependencies governance service matrix devices device_matrix latency >"$work/run-$i.txt" 2>&1 || status=$?
     grep -E '^SUITE|FAIL' "$work/run-$i.txt" || tail -5 "$work/run-$i.txt"      # whatever it said last
 done
 echo "soak, $soak s"; "$work/build/external_fixture" --seconds "$soak" --report "$work/soak.json" soak >"$work/soak.txt" 2>&1 || status=$?
@@ -46,7 +46,7 @@ soak = report("soak")
 bad = status or any("unfinished" in r for r in reports + [soak])
 all_requests = [r["requests"] for r in reports + [soak] if "requests" in r]
 receipt = {
-    "format": 1, "phase": "AIOS_S9_EXTERNAL_INTEGRATION", "status": "FAIL" if bad else "PASS",
+    "format": 1, "phase": "AIOS_S10_EXTERNAL_INTEGRATION", "status": "FAIL" if bad else "PASS",
     "source_head": say("git", "rev-parse", "HEAD"), "source_digest": say("qualification/ci_plan.sh", "digest"),
     "library": {"version": re.search(r"so\.(.*)", library)[1], "sha256": hashlib.sha256(open(library, "rb").read()).hexdigest()},
     "fixture": {"sha256": hashlib.sha256(open(fixture, "rb").read()).hexdigest(), "aios_headers": [i for i in includes if i.startswith("aios/")],
@@ -56,7 +56,7 @@ receipt = {
     "requests": {k: sum(r[k] for r in all_requests) for k in (all_requests[0] if all_requests else {})},
     "assertions": sum(v.get("assertions", 0) for r in reports + [soak] for v in r.values() if isinstance(v, dict)),
     "runs": reports, "soak": soak,
-    "real_external_application": False, "physical_hardware": "NOT_TESTED", "darwin": "DEFERRED_LOCAL_HOST", "production_qualified": False}
+    "real_external_application": False, "devices": "simulated; none of them is hardware", "physical_hardware": "NOT_TESTED", "darwin": "DEFERRED_LOCAL_HOST", "production_qualified": False}
 with open(out, "w") as f:
     json.dump(receipt, f, indent=1); f.write("\n")
 print("STATUS=" + receipt["status"], "SHA256=" + hashlib.sha256(open(out, "rb").read()).hexdigest())
