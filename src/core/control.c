@@ -12,6 +12,7 @@ struct aios_control_listener {
     uint64_t told;                            /* version of the entitlement; 0: none */
     int active;                               /* being called: stays in the list */
 };
+#define EARLY 8                           /* asks again soon at most this often */
 struct aios_control {
     aios_platform platform;void *mutex;
     aios_thread_ops ops;void *wake,*thread;
@@ -26,6 +27,7 @@ struct aios_control {
     aios_control_pace pace;aios_control_pace_stats pacing;
     uint64_t acquisitions;                    /* as of the latest cycle */
     int executing;                            /* something ran since the one before */
+    int asked;uint32_t early;                 /* somebody waits for this sample; how often there was none yet */
     uint64_t allocations,quiet_since;         /* no allocation since then */
     uint64_t newest;                          /* time of the latest sample published */
     uint64_t expires;                         /* of the grant in force; NEVER: none */
@@ -119,13 +121,13 @@ static void observe(aios_control *c) {
     int rc=c->config.sample(c->config.source,&s);
     uint64_t now=clock(c);
     record(&w->sampling,t0,now);
-    if(rc==AIOS_BUSY)w->waiting++;
+    if(rc==AIOS_BUSY){w->waiting++;c->early=c->asked?c->early+1:0;}
     else if(rc!=AIOS_OK) {
-        w->failures++;
+        w->failures++;c->early=0;
         publish(c,NULL);
         return;
     } else {
-        w->samples++;
+        w->samples++;c->early=s.quality==AIOS_SAMPLE_PENDING?c->early+1:0;
         if(s.quality==AIOS_SAMPLE_FRESH && s.timestamp_ns && s.timestamp_ns<=c->newest) {
             /* Seeing the same measurement again is not evidence of anything. */
             if(s.timestamp_ns==c->newest)w->duplicates++;else w->out_of_order++;
@@ -214,6 +216,10 @@ static int cycle(aios_control *c) {
 }
 static uint64_t interval(aios_control *c) {
     uint64_t i=c->config.interval_ns;
+    /* A source that needs a moment more was asked too early, not in vain. Not for ever: one
+       that never has anything to say is asked at the usual pace. */
+    c->asked=c->early && c->early<=EARLY;
+    if(c->asked)return i/4+1;
     if(c->pace.idle_interval_ns<=i || c->executing || c->work.phase!=AIOS_CONTROL_STEADY)return i;
     c->pacing.stretched++;
     return c->pace.idle_interval_ns;
@@ -252,7 +258,7 @@ static void service(void *argument) {
             if(c->pace.look && look_at!=NEVER) {
                 if(spent>=look_at) {
                     uint64_t next;
-                    if(look(c,&next))break;
+                    if(look(c,&next)){c->asked=1;break;}
                     look_at=next<NEVER-spent?spent+next:NEVER-1;
                     continue;
                 }
@@ -266,6 +272,7 @@ static void service(void *argument) {
             int stop=c->stopping || rc<0,poked=c->poked;
             c->poked=0;
             if(unlock(c,AIOS_OK)!=AIOS_OK || stop)return;
+            if(poked)c->asked=1;
             if(poked || clock(c)>=c->expires)break;
             if(rc==1)waited+=pause;
             if(!c->following)continue;

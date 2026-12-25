@@ -55,7 +55,9 @@ int aios_control_create(const aios_thread_ops *,const aios_control_config *,
  * AIOS_INVALID: the service has its own thread. */
 int aios_control_step(aios_control *);
 /* Sample now rather than at the end of the interval, for instance after the host
- * announced pressure. Requests while one is pending merge. */
+ * announced pressure or the first context was admitted. Requests while one is pending
+ * merge. If the source has no new measurement yet, it is asked again a few times at a
+ * quarter of the interval. */
 int aios_control_poke(aios_control *);
 
 typedef enum {
