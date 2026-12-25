@@ -13,6 +13,7 @@ typedef struct {
     graph *g;uint32_t id,context,inputs,input[INPUTS];
     int own;                                    /* also a step on the state of its context, in the order of ids */
     atomic_uint *gate;                          /* cannot finish before this is set */
+    atomic_uint turned_away;                    /* how often it was not: from then on it waits to be continued */
     atomic_uint runs,present;uint64_t value;
     uint32_t missing,sent,over,outcome;
     aios_request request;
@@ -50,7 +51,7 @@ static int work(node *n) {
 }
 static int step(void *user,aios_lane_view *lane) {
     node *n=user;lane->operations=1;
-    if(n->gate && !atomic_load(n->gate)){lane->operations=0;return AIOS_TASK_DEFER;}
+    if(n->gate && !atomic_load(n->gate)){lane->operations=0;atomic_fetch_add(&n->turned_away,1);return AIOS_TASK_DEFER;}
     return work(n);
 }
 static int several(void *user,aios_lane_view *lane) {
@@ -231,13 +232,18 @@ static void shapes(void) {
     }
     report("], ");
 }
+/* Not before the step has been there: it would pass by itself, and there were nothing to continue. */
+static void unlock_gate(uint32_t n,atomic_uint *gate) {
+    AWAIT(atomic_load(&g.n[n].turned_away));
+    atomic_store(gate,1);OK(aios_async_resume(service,g.n[n].request));
+}
 /* A step that is not ready for a long time holds up what needs it and nothing else. */
 static void delayed(way w) {
     atomic_uint gate;atomic_init(&gate,0);
     begin(900);chain(0,300,4);chain(300,600,5);chain(600,900,6);g.n[100].gate=&gate;
     start(w==HANDED_OVER?AIOS_REQUEST_AFTER:0);advance(700,w);
     CHECK(g.done==700 && g.n[99].over && !g.n[100].over && g.n[599].over && g.n[899].over);
-    atomic_store(&gate,1);OK(aios_async_resume(service,g.n[100].request));
+    unlock_gate(100,&gate);
     advance(900,w);compare();
 }
 static void parked(void){aios_pool_stats p;AWAIT(aios_pool_get_stats(h.pool,&p)==AIOS_OK && p.deferred && !p.running && !p.ready);}
@@ -267,7 +273,7 @@ static void overtaking(void) {
     start(0);submit(EACH);
     aios_completion c;uint32_t n;
     for(int i=0;i<2;i++){OK(aios_async_take(service,&c,1,PATIENCE,&n));CHECK(c.user!=&g.n[0]);finished(c.user,c.outcome,0);}
-    atomic_store(&gate,1);OK(aios_async_resume(service,g.n[0].request));
+    unlock_gate(0,&gate);
     OK(aios_async_take(service,&c,1,PATIENCE,&n));CHECK(c.user==&g.n[0]);finished(c.user,c.outcome,0);
     compare();
     aios_request_spec q={.context=a[0].context,.run=step,.user=&g.n[0],.width=1,.after_count=AIOS_REQUEST_AFTER+1};aios_request r;

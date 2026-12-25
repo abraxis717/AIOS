@@ -24,8 +24,9 @@ static int inside(void *user,aios_lane_view *lane) {
     return actor_step(d->x,lane);
 }
 static int outside(void *user,aios_lane_view *lane) {
-    door *d=user;atomic_fetch_add(&d->runs,1);
-    return atomic_load(&d->open)?actor_step(d->x,lane):AIOS_TASK_DEFER;
+    /* Counted once it has looked: who opens after that has to continue it. */
+    door *d=user;const unsigned open=atomic_load(&d->open);atomic_fetch_add(&d->runs,1);
+    return open?actor_step(d->x,lane):AIOS_TASK_DEFER;
 }
 static void progress(void) {
     door in={.x=&a[0]},off={.x=&a[1]};aios_request busy,parked,behind;

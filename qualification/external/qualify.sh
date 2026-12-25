@@ -25,10 +25,10 @@ export XDG_RUNTIME_DIR=$work/run; mkdir -m 700 "$XDG_RUNTIME_DIR"
 status=0
 for i in $(seq "$runs"); do
     echo "run $i" ; "$work/build/external_fixture" --report "$work/run-$i.json" resources contexts dependencies governance service matrix latency >"$work/run-$i.txt" 2>&1 || status=$?
-    grep -E '^SUITE|^FAIL' "$work/run-$i.txt"
+    grep -E '^SUITE|FAIL' "$work/run-$i.txt" || tail -5 "$work/run-$i.txt"      # whatever it said last
 done
 echo "soak, $soak s"; "$work/build/external_fixture" --seconds "$soak" --report "$work/soak.json" soak >"$work/soak.txt" 2>&1 || status=$?
-grep -E '^SUITE|^FAIL|rounds' "$work/soak.txt"
+grep -E '^SUITE|FAIL|rounds' "$work/soak.txt" || tail -5 "$work/soak.txt"
 python3 - "$work" "$out" "$status" "$runs" <<'PY'
 import hashlib, json, os, platform, re, subprocess, sys
 work, out, status, runs = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
