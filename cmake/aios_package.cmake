@@ -6,7 +6,7 @@ set(AIOS_ABI 1)   # AIOS_ABI_VERSION in include/aios/api.h
 set(AIOS_ALL_SOURCES ${AIOS_CORE_SOURCES}
   src/platform/posix/platform_posix.c src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c
   src/platform/common/host_math.c src/platform/common/host_source.c
-  src/platform/linux/linux_parse.c src/platform/linux/linux_host.c
+  src/platform/linux/linux_parse.c src/platform/linux/linux_host.c src/platform/linux/linux_notify.c
   src/service/version.c src/service/json.c src/service/profile.c src/service/diagnostics.c src/service/instance.c)
 
 add_library(aios_shared SHARED ${AIOS_ALL_SOURCES})

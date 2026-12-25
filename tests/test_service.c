@@ -46,6 +46,24 @@ static void profiles(void) {
         CHECK(parse(bad[i].text,&p,e)==AIOS_INVALID && strstr(e,bad[i].says) && !memcmp(&p,&before,sizeof(p)));
     }
     CHECK(aios_profile_load("/nonexistent/x.json",&p,e,sizeof(e))==AIOS_REFUSED && strstr(e,"/nonexistent"));
+    /* The second part of a profile. Whoever does not take it still hears of mistakes in it. */
+    aios_tuning n,usual;aios_tuning_defaults(&usual);n=usual;
+    CHECK(usual.size==sizeof(usual) && usual.spin_ns<=AIOS_POOL_SPIN_MAX && usual.pressure_events==1);
+    const char *all="{\"execution\":{\"spin_us\":50},\"memory\":{\"trim_after_ms\":0},"
+        "\"sampling\":{\"idle_interval_ms\":900,\"watch_ms\":10,\"pressure_events\":false}}";
+    CHECK(aios_profile_parse_tuned(all,strlen(all),&p,&n,e,sizeof(e))==AIOS_OK);
+    CHECK(n.spin_ns==50000 && !n.trim_after_ns && n.idle_interval_ns==900000000 && n.watch_ns==10000000 && !n.pressure_events);
+    CHECK(parse(all,&p,e)==AIOS_OK);
+    CHECK(parse("{\"execution\":{\"spin_us\":1001}}",&p,e)==AIOS_INVALID && strstr(e,"spin_us"));
+    static const char *const odd[]={"{\"sampling\":{\"idle_interval_ms\":100}}","{\"sampling\":{\"idle_interval_ms\":1500}}"};
+    for(int i=0;i<2;i++) {
+        aios_tuning kept=n;
+        CHECK(aios_profile_parse_tuned(odd[i],strlen(odd[i]),&p,&n,e,sizeof(e))==AIOS_INVALID && strstr(e,"idle_interval_ms"));
+        CHECK(!memcmp(&n,&kept,sizeof(n)));
+    }
+    n.size=8;CHECK(aios_profile_parse_tuned(all,strlen(all),&p,&n,e,sizeof(e))==AIOS_INVALID);
+    aios_instance *none=(aios_instance*)1;
+    CHECK(aios_instance_open_tuned(&p,&n,&none)==AIOS_INVALID && !none);
     static const char *const shipped[]={"live","workstation"};
     for(int i=0;i<2;i++) {
         char path[400];(void)snprintf(path,sizeof(path),"%s/config/profiles/%s.json",AIOS_SOURCE_DIR,shipped[i]);
@@ -126,6 +144,7 @@ static void layout(void) {
     CHECK(sizeof(aios_profile)==168 && offsetof(aios_profile,lanes)==36 && offsetof(aios_profile,arena_bytes)==72);
     CHECK(offsetof(aios_profile,diagnostics)==148 && offsetof(aios_profile,reserved_cores)==152);
     CHECK(sizeof(aios_request_spec)==144 && sizeof(aios_completion)==56 && sizeof(aios_lane_view)==96);
+    CHECK(sizeof(aios_tuning)==40 && offsetof(aios_tuning,spin_ns)==8 && offsetof(aios_tuning,trim_after_ns)==32);
     CHECK(sizeof(aios_instance_parts)==13*sizeof(void*) && offsetof(aios_instance_parts,authority)==2*sizeof(void*));
 }
 int main(void) {

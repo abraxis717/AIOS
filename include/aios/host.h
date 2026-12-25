@@ -52,6 +52,46 @@ int aios_host_sampler_sample(aios_host_sampler *,aios_resource_sample *out,
 /* aios_sample_source for a control service; source is the sampler. */
 int aios_host_source(void *source,aios_resource_sample *);
 int aios_host_sampler_destroy(aios_host_sampler *);
+
+/* --- between samples --------------------------------------------------------
+ * CPU use needs an interval to be measured in; available memory does not. A
+ * watched sampler reports a fall below a floor at once, within min_window too,
+ * with the latest CPU figures it has. It does so only when memory or the pressure
+ * signal is worse than in its latest sample: an early sample never brings good
+ * news, and so never counts towards recovery. */
+#define AIOS_HOST_FLOORS 4
+typedef struct {
+    uint64_t floors[AIOS_HOST_FLOORS];  /* available bytes, in any order; 0: unused */
+    /* Shortest time between two looks. The further the next floor, the longer: as
+       long as it takes to use up the distance at fall_bytes_per_s (0: 8 GiB/s). */
+    uint64_t min_look_ns;
+    uint64_t fall_bytes_per_s;
+} aios_host_watch;
+/* NULL: no longer. AIOS_REFUSED: this host's collector cannot. Same thread as
+ * aios_host_sampler_sample, or before it starts. */
+int aios_host_sampler_watch(aios_host_sampler *,const aios_host_watch *);
+/* look of aios_control_pace; source is the watched sampler. Reads memory only. */
+int aios_host_look(void *source,uint64_t *next_ns);
+
+/* The kernel's own notice that tasks are stalling for memory (Linux: a pressure
+ * stall trigger). For window_ns after it the sampler reports at least WARNING;
+ * then notify is called on the notifier's thread, for instance to call
+ * aios_control_poke. An addition to sampling, never a replacement: without notices
+ * nothing is known to be well. */
+typedef struct {
+    aios_host_sampler *sampler;         /* outlives the notifier */
+    void (*notify)(void *user);void *user;
+    uint64_t window_ns;                 /* 0.5 to 10 s; without privileges multiples of 2 s */
+    uint64_t stall_ns;                  /* stalled time within a window that is worth a notice */
+    const char *signal_root;            /* as in aios_host_config */
+} aios_host_notifier_config;
+typedef struct aios_host_notifier aios_host_notifier;
+/* AIOS_REFUSED: the kernel does not offer it, or not to this process. */
+int aios_host_notifier_create(const aios_host_notifier_config *,aios_host_notifier **);
+/* notices: how many so far. AIOS_REFUSED: the kernel has withdrawn the trigger. */
+int aios_host_notifier_status(aios_host_notifier *,uint64_t *notices);
+/* Joins the thread; notify is not called afterwards. */
+int aios_host_notifier_destroy(aios_host_notifier *);
 #ifdef __cplusplus
 }
 #endif

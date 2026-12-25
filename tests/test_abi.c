@@ -48,6 +48,7 @@ AT(aios_memory_stats,blocks,120);AT(aios_directory_stats,resources,48);
 /* Added in S4. */
 SIZE(aios_reclaim_request,24);SIZE(aios_control_config,40);SIZE(aios_control_latency,24);
 SIZE(aios_control_stats,264);
+SIZE(aios_control_pace,40);SIZE(aios_control_pace_stats,72);AT(aios_control_pace,look,24);
 AT(aios_control_stats,sampling,136);AT(aios_control_stats,phase,256);
 /* Added in S5. */
 SIZE(aios_request,24);SIZE(aios_async_config,24);SIZE(aios_request_spec,144);

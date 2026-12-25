@@ -54,7 +54,7 @@ target_compile_options(aios_host_normalize PRIVATE ${AIOS_WARNINGS})
 # The host collector itself. Optional: the core never depends on it.
 set(AIOS_HOST_SOURCE)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  set(AIOS_HOST_SOURCE src/platform/linux/linux_host.c)
+  set(AIOS_HOST_SOURCE src/platform/linux/linux_host.c src/platform/linux/linux_notify.c)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
   set(AIOS_HOST_SOURCE src/platform/darwin/darwin_host.c)
 endif()

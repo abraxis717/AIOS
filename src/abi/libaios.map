@@ -140,3 +140,18 @@ global:
 local:
     *;
 };
+/* Added in 0.8. A program that uses them does not start with an older library. */
+AIOS_1.1 {
+global:
+    aios_control_get_pace_stats;
+    aios_control_set_pace;
+    aios_host_look;
+    aios_host_notifier_create;
+    aios_host_notifier_destroy;
+    aios_host_notifier_status;
+    aios_host_sampler_watch;
+    aios_instance_open_tuned;
+    aios_profile_load_tuned;
+    aios_profile_parse_tuned;
+    aios_tuning_defaults;
+} AIOS_1;
