@@ -47,9 +47,11 @@ Any other status is an error; a text at `/error/message` is shown if there is on
 *Stop* closes the connection, and pieces that arrived stay in the window. A service should then stop
 working on the answer. Closing the window ends only its own connection.
 
-A service that speaks something else needs a small program between the two, or another adapter:
-`ChatAdapter` in [`desktop/chat/adapter.h`](../desktop/chat/adapter.h) knows no window, and window and
-command line use nothing but its signals.
+A service that speaks something else needs a small program between the two, or another way to
+carry requests: [`desktop/chat/transport.h`](../desktop/chat/transport.h) is the interface of the
+module `aios/aioshttp` among Qt's plugins, which is loaded with the first message. `ChatAdapter` in
+[`desktop/chat/adapter.h`](../desktop/chat/adapter.h) knows no window, and window and command line use
+nothing but its signals.
 
 ## What is kept
 

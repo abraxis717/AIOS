@@ -94,7 +94,7 @@ Taskbar::Taskbar(const QJsonObject &config) : config_(config["taskbar"].toObject
     connect(&x, &X11::windowsChanged, this, &Taskbar::refreshWindows);
     connect(qApp->primaryScreen(), &QScreen::geometryChanged, this, &Taskbar::place);
     connect(qApp, &QGuiApplication::primaryScreenChanged, this, &Taskbar::place);
-    x.place(this, "aios-taskbar", "DOCK");
+    x.place(winId(), "aios-taskbar", "DOCK");
     place();
     refreshWindows();
 }

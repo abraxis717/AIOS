@@ -30,10 +30,17 @@ public:
     // the key is let go; then, or after a second at most, this calls back.
     void whenKeyboardIsFree(std::function<void()>);                    // minimize everything, or undo that
     // Before the widget is shown. type: DESKTOP, DOCK or NORMAL.
-    void place(QWidget *, const char *name, const char *type);
+    void place(WId, const char *name, const char *type);
+    // A window that the X server alone fills, over all screens. Not known to Qt.
+    WId sheet(const char *title, const QColor &);
+    void cover(WId);                         // as large as all screens are now
+    void map(WId);
+    void destroy(WId);
+    void passKeyboard(WId from, WId to);     // to lies in from, which is a sheet
     void reserveBottom(QWidget *, int devicePixels);
 signals:
     void windowsChanged();
+    void pressed(WId sheet, int button);
 private:
     friend class Tray;
     X11();
@@ -46,6 +53,7 @@ private:
     xcb_connection_t *c;
     xcb_window_t root;
     int screen = 0;
+    xcb_window_t outer_ = 0, inner_ = 0;
     QHash<QByteArray, xcb_atom_t> atoms_;
     QList<OtherWindow> windows_;
     QHash<xcb_window_t, QIcon> icons_;

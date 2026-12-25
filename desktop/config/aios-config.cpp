@@ -1,10 +1,10 @@
 // aios-config: the desktop's configuration from a terminal.
 #include "config.h"
+#include "local.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QLocalSocket>
 #include <QTextStream>
 using namespace aios;
 
@@ -42,15 +42,13 @@ static void differ(const QJsonObject &a, const QJsonObject &b, const QString &wh
     }
 }
 static int reload() {
-    QLocalSocket s;
-    s.connectToServer(qEnvironmentVariable("XDG_RUNTIME_DIR", "/nonexistent") + "/aios-shell.sock");
-    if (!s.waitForConnected(1000)) { err << "no desktop is running here; the files apply at its next start\n"; return 3; }
-    s.write("reload\n");
-    QByteArray answer;
-    while (!answer.endsWith("\n.\n") && s.waitForReadyRead(10000)) answer += s.readAll();
-    if (!answer.endsWith("\n.\n")) return fail("the desktop did not answer");
-    answer.chop(3);
-    (answer == "ok" ? out : err) << QString::fromUtf8(answer) << '\n';
+    QString answer;
+    switch (tellShell("reload", &answer)) {
+    case Told::NobodyListens: err << "no desktop is running here; the files apply at its next start\n"; return 3;
+    case Told::NoAnswer: return fail("the desktop did not answer");
+    case Told::Answered: break;
+    }
+    (answer == "ok" ? out : err) << answer << '\n';
     return answer == "ok" ? 0 : 1;
 }
 int main(int argc, char **argv) {

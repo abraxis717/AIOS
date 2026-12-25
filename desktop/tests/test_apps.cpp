@@ -8,6 +8,7 @@
 #include "check.h"
 #include <QDir>
 #include <QLocalServer>
+#include <QLocalSocket>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
 static QByteArray contents(const QString &f) { QFile x(f); return x.open(QIODevice::ReadOnly) ? x.readAll() : QByteArray("missing"); }

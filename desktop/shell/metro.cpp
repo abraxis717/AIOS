@@ -1,5 +1,6 @@
 #include "metro.h"
 #include "../config/config.h"
+#include "../config/local.h"
 #include "../ui/apps.h"
 #include "../ui/icons.h"
 #include "x11.h"
@@ -7,13 +8,12 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLineEdit>
-#include <QLocalSocket>
 #include <QMenu>
 #include <QMessageBox>
+#include <QProcess>
 #include <QScreen>
 #include <QScrollArea>
 #include <QStackedWidget>
-#include <QTcpSocket>
 #include <QUrl>
 using namespace aios;
 
@@ -142,9 +142,9 @@ Metro::Metro() {
         if (isVisible()) for (auto *t : pages_.value(page_) ? pages_[page_]->list() : QList<Tile *>()) if (t->kind && t->kind->telemetry) t->update();
     });
     clock_.start();
-    X11::get().place(this, "aios-metro", "NORMAL");
+    X11::get().place(winId(), "aios-metro", "NORMAL");
 }
-void Metro::configure(const QJsonObject &c) { config_ = c; build(); }
+void Metro::configure(const QJsonObject &c) { config_ = c; if (isVisible()) build(); }
 void Metro::build() {
     const int page = page_;
     delete frame_;
@@ -250,7 +250,7 @@ void Metro::find(const QString &words) {
     stack_->addWidget(w); stack_->setCurrentWidget(w);
 }
 void Metro::open(const QString &page, bool search) {
-    Applications::get().rescan();
+    Applications::fresh();
     const QRect g = qApp->primaryScreen()->geometry(), free = qApp->primaryScreen()->availableGeometry();
     if (config_["mode"] == "fullscreen") setGeometry(g);
     else {                                   // above the taskbar, as wide as six cells or more
@@ -273,7 +273,7 @@ void Metro::open(const QString &page, bool search) {
 // that pauses the measurements, but closes nothing.
 void Metro::showEvent(QShowEvent *e) {
     if (e->spontaneous()) tick();
-    else X11::get().place(this, "aios-metro", "NORMAL");
+    else X11::get().place(winId(), "aios-metro", "NORMAL");
 }
 void Metro::hideEvent(QHideEvent *e) {
     timer_.stop(); leave_.stop(); Telemetry::get().unsubscribe(this);
@@ -310,13 +310,16 @@ void Metro::askService(Tile *t) {
     if (endpoint.isEmpty()) { t->service = "not configured"; return; }
     auto show = [t](const QString &s) { if (t->service != s) { t->service = s; t->update(); } };
     if (t->service == "not configured") t->service = "asking...";
-    auto watch = [&](auto *s) {              // only whether something listens; nothing is sent
-        connect(s, &std::remove_pointer_t<decltype(s)>::connected, t, [show, s] { show("reachable"); s->abort(); s->deleteLater(); });
-        connect(s, &std::remove_pointer_t<decltype(s)>::errorOccurred, t, [show, s] { show("does not answer"); s->deleteLater(); });
-        QTimer::singleShot(3000, s, [show, s] { show("does not answer"); s->abort(); s->deleteLater(); });
-    };
-    if (endpoint.startsWith("unix:")) { auto *s = new QLocalSocket(t); watch(s); s->connectToServer(endpoint.section(':', 1, 1)); }
-    else { const QUrl u(endpoint); auto *s = new QTcpSocket(t); watch(s); s->connectToHost(u.host(), quint16(u.port(u.scheme() == "https" ? 443 : 80))); }
+    // Only whether something listens; nothing is sent.
+    auto tell = [show](bool listens) { show(listens ? "reachable" : "does not answer"); };
+    if (endpoint.startsWith("unix:")) { localProbe(endpoint.section(':', 1, 1), 3000, t, tell); return; }
+    const QUrl u(endpoint);
+    if (localProbe(u.host(), u.port(u.scheme() == "https" ? 443 : 80), 3000, t, tell)) return;
+    // A name of another computer: finding it is left to the chat's own tool.
+    auto *p = new QProcess(t);
+    connect(p, &QProcess::finished, t, [tell, p](int code) { tell(!code); p->deleteLater(); });
+    connect(p, &QProcess::errorOccurred, t, [tell, p](QProcess::ProcessError e) { if (e == QProcess::FailedToStart) { tell(false); p->deleteLater(); } });
+    p->start("aios-chatctl", {"test"});
 }
 void Metro::save() {
     QJsonArray list = config_["pages"].toArray();

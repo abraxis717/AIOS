@@ -2,6 +2,8 @@
 #pragma once
 #include "../ui/surface.h"
 #include <QJsonObject>
+#include <QWindow>
+#include <memory>
 class DesktopIcon : public aios::ReliefButton {
     Q_OBJECT
 public:
@@ -13,20 +15,36 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
 };
-class Desktop : public QWidget {
+// The icons on a sheet that is only as large as they are together.
+class DesktopIcons : public QWidget {
     Q_OBJECT
 public:
-    explicit Desktop(const QJsonObject &desktopConfig, int taskbarHeight);
+    DesktopIcons();
+    void deselect();
+    QList<DesktopIcon *> all;
 signals:
-    void launch(const QString &entry);
     void menuRequested(const QPoint &);
 protected:
     void paintEvent(QPaintEvent *) override;
     void contextMenuEvent(QContextMenuEvent *) override;
-    void mousePressEvent(QMouseEvent *) override;
+    void mousePressEvent(QMouseEvent *) override { deselect(); }
+};
+// The background covers every screen. It is a window of the X server alone, filled with
+// a colour; nothing here holds a picture of it, which would take four bytes for each pixel.
+class Desktop : public QObject {
+    Q_OBJECT
+public:
+    explicit Desktop(const QJsonObject &desktopConfig, int taskbarHeight);
+    ~Desktop() override;
+    void show();
+    QRect geometry() const;
+signals:
+    void launch(const QString &entry);
+    void menuRequested(const QPoint &);
 private:
     void place();
-    void move(int dx, int dy);
     int bottom_;
-    QList<DesktopIcon *> icons_;
+    WId background_;
+    std::unique_ptr<QWindow> frame_;         // the background as Qt sees it, for the icons to lie in
+    std::unique_ptr<DesktopIcons> icons_;
 };

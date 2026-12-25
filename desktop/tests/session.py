@@ -24,6 +24,9 @@ class Picture:
     def colours(self, r):
         return {self.at(x, y) for y in range(r[1], r[1] + r[3]) for x in range(r[0], r[0] + r[2])}
 
+    def crop(self, r):
+        return [self.at(x, y) for y in range(r[1], r[1] + r[3]) for x in range(r[0], r[0] + r[2])]
+
     def bordered(self, r, raised, lines=2, width=1):
         x, y, w, h = r
         for n in range(lines):
@@ -324,7 +327,27 @@ def shell():
     s.check(s.until(lambda: s.client('Tray')), 'and the windows come back')
     s.extra[-1].kill()
     s.check(s.until(lambda: s.part('taskbar', 'tray')[2] == 0), 'a dead tray icon leaves')
-    icon = s.part('desktop', 'icon:aios-properties.desktop')
+    icon, settings = s.part('desktop', 'icon:aios-properties.desktop'), s.part('desktop', 'icon:aios-settings.desktop')
+    s.move(600, 400)
+    s.run('xdotool', 'click', '3')
+    s.check(s.until(lambda: s.surface('desktop-menu')), 'the background has a menu')
+    s.key('Escape')
+    s.check(s.until(lambda: not s.surface('desktop-menu')), 'which Escape closes')
+    s.click(icon)
+    s.move(600, 400)
+    time.sleep(0.2)
+    chosen = s.look()
+    s.key('Down')
+    time.sleep(0.2)
+    moved = s.look()
+    s.check(chosen.crop(icon) != moved.crop(icon) and chosen.crop(settings) != moved.crop(settings), 'the arrow keys move from icon to icon')
+    s.key('Return')
+    s.check(s.until(lambda: s.window('Settings'), 10), 'Return opens the chosen icon, wherever the pointer is')
+    s.key('Escape')
+    s.check(s.until(lambda: not s.window('Settings')), 'and Escape closes what it opened')
+    s.run('xdotool', 'click', '1')
+    time.sleep(0.2)
+    s.check(s.look().crop(settings) == chosen.crop(settings), 'a click on the background lets go of it')
     s.over(icon)
     s.run('xdotool', 'click', '--repeat', '2', '--delay', '60', '1')
     s.check(s.until(lambda: s.window('System Properties'), 10), 'a double click on an icon opens it')
@@ -586,6 +609,8 @@ def scales():
         s.start('aios-properties')
         s.check(s.until(lambda: s.window('System Properties'), 10), 'a window opens')
         time.sleep(0.5)
+        s.move(size[0] // 2, 20)        # away from Start, or the picture depends on the moment
+        time.sleep(0.2)
         s.look(f'scale-{scale}')
         c = s.client('System Properties')
         s.check(c and all_inside([c], [0, 0, *size]), f'inside the screen: {c}')

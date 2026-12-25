@@ -29,4 +29,6 @@ private:
     QList<ChatMessage> messages_;
     QList<QAction *> keyed_;
     QString file_;
+    QTimer rest_;                            // from the last key to a caret that stands still
+    int blink_;
 };

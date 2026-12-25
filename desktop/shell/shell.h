@@ -1,9 +1,10 @@
 // The whole desktop in one object: puts the parts up from the configuration, and
 // answers aios-shellctl.
 #pragma once
+#include "../config/local.h"
 #include <QJsonObject>
-#include <QLocalServer>
 #include <QPointer>
+#include <QTimer>
 #include <memory>
 class Desktop;
 class Taskbar;
@@ -26,11 +27,15 @@ private:
     void session(const QString &what);
     QString command(const QString &line);
     QJsonObject state() const;
-    QJsonObject config_;
+    Metro *metro();
+    bool metroOpen() const;
+    void forget();
+    QJsonObject config_, metroConfig_;
     std::unique_ptr<Desktop> desktop_;
     std::unique_ptr<Taskbar> taskbar_;
     std::unique_ptr<Metro> metro_;
     QPointer<QMenu> menu_;
-    QLocalServer server_;
+    aios::LocalServer server_;
+    QTimer rest_;
     bool recovered_ = false;
 };

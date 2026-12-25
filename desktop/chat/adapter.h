@@ -2,11 +2,10 @@
 // socket. Knows no window. Nothing is kept, logged or sent anywhere else.
 #pragma once
 #include <QJsonObject>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QPointer>
 #include <QTimer>
+#include <QUrl>
 
+class ChatTransport;
 struct ChatMessage { bool mine; QString text; };
 class ChatAdapter : public QObject {
     Q_OBJECT
@@ -17,7 +16,7 @@ public:
     QString problem() const { return problem_; }
     bool configured() const { return !service_["endpoint"].toString().isEmpty(); }
     QString place() const;                   // the service in words
-    bool busy() const { return reply_; }
+    bool busy() const { return busy_; }
     // The conversation up to and including the new message. One at a time.
     void send(const QList<ChatMessage> &);
     void stop();
@@ -31,18 +30,18 @@ signals:
     void stopped();
     void tested(bool reachable, const QString &detail);
 private:
-    void received();
-    void done();
+    bool ready();                            // loads the transport; false with failure_ set
+    void received(const QByteArray &);
+    void done(bool ok);
     void end(const QString &error);
     bool line(const QByteArray &);           // one JSON document of a stream; false ends it with failure_
-    QNetworkRequest request() const;
     QJsonObject service_;
     QString problem_, failure_, socket_;
     QUrl url_;
-    QNetworkAccessManager net_;
-    QPointer<QNetworkReply> reply_;
+    ChatTransport *transport_ = nullptr;
+    quint64 turn_ = 0;
     QTimer limit_;
     QByteArray buffer_;
-    bool any_ = false, stopping_ = false, complete_ = false;
+    bool busy_ = false, any_ = false, stopping_ = false, complete_ = false;
 };
 QJsonValue pointer(const QJsonValue &, const QString &jsonPointer);
