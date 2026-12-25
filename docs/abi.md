@@ -49,7 +49,7 @@ memory of others, devices, and the use from Rust and Python.
 | `context.h` | Whole contexts | `aios_context_` admit, retire, get_status |
 | `resource.h` | Shared resources | `aios_directory_` create, get_stats, limit_external, get_external_stats, destroy; `aios_resource_` create, adopt, seal, acquire, retire, transfer, describe |
 | | References | `aios_reference_` data, share, transfer, release, pin, unpin, describe |
-| `pool.h` | Execution | `aios_pool_` create, submit, submit_group, execute, resume, cancel, wait, wait_idle, task_state, set_spin, trim, get_stats, get_direct_stats, close, destroy; `aios_lane_cancel_requested` |
+| `pool.h` | Execution | `aios_pool_` create, submit, submit_group, execute, resume, cancel, wait, wait_idle, task_state, set_spin, set_lock, trim, get_stats, get_direct_stats, close, destroy; `aios_lane_cancel_requested` |
 | `async.h` | Completions | `aios_async_` create, submit, submit_group, resume, cancel, take, wait, get_stats, close, destroy |
 | `exchange.h` | Ports | `aios_exchange_` create, get_stats, destroy; `aios_port_` close, destroy, describe |
 | | Messages, versions | `aios_channel_` create, send, receive; `aios_publication_` create, publish, acquire, acquire_version |
@@ -57,7 +57,7 @@ memory of others, devices, and the use from Rust and Python.
 | `instance.h` | Everything from one profile (libaios) | `aios_profile_` defaults, parse, load, parse_tuned, load_tuned; `aios_tuning_defaults`; `aios_instance_` open, open_tuned, wait, get, close |
 | `diagnostics.h` | Snapshots for other processes (libaios) | `aios_diagnostics_` create, snapshot, destroy |
 | `version.h` | The loaded library (libaios) | `aios_version`, `aios_abi_version` |
-| Adapters | POSIX | `aios_posix_platform`, `aios_posix_threads`, `aios_posix_memory` |
+| Adapters | POSIX | `aios_posix_platform`, `aios_posix_threads`, `aios_posix_lock_briefly`, `aios_posix_memory` |
 
 Only `api.h` is needed for tickets alone. A pool adds `pool.h` and `fms.h`; the
 rest is optional. `aios_context_admit` and `aios_context_retire` are the calls to

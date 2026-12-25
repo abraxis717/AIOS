@@ -1,5 +1,6 @@
 /* A runtime with its capacity under the program's control, for measurements.
- * Uses only what S7 declared, so that one binary runs on either library. */
+ * Declares only what S7 declared, so that one binary runs on either library, and
+ * sets the pool up as an instance of that library does. */
 #ifndef AIOS_BENCH_H
 #define AIOS_BENCH_H
 #ifndef _GNU_SOURCE
@@ -12,6 +13,7 @@
 #include "aios/host.h"
 #include "aios/ledger.h"
 #include "aios/pool.h"
+#include <dlfcn.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,6 +65,14 @@ static inline void bench_admit(bench *b,uint32_t n) {
         OK(aios_context_admit(b->authority,&cc,&b->context[b->admitted]));
     }
 }
+/* S8: how the pool takes its mutex. */
+static inline void bench_lock(aios_pool *p) {
+    typedef int (*take)(void *,void *);
+    int (*set)(aios_pool *,take);take brief;
+    *(void **)&set=dlsym(RTLD_DEFAULT,"aios_pool_set_lock");
+    *(void **)&brief=dlsym(RTLD_DEFAULT,"aios_posix_lock_briefly");
+    if(set && brief)OK(set(p,brief));
+}
 static inline void bench_open(bench *b,const bench_config *c) {
     memset(b,0,sizeof(*b));b->c=*c;
     OK(aios_posix_platform(&b->platform));OK(aios_posix_threads(&b->ops));
@@ -84,7 +94,7 @@ static inline void bench_open(bench *b,const bench_config *c) {
     OK(aios_fms_create(&fc,b->authority,&b->fms));
     if(c->workers) {
         aios_pool_config pc={c->workers,c->queue,c->deferrable,0,c->scratch};
-        OK(aios_pool_create(&b->ops,&pc,b->authority,&b->pool));
+        OK(aios_pool_create(&b->ops,&pc,b->authority,&b->pool));bench_lock(b->pool);
         if(c->async) {
             aios_async_config ac;memset(&ac,0,sizeof(ac));ac.capacity=c->async;
             OK(aios_async_create(&b->ops,&ac,b->pool,&b->async));

@@ -175,6 +175,8 @@ static result cell(uint32_t n,uint32_t width,uint64_t time,uint32_t greedy) {
     r.use=(double)busy/((double)took*open);r.cpu=(double)cpu/(double)took;
     aios_resource_retire(b.directory,NULL,common);
     bench_close(&b);
+    /* A joined thread may be counted for a moment longer. */
+    for(int i=0;i<1000 && threads()!=1;i++)nanosleep(&(struct timespec){0,1000000},NULL);
     MUST(threads()==1);
     return r;
 }

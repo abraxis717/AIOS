@@ -30,6 +30,8 @@ typedef struct {
     int (*thread_join)(void *,void *thread);      /* also releases the handle */
 } aios_thread_ops;
 int aios_posix_threads(aios_thread_ops *out);     /* optional adapter */
+/* For aios_pool_set_lock: tries for up to half a microsecond before it sleeps. */
+int aios_posix_lock_briefly(void *platform_context,void *mutex);
 
 typedef struct aios_pool aios_pool;
 /* AIOS_STALE once the task has finished, AIOS_FOREIGN if never issued here. */
@@ -127,6 +129,12 @@ int aios_pool_execute(aios_pool *,const aios_task *,int *code);
  * turns it off; the largest value is AIOS_POOL_SPIN_MAX. */
 #define AIOS_POOL_SPIN_MAX UINT64_C(1000000)
 int aios_pool_set_spin(aios_pool *,uint64_t max_ns);
+/* How the pool takes its one mutex, which submitters and workers share and hold
+ * for less than a microsecond. It gets the context and a mutex of the authority's
+ * aios_platform, returns 0 with the mutex held, and must not call the pool. NULL,
+ * the default, stands for that platform's mutex_lock. */
+typedef int (*aios_pool_lock)(void *platform_context,void *mutex);
+int aios_pool_set_lock(aios_pool *,aios_pool_lock);
 typedef struct {
     uint64_t executed,failed,refused,operations;  /* aios_pool_execute only */
     uint64_t spins,spin_hits;                     /* attempts, and those that found work */

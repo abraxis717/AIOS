@@ -68,6 +68,32 @@ static int thread_join(void *context,void *p) {
     if(pthread_join(t->id,NULL)!=0)return -1;
     free(t);return 0;
 }
+/* The holder is on another processor and done within a fraction of the time that
+   sleeping and waking would take. Should it have lost its processor, little is lost. */
+static void pause_briefly(void) {
+#if defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__) || defined(__arm__)
+    __asm__ __volatile__("yield");
+#endif
+}
+static uint64_t now(void) {
+    struct timespec t;
+    return clock_gettime(CLOCK_MONOTONIC,&t)==0?(uint64_t)t.tv_sec*1000000000u+(uint64_t)t.tv_nsec:0;
+}
+int aios_posix_lock_briefly(void *context,void *mutex) {
+    (void)context;
+    if(pthread_mutex_trylock(mutex)==0)return 0;
+    const uint64_t start=now(),most=500;
+    unsigned pauses=1;
+    /* A clock that fails or runs backwards ends it as well. */
+    while(start && now()-start<most) {
+        for(unsigned i=0;i<pauses;i++)pause_briefly();
+        if(pauses<16)pauses*=2;
+        if(pthread_mutex_trylock(mutex)==0)return 0;
+    }
+    return pthread_mutex_lock(mutex)==0?0:-1;
+}
 int aios_posix_threads(aios_thread_ops *out) {
     if(!out)return AIOS_INVALID;
     *out=(aios_thread_ops){NULL,cond_create,cond_wait,cond_timedwait,cond_signal,

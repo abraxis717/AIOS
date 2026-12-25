@@ -107,6 +107,7 @@ int aios_instance_open_tuned(const aios_profile *c,const aios_tuning *t,aios_ins
     aios_pool_config w={.workers=c->lanes,.queue_capacity=c->queue_capacity,
         .deferrable_capacity=c->deferrable_capacity,.scratch_bytes=(size_t)c->scratch_bytes};
     TRY(aios_pool_create(p->threads,&w,p->authority,&p->pool));
+    TRY(aios_pool_set_lock(p->pool,aios_posix_lock_briefly));
     TRY(aios_pool_set_spin(p->pool,t->spin_ns));
     TRY(aios_async_create(p->threads,&(aios_async_config){.capacity=c->async_capacity},p->pool,&p->async));
     aios_host_config h;memset(&h,0,sizeof(h));

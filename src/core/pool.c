@@ -49,6 +49,7 @@ struct aios_pool {
     aios_memory *memory;            /* scratch comes from its arena, if any */
     aios_reservation metadata;
     void *mutex,*work,*finished;    /* work: workers. finished: waiters */
+    _Atomic(aios_pool_lock) take;   /* how the mutex is taken; never NULL */
     slot *slots;stream *streams;void **threads;
     place *scratch;                 /* one per lane; NULL: none, or in use */
     buffer *headers;                /* one per lane, for scratch from an arena */
@@ -80,7 +81,8 @@ struct aios_pool {
 static atomic_uint_fast64_t next_pool=1;
 
 static int lock(aios_pool *p) {
-    if(p->platform.mutex_lock(p->platform.context,p->mutex)==0)return AIOS_OK;
+    aios_pool_lock take=atomic_load_explicit(&p->take,memory_order_relaxed);
+    if(take(p->platform.context,p->mutex)==0)return AIOS_OK;
     atomic_store(&p->broken,1);return AIOS_INTERNAL;
 }
 static int unlock(aios_pool *p,int rc) {
@@ -514,6 +516,7 @@ int aios_pool_create(const aios_thread_ops *ops,const aios_pool_config *c,
 
     aios_pool *p=AIOS_CALLOC(1,sizeof(*p));if(!p)return AIOS_NOMEM;
     p->platform=a->platform;p->ops=*ops;p->config=*c;
+    atomic_init(&p->take,p->platform.mutex_lock);
     p->authority=a;p->registry=r;
     p->capacity=c->queue_capacity+c->deferrable_capacity;p->contexts=r->capacity;
     p->memory=m;p->lanes=a->capacity;
@@ -680,6 +683,11 @@ int aios_pool_set_spin(aios_pool *p,uint64_t max_ns) {
     if(max_ns>AIOS_POOL_SPIN_MAX)return AIOS_INVALID;
     int rc=enter(p);if(rc!=AIOS_OK)return rc;
     p->spin_ns=max_ns;p->misses=p->skips=0;
+    return unlock(p,AIOS_OK);
+}
+int aios_pool_set_lock(aios_pool *p,aios_pool_lock take) {
+    int rc=enter(p);if(rc!=AIOS_OK)return rc;
+    atomic_store_explicit(&p->take,take?take:p->platform.mutex_lock,memory_order_relaxed);
     return unlock(p,AIOS_OK);
 }
 int aios_pool_get_direct_stats(aios_pool *p,aios_pool_direct_stats *out) {

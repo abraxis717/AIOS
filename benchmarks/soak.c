@@ -430,6 +430,7 @@ static void open_runtime(uint64_t round) {
     OK(aios_fms_create(&fc,r.authority,&r.fms));aios_fms_graduated g={4000000,1,0};OK(aios_fms_set_graduated(r.fms,&g));
     aios_pool_config pc={o.lanes,o.drivers*PLACES/2,o.drivers*16,0,16384};OK(aios_pool_create(&r.threads,&pc,r.authority,&r.pool));
     if(round%2)OK(aios_pool_set_spin(r.pool,20000));
+    if(round%3)OK(aios_pool_set_lock(r.pool,aios_posix_lock_briefly));
     aios_async_config as;memset(&as,0,sizeof(as));as.capacity=o.drivers*PLACES;OK(aios_async_create(&r.threads,&as,r.pool,&r.async));
     aios_control_config cc={2000000,look_outside,NULL,NULL,NULL};OK(aios_control_create(&r.threads,&cc,r.fms,&r.control));
     aios_control_pace pace;memset(&pace,0,sizeof(pace));pace.trim_after_ns=20000000;pace.trim_bytes=MIB;OK(aios_control_set_pace(r.control,&pace));
@@ -471,6 +472,7 @@ static void close_runtime(void) {
     OK(aios_memory_destroy(r.memory));
     aios_ledger_usage u;OK(aios_ledger_get_usage(r.ledger,&u));CHECK(!u.outstanding);OK(aios_ledger_destroy(r.ledger));
     OK(aios_registry_destroy(r.registry));OK(aios_authority_close(r.authority));OK(aios_authority_destroy(r.authority));
+    for(int i=0;i<1000 && threads()!=strangers+1;i++)pause_ns(1000000);      /* the system may count a joined one a moment longer */
     CHECK(threads()==strangers+1 && atomic_load(&created)==atomic_load(&joined));
     runtimes++;
 }

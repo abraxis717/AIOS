@@ -153,6 +153,8 @@ global:
     aios_host_notifier_status;
     aios_host_sampler_watch;
     aios_instance_open_tuned;
+    aios_pool_set_lock;
+    aios_posix_lock_briefly;
     aios_profile_load_tuned;
     aios_profile_parse_tuned;
     aios_resource_adopt;

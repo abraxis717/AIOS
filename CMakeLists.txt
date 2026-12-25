@@ -161,6 +161,7 @@ if(BUILD_TESTING)
       add_executable(aios_${program} benchmarks/${program}.c)
       target_link_libraries(aios_${program} PRIVATE aios_host Threads::Threads)
       target_compile_options(aios_${program} PRIVATE ${AIOS_WARNINGS})
+      set_target_properties(aios_${program} PROPERTIES ENABLE_EXPORTS ON)   # bench.h looks itself up
     endforeach()
     target_link_libraries(aios_scale PRIVATE m)
     add_test(NAME soak COMMAND aios_soak seconds 8 contexts 48)
