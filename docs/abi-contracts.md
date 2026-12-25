@@ -24,6 +24,9 @@ on the same object.
 | `aios_control` | FMS | one per FMS | nothing: joins its thread |
 | `aios_host_sampler`, `aios_host_notifier` | platform operations | any number | nothing |
 | `aios_diagnostics` | the objects it shows | any number | nothing: joins its thread |
+| `aios_control_listener` | control | 64 per control service | nothing |
+| `aios_service` | the parts of an instance | one per name and directory | nothing: ends its connections, and with them their contexts and requests |
+| `aios_client` | nothing | any number | nothing: open calls are cancelled by the service |
 | `aios_instance` | a profile | any number per process | contexts, requests, references that the application made |
 
 Configuration structures, platform, thread and memory operations are copied at creation;
@@ -45,7 +48,7 @@ values without pointers.
 | `aios_port` | create | destroy, or the end of its owner | `AIOS_STALE` |
 
 Handles may be copied, stored and passed between threads. They cannot be passed to
-another process.
+another process; [local-services.md](local-services.md) is the way to one.
 
 ## Memory
 
@@ -75,7 +78,9 @@ to the caller that steps, `*_destroy` to one caller while nobody else uses the o
 | `aios_async_config.notify` | the completing thread | everything else | waits, `close`, `destroy` |
 | `aios_port_notify` | the thread that sent, received, published or closed | any port, submit, resume | destroying this port, retiring its owner |
 | `aios_external.release` | the thread that lets go of the last reference | everything else | retiring a context that is being retired |
-| `reclaim` of the control service | the control thread, or who steps | everything else | `aios_control_step`, `aios_control_destroy` |
+| `reclaim` of the control service; `reclaim`, `changed` of a listener | the control thread, or who steps | everything else | `aios_control_step`, `aios_control_destroy` |
+| `serve` of a service | a worker | what a `run` may | what a `run` must not |
+| `connected`, `ended`, `disconnected` of a service | see `service.h` | submit, resume, allocate | closing the service, waiting |
 | `source`, `look` of the control service | the control thread, or who steps | what the host offers | the same two |
 
 No AIOS lock is held during any of them, so a callback may take locks of the
@@ -153,9 +158,9 @@ interface that has never met a device would only fix the wrong things.
 
 | Language | Example | How |
 |----------|---------|-----|
-| C, C++ | [`consumer`](../examples/consumer/main.c), [`integration`](../examples/integration/main.c) | headers; pkg-config or CMake |
-| Rust | [`rust_consumer`](../examples/rust_consumer/src/main.rs) | declarations of its own, no crate |
-| Python | [`python_consumer`](../examples/python_consumer/main.py) | `import aios`, below |
+| C, C++ | [`consumer`](../examples/consumer/main.c), [`integration`](../examples/integration/main.c), [`external`](../examples/external) | headers; pkg-config or CMake |
+| Rust | [`rust_consumer`](../examples/rust_consumer/src) | declarations of its own, no crate |
+| Python | [`python_consumer`](../examples/python_consumer) | `import aios`, below |
 
 `integration` is a program with an event loop, data and an algorithm of its own. It is
 compiled against the installed package only.

@@ -30,7 +30,11 @@ memory, governance, asynchronous execution and shared resources, without an exte
 application. S7 then added packages, a live image and a desktop around the runtime
 (`docs/deployment.md`), without changing its core. S8 measured and optimized all of it
 (`docs/optimization/README.md`): what was tried and rejected is there, so that nobody has to try
-it again without a new reason. Status in `docs/qualification.md`.
+it again without a new reason. S9 made the boundary to independent applications complete
+(`docs/external-integration.md`, with the audit in `docs/integration-audit.md`): state and end of a
+context, listeners, one runtime for several parts of a process, and a protocol for other processes. No real
+application has been connected yet; Elpis would be one, on its own side of that boundary.
+Status in `docs/qualification.md`.
 
 ## SEND BACK
 

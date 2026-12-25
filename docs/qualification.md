@@ -253,6 +253,46 @@ Slower than before: waking a worker that is looking for work already (1.4 → 1.
 | Darwin | No Mac; [local procedure](local-qualification.md#darwin-x86_64-is-the-target-arm64-also-works) |
 | `archive.archlinux.org` | Not reachable from the development host |
 
+## S9: applications from outside
+
+What was missing at the boundary and why it was added is in [integration-audit.md](integration-audit.md), how it
+was tested in [integration-qualification.md](integration-qualification.md), what it costs in
+[integration-performance.md](integration-performance.md). The application of these tests was written for
+them. **No real external application has been connected.**
+
+| Stage | Status | Evidence |
+|-------|--------|----------|
+| S9A boundary audit | PASS | [integration-audit.md](integration-audit.md); S8 as merged, qualified again: `s9a_baseline_receipt.json` |
+| S9B lifecycle | PASS | `integration`, `external_governance`; [the life of an application](external-integration.md#the-life-of-an-application) |
+| S9C shared resources | PASS | `external_resources`: 1 to 1,024 contexts, one table |
+| S9D independent contexts | PASS | `external_contexts` |
+| S9E dependencies | PASS | `external_dependencies`: equal to the serial reference in each of four ways of submitting |
+| S9F governance | PASS | `external_governance`, `integration` |
+| S9G native integration | PASS | `example_*`, `packages`: C, Rust, Python against the installed library |
+| — another process (optional) | PASS | `local_service`, `external_service`, `example_local_service` |
+| S9H local services in the desktop | PASS | `desktop_chat`, `service` in `desktop_session` |
+| S9I integration qualification | PASS | `external_matrix`, `external_fixture latency`, `external_soak` |
+| S9J consolidation | PASS | packages, images, virtual machines; [the guide](external-integration.md) |
+
+Added to the suites of S8:
+
+| Suite | Checks |
+|-------|--------|
+| `integration` | state and end of a context, listeners, shared runtimes, each way to suspend |
+| `local_service` | the protocol from both sides, with peers that break every rule of it |
+| `external_*` | the external fixture, stage by stage |
+| `external_soak` | all of them in rounds beside a runtime that lives on; by `benchmarks/soak.sh` |
+| `example_graph`, `example_revocation`, `example_local_service` | the programs of the documentation, the last one across processes and languages |
+| `service` of `desktop_session` | the chat with a service on a runtime of its own: absent, crashing, hanging, coming back |
+
+
+| Not covered | Why |
+|---|---|
+| A real external application | None was available; the fixture says nothing about any |
+| More than 4 processors, physical computers | No hardware |
+| Darwin | No Mac; [local procedure](local-qualification.md#darwin-x86_64-is-the-target-arm64-also-works). Local services do not exist there |
+| Memory shared between processes | Deferred: [no measured need](integration-performance.md#another-process) |
+
 ## Coverage
 
 | Requirement | Suites |
@@ -287,6 +327,8 @@ Slower than before: waking a worker that is looking for work already (1.4 → 1.
 | Profiles, diagnostics, installed library, desktop, live system | [S7](#s7-packages-desktop-live-system) |
 | Everything at once, for as long as wanted | `soak`; [S8](#s8-optimization-and-sustained-use) |
 | Compatibility of the binary interface | `abi_exports` (names and versions), `packages` (programs in C, Rust, Python) |
+| An application from outside, start to end | `external_*`, `example_*`; [S9](#s9-applications-from-outside) |
+| Other processes | `local_service`, `external_service`, `example_local_service`, `service` of the desktop |
 
 `runtime_timing` keeps callback time (`callback_ns`) apart from the runtime's own.
 `dispatch_queued` is the whole cost between two callbacks on a busy lane;
@@ -313,4 +355,8 @@ host, or runs a model.
 | `qualification/s7_environment_receipt.json` | Packages, desktop, image and virtual machines; digests of all of them |
 | `qualification/s8_runtime_receipt.json` | The runtime with S8's optimizations on Ubuntu, full matrix |
 | `qualification/s8_environment_receipt.json` | Packages, desktop, both images and virtual machines of S8 |
+| `qualification/s9a_baseline_receipt.json` | S8 as merged, measured again before S9 |
+| `qualification/s9_runtime_receipt.json` | The runtime with S9's additions on Ubuntu, full matrix |
+| `qualification/s9_integration_receipt.json` | The external fixture built against the installed library: every stage, latencies, soak |
+| `qualification/s9_environment_receipt.json` | Packages, desktop, both images and virtual machines of S9 |
 | `docs/optimization/measurements.json` | Every figure of the comparison with S7, and the soaks |

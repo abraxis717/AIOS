@@ -4,6 +4,7 @@ ISO C11, usable from C++. `AIOS_ABI_VERSION` is 1. The headers are the
 specification of each call; this page is the overview and the rules they share.
 [abi-contracts.md](abi-contracts.md) has ownership, lifetimes, threads and callbacks,
 memory of others, devices, and the use from Rust and Python.
+[external-integration.md](external-integration.md) is the way in for an application of your own.
 
 ## Rules for every call
 
@@ -19,8 +20,9 @@ memory of others, devices, and the use from Rust and Python.
   says otherwise, and the state is as before.
 - Every call is safe from any thread, except where the header names one: a host
   sampler belongs to one thread, and `aios_control_step` to the caller that steps.
-- No call blocks except `aios_pool_wait*`, `aios_async_take`, `aios_async_wait`,
-  each with a time limit, and the `destroy` calls that join threads.
+- No call blocks except `aios_pool_wait*`, `aios_async_take`, `aios_async_wait`, those of
+  `aios_client_*` that take a time, each with a limit, and the `destroy` and `close` calls that
+  join threads.
 - Callbacks run with no AIOS lock held. What each may call is said where it is
   registered.
 
@@ -43,19 +45,21 @@ memory of others, devices, and the use from Rust and Python.
 | | Identities | `aios_registry_` create, bind, admit, admit_entitled, begin, end, retire, count, counters, destroy |
 | | Bare arithmetic | `aios_governor_` init, evaluate |
 | `fms.h` | Policy and publication | `aios_fms_` create, tick, set_graduated, get_status, get_demand, classify, destroy; `aios_fms_policy_` init, evaluate |
-| `control.h` | Governance in the background | `aios_control_` create, step, poke, get_stats, set_pace, get_pace_stats, destroy |
+| `control.h` | Governance in the background | `aios_control_` create, step, poke, get_stats, set_pace, get_pace_stats, listen, unlisten, destroy |
 | `ledger.h` | Accounts | `aios_ledger_` create, bind, reserve, commit, rollback, release, get_usage, get_class, context_bytes, destroy |
 | `memory.h` | Arena, private blocks | `aios_memory_` create, grant, allocate, free, pin, unpin, describe, get_account, trim, get_stats, destroy |
-| `context.h` | Whole contexts | `aios_context_` admit, retire, get_status |
+| `context.h` | Whole contexts | `aios_context_` admit, retire, get_status, set_state, get_state |
 | `resource.h` | Shared resources | `aios_directory_` create, get_stats, limit_external, get_external_stats, destroy; `aios_resource_` create, adopt, seal, acquire, retire, transfer, describe |
 | | References | `aios_reference_` data, share, transfer, release, pin, unpin, describe |
 | `pool.h` | Execution | `aios_pool_` create, submit, submit_group, execute, resume, cancel, wait, wait_idle, task_state, set_spin, set_lock, trim, get_stats, get_direct_stats, close, destroy; `aios_lane_cancel_requested` |
-| `async.h` | Completions | `aios_async_` create, submit, submit_group, resume, cancel, take, wait, get_stats, close, destroy |
+| `async.h` | Completions | `aios_async_` create, submit, submit_group, resume, cancel, end_context, take, wait, set_spin, get_stats, close, destroy |
 | `exchange.h` | Ports | `aios_exchange_` create, get_stats, destroy; `aios_port_` close, destroy, describe |
 | | Messages, versions | `aios_channel_` create, send, receive; `aios_publication_` create, publish, acquire, acquire_version |
 | `host.h` | Live measurements | `aios_host_platform`; `aios_host_sampler_` create, sample, watch, destroy; `aios_host_source`, `aios_host_look`; `aios_host_notifier_` create, status, destroy |
-| `instance.h` | Everything from one profile (libaios) | `aios_profile_` defaults, parse, load, parse_tuned, load_tuned; `aios_tuning_defaults`; `aios_instance_` open, open_tuned, wait, get, close |
+| `instance.h` | Everything from one profile (libaios) | `aios_profile_` defaults, parse, load, parse_tuned, load_tuned; `aios_tuning_defaults`; `aios_instance_` open, open_tuned, open_shared, wait, get, close |
 | `diagnostics.h` | Snapshots for other processes (libaios) | `aios_diagnostics_` create, snapshot, destroy |
+| `service.h` | Operations for other processes of the user (libaios, Linux) | `aios_service_` create, resume, get_state, get_stats, close; `aios_call_` describe, answer, piece_bytes, set_state |
+| `client.h` | Using such a service, without a runtime (libaios, Linux) | `aios_client_` connect, describe, call, cancel, ask, next, descriptor, close |
 | `version.h` | The loaded library (libaios) | `aios_version`, `aios_abi_version` |
 | Adapters | POSIX | `aios_posix_platform`, `aios_posix_threads`, `aios_posix_lock_briefly`, `aios_posix_memory` |
 
@@ -78,7 +82,9 @@ For installation on Linux everything is one library: `libaios.so.1`, whose numbe
 the public headers; the test `abi_exports` compares the two. The version node `AIOS_1`
 holds what 0.7 exported and never changes, which the test checks as well. `AIOS_1.1` holds
 the calls added in 0.8: a program that uses one of them is refused by an older library
-when it starts, and every other program runs with either. Programs that embed the sources can still take the separate static libraries
+when it starts, and every other program runs with either. `AIOS_1.2` does the same for the
+24 calls added in 0.9: `aios_context_set_state` and `get_state`, `aios_async_end_context` and `set_spin`,
+`aios_control_listen` and `unlisten`, `aios_instance_open_shared`, and all of `service.h` and `client.h`. Programs that embed the sources can still take the separate static libraries
 `aios_core`, `aios_posix` and `aios_host`, and `-DAIOS_PACKAGE=OFF` leaves the
 combined ones out. [arch-packages.md](arch-packages.md) covers installation,
 [runtime-configuration.md](runtime-configuration.md) profiles and diagnostics.

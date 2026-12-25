@@ -23,6 +23,19 @@ ctest --test-dir build --output-on-failure
 ./build/aios_example_services    # every service, start to stop
 ```
 
+## Use it from a program of yours
+
+An application keeps its data, its algorithms and the knowledge of what depends on what. AIOS
+runs what the application says is ready, within what the machine can give at that moment.
+
+| | |
+|---|---|
+| [docs/external-integration.md](docs/external-integration.md) | from the first call to the last: contexts, shared data, dependencies, revocation, ends |
+| [`examples/external`](examples/external) | four small applications in C: a dependency graph, a life through zero capacity, a service and its client |
+| [`examples/rust_consumer`](examples/rust_consumer), [`examples/python_consumer`](examples/python_consumer) | the same from Rust and Python |
+| [docs/local-services.md](docs/local-services.md) | optional: operations for other processes of the same user, over a socket |
+| [docs/integration-qualification.md](docs/integration-qualification.md), [docs/integration-performance.md](docs/integration-performance.md) | what an application made for this purpose showed, and what it costs |
+
 ## The operating environment
 
 This repository also builds a bootable Arch Linux system around the library, with
@@ -62,6 +75,7 @@ disks of the computer alone. It has run in QEMU only, not on physical hardware.
 | Async service | `aios/async.h` | Bounded requests and completions ([more](docs/async.md)) |
 | Exchange | `aios/exchange.h` | Channels and versioned publications ([more](docs/communication.md)) |
 | Host collectors | `aios/host.h` | Linux and Darwin measurements ([differences](docs/platforms.md)) |
+| Local services | `aios/service.h`, `aios/client.h` | A versioned protocol for other processes ([more](docs/local-services.md)); Linux |
 
 All below the pool is optional.
 
