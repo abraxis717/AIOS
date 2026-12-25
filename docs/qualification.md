@@ -271,8 +271,8 @@ them. **No real external application has been connected.**
 | S9G native integration | PASS | `example_*`, `packages`: C, Rust, Python against the installed library |
 | — another process (optional) | PASS | `local_service`, `external_service`, `example_local_service` |
 | S9H local services in the desktop | PASS | `desktop_chat`, `service` in `desktop_session` |
-| S9I integration qualification | PASS | `external_matrix`, `external_fixture latency`, `external_soak` |
-| S9J consolidation | PASS | packages, images, virtual machines; [the guide](external-integration.md) |
+| S9I integration qualification | open: the receipt of the final source | `external_matrix`, `external_fixture latency`, `external_soak` |
+| S9J consolidation | open: images and virtual machines | packages, images, virtual machines; [the guide](external-integration.md) |
 
 Added to the suites of S8:
 
