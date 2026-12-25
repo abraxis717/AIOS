@@ -49,6 +49,7 @@ struct aios_pool {
     aios_memory *memory;            /* scratch comes from its arena, if any */
     aios_reservation metadata;
     void *mutex,*work,*finished;    /* work: workers. finished: waiters */
+    _Atomic(aios_pool_lock) take;   /* how the mutex is taken; never NULL */
     slot *slots;stream *streams;void **threads;
     place *scratch;                 /* one per lane; NULL: none, or in use */
     buffer *headers;                /* one per lane, for scratch from an arena */
@@ -56,6 +57,7 @@ struct aios_pool {
     uint32_t lanes;
     uint64_t id,next_serial,next_order;
     list ready;
+    atomic_uint more;               /* tasks in ready, as a hint without the lock */
     uint32_t capacity,contexts,free_slot,started;
     uint32_t deferrable;            /* unfinished deferrable tasks */
     uint32_t open_lanes;            /* as of the latest publication */
@@ -68,6 +70,7 @@ struct aios_pool {
     /* One worker without work may watch the bell instead of sleeping. */
     uint64_t spin_ns;
     int spinning;
+    uint32_t misses,skips;          /* spins in vain in a row, and how many to leave out */
     atomic_uint bell;
     atomic_uint guests;             /* inside aios_pool_execute */
     uint32_t services;              /* completion services on this pool */
@@ -78,7 +81,8 @@ struct aios_pool {
 static atomic_uint_fast64_t next_pool=1;
 
 static int lock(aios_pool *p) {
-    if(p->platform.mutex_lock(p->platform.context,p->mutex)==0)return AIOS_OK;
+    aios_pool_lock take=atomic_load_explicit(&p->take,memory_order_relaxed);
+    if(take(p->platform.context,p->mutex)==0)return AIOS_OK;
     atomic_store(&p->broken,1);return AIOS_INTERNAL;
 }
 static int unlock(aios_pool *p,int rc) {
@@ -99,6 +103,7 @@ static void ready_insert(aios_pool *p,uint32_t i,uint32_t prev,uint32_t next) {
     if(next==NONE)p->ready.tail=i;else p->slots[next].prev=i;
     s->state=AIOS_TASK_STATE_READY;
     if(++p->stats.ready>p->stats.peak_ready)p->stats.peak_ready=p->stats.ready;
+    atomic_store_explicit(&p->more,p->stats.ready,memory_order_relaxed);
 }
 static void ready_append(aios_pool *p,uint32_t i) {
     p->slots[i].order=++p->next_order;
@@ -116,6 +121,7 @@ static void ready_remove(aios_pool *p,uint32_t i) {
     if(s->prev==NONE)p->ready.head=s->next;else p->slots[s->prev].next=s->next;
     if(s->next==NONE)p->ready.tail=s->prev;else p->slots[s->next].prev=s->prev;
     p->stats.ready--;
+    atomic_store_explicit(&p->more,p->stats.ready,memory_order_relaxed);
 }
 static int can_claim(const aios_pool *p) {
     return p->ready.head!=NONE && !p->stalled && !p->cancelling &&
@@ -267,16 +273,37 @@ static int scratch_trim(aios_pool *p,int all,uint32_t *freed) {
 }
 
 /* --- workers ------------------------------------------------------------ */
-/* Runs the claimed task i once. The lock is held on entry and, on AIOS_OK, on
-   exit. */
+/* The lock is held. The first ready task is this worker's now. */
+static uint32_t claim(aios_pool *p) {
+    uint32_t i=p->ready.head;
+    ready_remove(p,i);
+    p->slots[i].state=AIOS_TASK_STATE_RUNNING;
+    if(++p->stats.running>p->stats.peak_running)p->stats.peak_running=p->stats.running;
+    wake_worker(p);
+    return i;
+}
+/* The lock is held, and i has just ended on a lane that is still this worker's.
+   Is there another task for the lane? Then the pool cannot become idle with i, so
+   nobody can take the ticket, still outstanding, for a leak. */
+static int can_continue(const aios_pool *p) {
+    return p->ready.head!=NONE && !p->cancelling && p->stats.running<=p->open_lanes &&
+           !excess_scratch(p);
+}
+/* Runs the claimed task i, and further ones on the same lane while there are any.
+   The lock is held on entry and, on AIOS_OK, on exit. */
 static int run_claimed(aios_pool *p,uint32_t i) {
+    aios_ticket ticket,last;uint64_t lane_generation;
+    uint32_t last_operations=0;
+    int follows=0;                   /* last is to be exchanged for a new ticket */
+again:;
     slot *s=&p->slots[i];
     uint64_t epoch=p->epoch;
     int rc=unlock(p,AIOS_OK);if(rc!=AIOS_OK)return rc;
-
-    aios_ticket ticket;uint64_t lane_generation;
+follow:;
     buffer *b=NULL;
-    int granted=aios_authority_acquire_clocked(p->authority,s->task.width,&ticket,&lane_generation);
+    int granted=follows?
+        aios_authority_exchange(p->authority,&last,last_operations,s->task.width,&ticket,&lane_generation):
+        aios_authority_acquire_clocked(p->authority,s->task.width,&ticket,&lane_generation);
     if(granted==AIOS_OK && p->config.scratch_bytes && !(b=scratch_get(p,ticket.reserved))) {
         (void)aios_authority_retire_quiet(p->authority,&ticket,0);
         granted=AIOS_NOMEM;
@@ -284,7 +311,9 @@ static int run_claimed(aios_pool *p,uint32_t i) {
     if(granted!=AIOS_OK) {
         rc=lock(p);if(rc!=AIOS_OK)return rc;
         p->stats.running--;p->stats.claims_refused++;
-        if(p->epoch==epoch) {
+        if(follows && granted!=AIOS_REFUSED) {
+            p->epoch++;p->stalled=0;                       /* the old lane is free */
+        } else if(p->epoch==epoch) {
             /* Wait for a publication or a retirement instead of asking again. */
             p->stalled=1;
             if(granted==AIOS_REFUSED)p->open_lanes=0;      /* expired */
@@ -316,8 +345,26 @@ static int run_claimed(aios_pool *p,uint32_t i) {
     farewell f=late(p,i);
     if(terminal && !f.done)announce(p,i,outcome,code);     /* still on its lane */
     scratch_put(p,ticket.reserved,b);
+    int unpinned=terminal && atomic_load_explicit(&p->more,memory_order_relaxed);
+    if(unpinned) {
+        aios_registry_unpin(p->registry,s->task.context);
+        rc=lock(p);if(rc!=AIOS_OK)return rc;
+        if(can_continue(p)) {
+            p->stats.running--;p->stats.runs++;p->stats.operations+=operations;
+            if(violation)p->stats.contract_violations++;
+            erase(p,i,outcome);
+            i=claim(p);
+            last=ticket;last_operations=operations;follows=1;
+            if(!f.done)goto again;
+            s=&p->slots[i];epoch=p->epoch;
+            rc=unlock(p,AIOS_OK);if(rc!=AIOS_OK)return rc;
+            f.done(f.user,f.id,outcome,code);
+            goto follow;
+        }
+        rc=unlock(p,AIOS_OK);if(rc!=AIOS_OK)return rc;
+    }
     (void)aios_authority_retire_quiet(p->authority,&ticket,operations);
-    if(terminal)aios_registry_unpin(p->registry,s->task.context);
+    if(terminal && !unpinned)aios_registry_unpin(p->registry,s->task.context);
 
     rc=lock(p);if(rc!=AIOS_OK)return rc;
     p->stats.running--;p->stats.runs++;p->stats.operations+=operations;
@@ -346,6 +393,10 @@ static int run_claimed(aios_pool *p,uint32_t i) {
     }
     return AIOS_OK;
 }
+/* After the first spin in vain in a row the next is still tried, then every third,
+   seventh, up to one in 2^SPIN_BACKOFF-1: work that comes too rarely to be waited
+   for costs next to nothing. */
+#define SPIN_BACKOFF 7
 /* Watches the bell for a bounded time without the lock, which is held on entry
    and exit. */
 static int spin(aios_pool *p) {
@@ -364,6 +415,8 @@ static int spin(aios_pool *p) {
     }
     rc=lock(p);if(rc!=AIOS_OK)return rc;
     p->spinning=0;p->direct.spin_hits+=(uint64_t)heard;
+    if(heard)p->misses=0;
+    else {if(p->misses<SPIN_BACKOFF)p->misses++;p->skips=(1u<<p->misses)-2;}
     return AIOS_OK;
 }
 static void worker(void *argument) {
@@ -377,17 +430,13 @@ static void worker(void *argument) {
             if(freed)continue;       /* the rest is in use: its lanes come here later */
         }
         if(can_claim(p)) {
-            uint32_t i=p->ready.head;
-            ready_remove(p,i);
-            p->slots[i].state=AIOS_TASK_STATE_RUNNING;
-            if(++p->stats.running>p->stats.peak_running)p->stats.peak_running=p->stats.running;
-            wake_worker(p);
-            if(run_claimed(p,i)!=AIOS_OK)return;
+            if(run_claimed(p,claim(p))!=AIOS_OK)return;
             spent=0;
         } else if(p->stopping)break;
         else if(p->spin_ns && !spent && !p->spinning && p->open_lanes && !p->stalled) {
             spent=1;
-            if(spin(p)!=AIOS_OK)return;
+            if(p->skips)p->skips--;
+            else if(spin(p)!=AIOS_OK)return;
         } else {
             p->stats.workers_parked++;
             int rc=p->ops.cond_wait(p->ops.context,p->work,p->mutex);
@@ -467,6 +516,7 @@ int aios_pool_create(const aios_thread_ops *ops,const aios_pool_config *c,
 
     aios_pool *p=AIOS_CALLOC(1,sizeof(*p));if(!p)return AIOS_NOMEM;
     p->platform=a->platform;p->ops=*ops;p->config=*c;
+    atomic_init(&p->take,p->platform.mutex_lock);
     p->authority=a;p->registry=r;
     p->capacity=c->queue_capacity+c->deferrable_capacity;p->contexts=r->capacity;
     p->memory=m;p->lanes=a->capacity;
@@ -562,9 +612,7 @@ int aios_pool_submit_tasks(aios_pool *p,const aios_task *t,uint32_t n,uint32_t e
     for(uint32_t i=0;i<n;i++)if(!valid_task(&t[i],extra))return AIOS_INVALID;
     if(atomic_load(&p->broken))return AIOS_INTERNAL;
     /* Pinned first, so an accepted task always has a resident context. */
-    uint32_t pinned=0;
-    int refusal=AIOS_OK;
-    while(pinned<n && (refusal=aios_registry_pin(p->registry,t[pinned].context))==AIOS_OK)pinned++;
+    int refusal=aios_registry_pin_tasks(p->registry,t,n);
     int rc=lock(p);
     if(rc==AIOS_OK) {
         p->stats.submitted+=n;
@@ -580,7 +628,7 @@ int aios_pool_submit_tasks(aios_pool *p,const aios_task *t,uint32_t n,uint32_t e
         rc=unlock(p,rc);
         if(accepted)return rc;
     }
-    while(pinned-->0)aios_registry_unpin(p->registry,t[pinned].context);
+    if(refusal==AIOS_OK)aios_registry_unpin_tasks(p->registry,t,n);
     return rc;
 }
 int aios_pool_submit(aios_pool *p,const aios_task *t,aios_task_id *out) {
@@ -634,7 +682,12 @@ int aios_pool_execute(aios_pool *p,const aios_task *t,int *code) {
 int aios_pool_set_spin(aios_pool *p,uint64_t max_ns) {
     if(max_ns>AIOS_POOL_SPIN_MAX)return AIOS_INVALID;
     int rc=enter(p);if(rc!=AIOS_OK)return rc;
-    p->spin_ns=max_ns;
+    p->spin_ns=max_ns;p->misses=p->skips=0;
+    return unlock(p,AIOS_OK);
+}
+int aios_pool_set_lock(aios_pool *p,aios_pool_lock take) {
+    int rc=enter(p);if(rc!=AIOS_OK)return rc;
+    atomic_store_explicit(&p->take,take?take:p->platform.mutex_lock,memory_order_relaxed);
     return unlock(p,AIOS_OK);
 }
 int aios_pool_get_direct_stats(aios_pool *p,aios_pool_direct_stats *out) {

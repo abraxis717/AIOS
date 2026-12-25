@@ -36,5 +36,6 @@
     "shortcuts": ["aios-settings.desktop", "pcmanfm-qt.desktop", "qterminal.desktop"]
   },
   "clock": {"hours": 24, "seconds": false, "date": false, "format": ""},
-  "telemetry": {"interval_ms": 2000}
+  "telemetry": {"interval_ms": 2000},
+  "display": {"acceleration": true}
 }

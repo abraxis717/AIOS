@@ -3,9 +3,17 @@ name: Linux extended soak
 on:
   workflow_dispatch:
     inputs:
+      time:
+        description: How long the runtime's soak runs (benchmarks/soak.sh)
+        type: choice
+        options: [short, extended, "14400"]
+        default: extended
       rounds:
-        description: Rounds of every soak suite in the release arm (sanitizers run a tenth)
+        description: Rounds of every stress suite in the release arm (sanitizers run a tenth)
         default: "400"
+      desktop_seconds:
+        description: How long desktop and runtime are used together; 0 for not at all
+        default: "0"
 permissions:
   contents: read
 concurrency:
@@ -13,7 +21,41 @@ concurrency:
   cancel-in-progress: false
 jobs:
   soak:
-    name: soak (${{ matrix.arm }})
+    name: soak
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - run: benchmarks/soak.sh "$TIME" results
+        env:
+          TIME: ${{ inputs.time }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: soak, path: results, retention-days: 30}
+
+  desktop:
+    name: desktop and runtime together
+    if: inputs.desktop_seconds != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      AIOS_BUILD_DIR: ${{ github.workspace }}/../aios-build
+      AIOS_BUILDER_TOOLS: packages
+      LENGTH: ${{ inputs.desktop_seconds }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p "$AIOS_BUILD_DIR"
+          sudo --preserve-env=AIOS_BUILD_DIR,AIOS_BUILDER_TOOLS make builder packages
+      - run: sudo --preserve-env=AIOS_BUILD_DIR make desktop-soak SECONDS="$LENGTH"
+      - if: always()
+        run: sudo cp -r "$AIOS_BUILD_DIR/out/desktop-soak" results && sudo chown -R "$(id -u)" results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: desktop-soak, path: results, retention-days: 30}
+
+  stress:
+    name: stress (${{ matrix.arm }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -29,7 +71,7 @@ jobs:
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.type }} -DCMAKE_C_FLAGS="${{ matrix.flags }}"
           cmake --build build --parallel 4
-      - name: Soak
+      - name: Stress
         env:
           ROUNDS: ${{ inputs.rounds }}
         run: |

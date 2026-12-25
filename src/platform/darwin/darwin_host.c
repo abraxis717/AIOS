@@ -122,3 +122,18 @@ int aios_host_sampler_destroy(aios_host_sampler *s) {
     mach_port_deallocate(mach_task_self(),s->host);
     free(s);return AIOS_OK;
 }
+/* Not implemented here. Periodic samples are what governs on this host. */
+int aios_host_sampler_watch(aios_host_sampler *s,const aios_host_watch *w) {
+    return !s || (w && !w->min_look_ns)?AIOS_INVALID:w?AIOS_REFUSED:AIOS_OK;
+}
+int aios_host_look(void *source,uint64_t *next){(void)source;(void)next;return AIOS_REFUSED;}
+int aios_host_notifier_create(const aios_host_notifier_config *c,aios_host_notifier **out) {
+    if(out)*out=NULL;
+    return c && out?AIOS_REFUSED:AIOS_INVALID;
+}
+int aios_host_notifier_status(aios_host_notifier *n,uint64_t *notices) {
+    (void)n;
+    if(notices)*notices=0;
+    return AIOS_INVALID;
+}
+int aios_host_notifier_destroy(aios_host_notifier *n){(void)n;return AIOS_INVALID;}

@@ -9,7 +9,9 @@
 #include <QStandardPaths>
 #include <algorithm>
 
-Applications &Applications::get() { static Applications a; if (a.all_.isEmpty()) a.rescan(); return a; }
+static Applications &only() { static Applications a; return a; }
+Applications &Applications::get() { if (!only().read_) only().rescan(); return only(); }
+Applications &Applications::fresh() { only().rescan(); return only(); }
 namespace {
 QString unescape(QString s) { return s.replace("\\s", " ").replace("\\n", "\n").replace("\\t", "\t").replace("\\r", "\r").replace("\\\\", "\\"); }
 bool read(const QString &file, DesktopEntry *e) {
@@ -42,7 +44,7 @@ bool read(const QString &file, DesktopEntry *e) {
 }
 }
 void Applications::rescan() {
-    all_.clear();
+    all_.clear(); read_ = true;
     const QString home = qEnvironmentVariable("XDG_DATA_HOME", QDir::homePath() + "/.local/share");
     QStringList from{home};
     from << qEnvironmentVariable("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(':', Qt::SkipEmptyParts);

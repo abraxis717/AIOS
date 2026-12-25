@@ -13,8 +13,9 @@ builder=$here/builder.sh
 build_dir=${AIOS_BUILD_DIR:-$repo/build-arch}; out=${AIOS_OUT_DIR:-$build_dir/out}
 worktree=0 check=0 names=()
 for a in "$@"; do case "$a" in --worktree) worktree=1;; --check) check=1;; -*) sed -n '2,11p' "$0"; exit 2;; *) names+=("$a");; esac; done
-[ ${#names[@]} -gt 0 ] || names=(aios-runtime aios-desktop aios-live-profile)
+[ ${#names[@]} -gt 0 ] || names=(aios-runtime aios-desktop aios-live-profile aios-fvwm3)
 mkdir -p "$out/packages" "$out/source"
+rm -f -- "$out/packages/SHA256SUMS"      # there again only when all are of this source
 version=$(sed -n 's/^pkgver=//p' "$repo/distribution/arch/packages/aios-runtime/PKGBUILD")
 commit=$(git -C "$repo" rev-parse HEAD); tree=$commit; state=committed
 if [ $worktree = 1 ]; then

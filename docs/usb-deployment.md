@@ -16,7 +16,7 @@ repository:
 ```sh
 aios-usb-write --list                          # disks that could be written
 aios-usb-write --check /dev/sdX                # would it accept this one? writes nothing
-sudo aios-usb-write aios-0.7.0-x86_64.iso /dev/sdX
+sudo aios-usb-write aios-0.8.0-x86_64.iso /dev/sdX
 ```
 
 You name the device; it never chooses. It shows model, size and connection, asks you to type
@@ -28,7 +28,10 @@ Elsewhere any program that copies an image unchanged will do, for example Rufus 
 or `dd` on macOS. Programs that copy the files onto a filesystem of their own do not work.
 
 Then start the computer from the stick; the key for the boot menu is often F12, F10 or Esc.
-Secure Boot must be off, as the boot loader is not signed.
+The boot loader is not signed: a computer that enforces Secure Boot refuses it.
+
+To find out what works on this computer, and to report it: `aios-qualify --ask`
+([local-qualification.md](local-qualification.md#the-live-system-on-a-real-computer)).
 
 ## Keep something: persistence
 

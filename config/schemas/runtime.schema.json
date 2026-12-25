@@ -127,6 +127,12 @@
      "minimum": 0,
      "maximum": 1048576,
      "description": "Below this, no lane; 0: off"
+    },
+    "trim_after_ms": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 3600000,
+     "description": "Time without allocations after which free arena pages go back to the host. 0: only under pressure"
     }
    }
   },
@@ -171,12 +177,41 @@
      "minimum": 1,
      "maximum": 1000,
      "description": "Good measurements needed after a stop"
+    },
+    "idle_interval_ms": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 60000,
+     "description": "Time between samples while nothing executes; at most half of validity_ms. 0: interval_ms"
+    },
+    "watch_ms": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1000,
+     "description": "Shortest time between looks at available memory, between samples; longer the further the next floor. 0: none"
+    },
+    "pressure_events": {
+     "type": "boolean",
+     "description": "Listen to the kernel's notices of memory stalls, if it offers them"
     }
    }
   },
   "diagnostics": {
    "type": "boolean",
    "description": "Serve snapshots to aiosctl and the desktop, for the same user only"
+  },
+  "execution": {
+   "type": "object",
+   "description": "Workers",
+   "additionalProperties": false,
+   "properties": {
+    "spin_us": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1000,
+     "description": "How long at most a worker without work looks for some before it sleeps; less if that is in vain. Never at zero lanes"
+    }
+   }
   }
  }
 }

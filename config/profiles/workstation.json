@@ -12,7 +12,7 @@
     "scratch_kib": 1024, "context_kib": 256,
     "warning_available_mib": 3072, "critical_available_mib": 1536
   },
-  "cpu": {"reserved_cores": 2, "cores_per_lane": 1},
+  "cpu": {"reserved_cores": 2, "cores_per_lane": 0.9},
   "sampling": {"interval_ms": 250, "validity_ms": 1000, "recovery_samples": 3},
   "diagnostics": true
 }

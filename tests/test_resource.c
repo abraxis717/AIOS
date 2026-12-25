@@ -1,8 +1,10 @@
 /* Shared immutable resources: references, rights, retirement, protection. */
+#define _DEFAULT_SOURCE
 #include "support/aios_test.h"
 #include "support/test_rig.h"
 #include <pthread.h>
 #include <string.h>
+#include <sys/mman.h>
 
 #define R AIOS_RIGHT_READ
 #define RS (AIOS_RIGHT_READ|AIOS_RIGHT_SHARE)
@@ -225,8 +227,124 @@ static void contention(void) {
            s.created,s.acquired,(uint64_t)atomic_load(&reads));
     rig_shut_base(&shared_rig);
 }
+/* Memory of somebody else: never touched, given back once. */
+typedef struct {atomic_uint calls;const void *address;size_t bytes;aios_directory *d;aios_resource id;int seen;} lender;
+static void take_back(void *user,const void *address,size_t bytes) {
+    lender *l=user;
+    MUST(address==l->address && bytes==l->bytes);
+    atomic_fetch_add(&l->calls,1);
+    /* No lock is held, and the resource is gone already. */
+    if(l->d){aios_resource_info info;l->seen=aios_resource_describe(l->d,l->id,&info);}
+}
+static aios_external_stats external(rig *g) {
+    aios_external_stats e;MUST(aios_directory_get_external_stats(g->directory,&e)==AIOS_OK);
+    MUST(e.adopted-e.released<=rig_directory(g).resources);
+    return e;
+}
+static void adoption(void) {
+    rig g;rig_open_base(&g,&CFG);
+    aios_directory *d=g.directory;aios_drone *c=g.context;
+    /* Not even readable: the runtime has no business looking at it. */
+    size_t size=65536;
+    unsigned char *page=mmap(NULL,size,PROT_NONE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    MUST(page!=MAP_FAILED);
+    lender l;memset(&l,0,sizeof(l));l.address=page;l.bytes=size;l.d=d;
+    aios_external e={page,take_back,&l},borrowed={page+1,NULL,NULL};
+    aios_resource_spec s={5,size,4096,{0},0,R};
+    aios_resource r,q;aios_reference f[4],x;const void *p;size_t n;
+    /* Wrong calls change nothing and give nothing back. */
+    CHECK(aios_resource_adopt(NULL,&s,&e,&r,NULL)==AIOS_INVALID && aios_resource_adopt(d,&s,&e,NULL,NULL)==AIOS_INVALID);
+    aios_external no=e;no.address=NULL;CHECK(aios_resource_adopt(d,&s,&no,&r,NULL)==AIOS_INVALID);
+    CHECK(aios_resource_adopt(d,&s,&borrowed,&r,NULL)==AIOS_INVALID);                  /* alignment */
+    aios_resource_spec bad=s;bad.flags=AIOS_RESOURCE_PROTECT;CHECK(aios_resource_adopt(d,&bad,&e,&r,NULL)==AIOS_INVALID);
+    bad=s;bad.bytes=SIZE_MAX;CHECK(aios_resource_adopt(d,&bad,&e,&r,NULL)==AIOS_INVALID);
+    bad=s;bad.flags=AIOS_RESOURCE_TRANSIENT;CHECK(aios_resource_adopt(d,&bad,&e,&r,&x)==AIOS_INVALID);
+    /* Without entitlement, without a charge, usable at once. */
+    uint64_t committed=rig_class(&g,AIOS_MEMORY_CLASS_COUNT-1).committed+shared(&g);
+    CHECK(aios_resource_adopt(d,&s,&e,&r,NULL)==AIOS_OK);l.id=r;
+    CHECK(rig_class(&g,AIOS_MEMORY_CLASS_COUNT-1).committed+shared(&g)==committed && !rig_directory(&g).resource_bytes);
+    CHECK(external(&g).bytes==size && external(&g).adopted==1);
+    for(int i=0;i<3;i++)CHECK(aios_resource_acquire(d,r,&c[i],R,&f[i])==AIOS_OK);
+    CHECK(aios_reference_data(d,f[0],&p,&n)==AIOS_OK && p==page && n==size);
+    CHECK(aios_reference_pin(d,f[0])==AIOS_OK && aios_reference_release(d,&c[0],f[0])==AIOS_BUSY);
+    CHECK(aios_resource_retire(d,NULL,r)==AIOS_BUSY && !atomic_load(&l.calls));
+    CHECK(aios_directory_destroy(d)==AIOS_BUSY);
+    CHECK(aios_reference_unpin(d,f[0])==AIOS_OK && aios_reference_release(d,&c[0],f[0])==AIOS_OK);
+    CHECK(aios_context_retire(g.authority,c[1])==AIOS_OK && !atomic_load(&l.calls));
+    /* The last one is let go by the end of a context. */
+    CHECK(aios_context_retire(g.authority,c[2])==AIOS_OK && atomic_load(&l.calls)==1 && l.seen==AIOS_STALE);
+    CHECK(external(&g).bytes==0 && external(&g).released==1 && external(&g).peak_bytes==size);
+    CHECK(aios_resource_retire(d,NULL,r)==AIOS_STALE && atomic_load(&l.calls)==1);
+    /* Owned by a context: goes with it. Transient: goes with its reference. Borrowed: nobody is told. */
+    rig_capacity(&g,1);
+    l.d=NULL;s.owner=c[0];
+    CHECK(aios_resource_adopt(d,&s,&e,&r,NULL)==AIOS_OK);
+    aios_resource_spec t={6,100,0,{0},AIOS_RESOURCE_TRANSIENT,0};
+    CHECK(aios_resource_adopt(d,&t,&borrowed,&q,&x)==AIOS_OK && x.rights==RS);
+    CHECK(aios_resource_acquire(d,q,NULL,R,&f[3])==AIOS_REFUSED);
+    CHECK(aios_context_retire(g.authority,c[0])==AIOS_OK && atomic_load(&l.calls)==2);
+    CHECK(aios_reference_release(d,NULL,x)==AIOS_OK && aios_resource_retire(d,NULL,q)==AIOS_STALE);
+    /* The limit, and slots or references that run out. */
+    s.owner=(aios_drone){0};
+    CHECK(aios_directory_limit_external(d,size+10)==AIOS_OK && aios_directory_limit_external(NULL,0)==AIOS_INVALID);
+    CHECK(aios_resource_adopt(d,&s,&e,&r,NULL)==AIOS_OK);
+    aios_resource_spec small={6,11,0,{0},0,R};
+    CHECK(aios_resource_adopt(d,&small,&borrowed,&q,NULL)==AIOS_REFUSED && !q.generation && external(&g).refusals==1);
+    small.bytes=1;aios_resource many[8];int k=0;
+    while(aios_resource_adopt(d,&small,&borrowed,&many[k],NULL)==AIOS_OK)k++;
+    CHECK(k==7 && aios_resource_adopt(d,&small,&borrowed,&q,NULL)==AIOS_BUSY);
+    CHECK(aios_resource_retire(d,NULL,many[--k])==AIOS_OK);
+    aios_reference all[16];
+    for(int i=0;i<16;i++)CHECK(aios_resource_acquire(d,r,NULL,R,&all[i])==AIOS_OK);
+    aios_directory_stats before=rig_directory(&g);
+    CHECK(aios_resource_adopt(d,&small,&borrowed,&q,&x)==AIOS_BUSY && !q.generation && !x.serial);
+    CHECK(rig_directory(&g).resources==before.resources && rig_directory(&g).created==before.created &&
+          rig_directory(&g).destroyed==before.destroyed && external(&g).bytes==size+6);
+    for(int i=0;i<16;i++)CHECK(aios_reference_release(d,NULL,all[i])==AIOS_OK);
+    while(k)CHECK(aios_resource_retire(d,NULL,many[--k])==AIOS_OK);
+    CHECK(aios_resource_retire(d,NULL,r)==AIOS_OK && atomic_load(&l.calls)==3);
+    CHECK(external(&g).bytes==0 && external(&g).adopted==external(&g).released);
+    CHECK(munmap(page,size)==0);
+    aios_context_config again={CFG.private_bytes};
+    for(int i=0;i<3;i++)CHECK(aios_context_admit(g.authority,&again,&c[i])==AIOS_OK);
+    rig_shut_base(&g);
+}
+/* Many threads let go at once: one of them, and only one, is the last. */
+typedef struct {rig *g;aios_reference mine;pthread_barrier_t *start;} letting;
+static void *let_go(void *argument) {
+    letting *t=argument;
+    pthread_barrier_wait(t->start);
+    MUST(aios_reference_release(t->g->directory,NULL,t->mine)==AIOS_OK);
+    return NULL;
+}
+static void last_one_out(void) {
+    rig g;rig_open_base(&g,&CFG);
+    static const char text[]="not a copy";
+    for(int round=0;round<300;round++) {
+        lender l;memset(&l,0,sizeof(l));l.address=text;l.bytes=sizeof(text);
+        aios_external e={text,take_back,&l};
+        aios_resource_spec s={1,sizeof(text),0,{0},0,R};aios_resource r;
+        MUST(aios_resource_adopt(g.directory,&s,&e,&r,NULL)==AIOS_OK);
+        pthread_barrier_t start;MUST(!pthread_barrier_init(&start,NULL,5));
+        letting t[4];pthread_t id[4];
+        for(int i=0;i<4;i++) {
+            t[i]=(letting){&g,{0},&start};
+            MUST(aios_resource_acquire(g.directory,r,NULL,R,&t[i].mine)==AIOS_OK);
+            MUST(!pthread_create(&id[i],NULL,let_go,&t[i]));
+        }
+        pthread_barrier_wait(&start);
+        int rc=aios_resource_retire(g.directory,NULL,r);
+        MUST(rc==AIOS_OK || rc==AIOS_BUSY);
+        for(int i=0;i<4;i++)MUST(!pthread_join(id[i],NULL));
+        MUST(!pthread_barrier_destroy(&start));
+        MUST(atomic_load(&l.calls)==1);
+    }
+    CHECK(external(&g).adopted==300 && external(&g).released==300);
+    rig_shut_base(&g);
+}
 int main(void) {
     lifecycle();rights();exhaustion();protection();contention();
+    adoption();last_one_out();
     SUITE_END("resource");
     return 0;
 }

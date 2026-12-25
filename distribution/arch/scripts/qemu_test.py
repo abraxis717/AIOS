@@ -2,7 +2,10 @@
 """Boots the live image in QEMU and uses it: menus of both kinds of firmware, console,
 desktop by mouse and keyboard, the runtime, network, persistence, shutdown.
 
-    qemu_test.py [--only NAME,...] [--jobs N] [--iso FILE] [--out DIRECTORY]
+    qemu_test.py [--image DIRECTORY] [--only NAME,...] [--jobs N] [--out DIRECTORY]
+
+DIRECTORY is where live_image.sh left the image: /out/image, /out/image-core or
+/out/image-extended. Which scenarios there are depends on what is in it.
 
 Runs inside the builder (make qemu-test). Uses KVM if the builder has it and software
 emulation otherwise, where a scenario takes some minutes. Every machine has 2 processors
@@ -171,11 +174,16 @@ class Machine:
 
     # --- inside, through the guest agent
     def up(self, seconds=600):
+        asked = 0
+
         def ping():
+            # A number for each attempt: the answers to earlier ones may still come.
+            nonlocal asked
+            asked += 1
             try:
                 self.agent = Lines(self.dir / 'agent', 1)
-                self.agent.send({'execute': 'guest-sync', 'arguments': {'id': 4711}})
-                while self.agent.read(3).get('return') != 4711:
+                self.agent.send({'execute': 'guest-sync', 'arguments': {'id': 4711 + asked}})
+                while self.agent.read(3).get('return') != 4711 + asked:
                     pass
                 return True
             except (OSError, ValueError, TimeoutError):
@@ -259,8 +267,24 @@ class Machine:
             self.check(self.code == 0 and '256' in group, 'aios-run: the kernel limits a command, and the runtime sees it')
             too_much = s('timeout 60 aios-run --memory 64M -- bash -c \'x=$(head -c 200M /dev/zero | tr "\\0" a); echo ${#x}\'', user=True)
             self.check(self.code != 0 and '209715200' not in too_much, 'aios-run: a command that takes more is stopped')
-            self.numbers['memory_used_bytes'] = int(s("free -b | awk '/^Mem/{print $3}'"))
+            self.memory('memory_used_bytes')
         (out / f'{self.name}-journal.txt').write_text(s('journalctl -b --no-pager -o short-monotonic | tail -n 1500'))
+
+    def memory(self, name):
+        self.numbers[name] = int(self.sh("free -b | awk '/^Mem/{print $3}'"))
+
+    def shares(self):
+        """Proportional, private and resident memory of each program of the session, by name."""
+        self.sh('sync; echo 3 >/proc/sys/vm/drop_caches; sleep 2')
+        said = self.sh("""for p in $(pgrep -x 'aios-shell|Xorg|fvwm3|FvwmMFL|aios-session|aios-session-start|xinit|pipewire|pipewire-pulse|wireplumber|dbus-broker|dbus-daemon'); do
+            echo $(cat /proc/$p/comm) $(awk '/^(Pss|Rss|Private_Clean|Private_Dirty):/{v[$1]=$2} END{print v["Pss:"], v["Private_Clean:"]+v["Private_Dirty:"], v["Rss:"]}' /proc/$p/smaps_rollup); done""")
+        r = {}
+        for l in said.splitlines():
+            n, *v = l.split()
+            old = r.setdefault(n, [0, 0, 0])
+            r[n] = [a + 1024 * int(b) for a, b in zip(old, v)]
+        self.numbers['pss_private_rss_bytes'] = r
+        self.numbers['session_pss_bytes'] = sum(v[0] for v in r.values())
 
     def desktop(self):
         got = self.until(lambda: self.state(), 300, 1)
@@ -315,12 +339,112 @@ def make_computer_disk(f):
     subprocess.run(['mkswap', '-L', 'SWAP', '--offset', str(305152 * 512), f, str(100 * 1024)], **quiet)
 
 
+def core_uefi():
+    """The image without a desktop, UEFI, from a USB stick: the default entry by itself."""
+    m = Machine('core-uefi')
+    m.menu('AIOS core with persistence')
+    m.up()
+    m.check(bool(m.until(lambda: m.sh('ps -o user= -C bash').find('aios') >= 0, 120)), 'somebody is logged in on the console')
+    m.numbers['kernel_to_console_ms'] = round(int(m.sh('systemctl show -P ExecMainStartTimestampMonotonic getty@tty1')) / 1000)
+    time.sleep(3)
+    m.memory('memory_used_after_start_bytes')
+    m.common('full')
+    m.check(m.sh('systemctl get-default; ls /usr/bin/Xorg /usr/lib/libX11.so.6 /usr/lib/libQt6Core.so.6 2>/dev/null; systemctl is-active graphical.target').split()[1:] == ['inactive'], 'nothing graphical is there or wanted')
+    m.type('aiosctl doctor\n')
+    m.type('touch typed\n')
+    m.check(bool(m.until(lambda: m.sh('ls /home/aios/typed; true') == '/home/aios/typed', 30)), 'what is typed arrives')
+    m.picture('console')
+    m.off(lambda: m.type('sudo poweroff\n'))
+    return m
+
+
+def core_bios():
+    """The same with BIOS, from a CD, in safe mode."""
+    m = Machine('core-bios', uefi=False, usb=False)
+    m.menu('AIOS core, safe mode', 's', 'ret')
+    m.up()
+    m.check(bool(m.until(lambda: m.sh('ps -o user= -C bash').find('aios') >= 0, 120)), 'somebody is logged in on the console')
+    m.common('short')
+    m.picture('console')
+    m.off(lambda: m.sh('systemctl --no-block poweroff'))
+    return m
+
+
+def watched_shortage(m):
+    """Real memory stalls, made by the kernel of this machine and nowhere else: a program in a
+    control group is held at memory.high and waits there for memory that it does not get. What
+    the kernel says of it (/proc/pressure/memory) and what an instance of the runtime makes of
+    it are written down four times a second."""
+    m.sh('''cat >/tmp/watch <<'W'
+while [ ! -e /tmp/enough ]; do
+    echo "$(cut -d' ' -f1 /proc/uptime)|$(cat /tmp/phase)|$(tr '\\n' ' ' </proc/pressure/memory)|$(aiosctl snapshot demo)"
+    sleep 0.25
+done >/tmp/watched
+W
+        cat >/tmp/shortage <<'W'
+hold() { systemd-run --quiet --scope -p MemoryHigh=32M -p MemoryMax=256M -p MemorySwapMax=0 timeout $1 taskset -c 0 bash -c 'x=$(head -c 100M /dev/zero | tr "\\0" a)'; }
+phase() { echo $1 >/tmp/phase; cut -d' ' -f1 /proc/uptime >/tmp/began-$1; }
+sleep 12
+# While something else works on the same processor nobody loses everything: "some", not "full".
+phase some; taskset -c 0 timeout 25 bash -c 'while :; do :; done' & hold 25; wait
+phase full; hold 30
+phase after; sleep 75
+touch /tmp/enough
+W
+        rm -f /tmp/enough; echo before >/tmp/phase; chmod 666 /tmp/phase''')
+    m.sh('(bash /tmp/shortage >/tmp/shortage.log 2>&1 &) </dev/null >/dev/null 2>&1; true')
+    said = m.sh('aiosctl demo --seconds 160 >/tmp/demo 2>&1 & sleep 1; bash /tmp/watch; kill -INT %1; wait %1; echo "status $?"; cat /tmp/demo', 400, user=True)
+    m.check('status 0' in said and 'closed cleanly' in said, 'the instance outlives the shortage and closes cleanly')
+    seen = []
+    for l in m.sh('cat /tmp/watched').splitlines():
+        try:
+            at, phase, kernel, state = l.split('|', 3)
+            some, full = (float(x) for x in re.findall(r'avg10=([0-9.]+)', kernel))
+            seen.append((float(at), phase, some, full, json.loads(state)))
+        except ValueError:
+            continue                           # a moment without an instance
+    (out / f'{m.name}-pressure.csv').write_text('uptime_s,phase,kernel_some_avg10,kernel_full_avg10,runtime_pressure,lanes,reason,failed\n' + ''.join(
+        f"{t},{p},{s},{f},{d['entitlement']['pressure']},{d['entitlement']['lanes']},{d['entitlement']['reason']},{d['pool']['failed']}\n" for t, p, s, f, d in seen))
+    of = lambda phase: [x for x in seen if x[1] == phase]
+    level = lambda x: x[4]['entitlement']['pressure']
+    lanes = lambda x: x[4]['entitlement']['lanes']
+    m.check(len(seen) > 100 and any(lanes(x) > 0 for x in of('before')) and all(level(x) == 'normal' for x in of('before')), f'before: no pressure, {max(map(lanes, of("before")), default=0)} lanes')
+    m.check(max((x[2] for x in of('some')), default=0) >= 10, 'the kernel reports stalls of some programs: %.1f %%' % max((x[2] for x in of('some')), default=0))
+    m.check(any(level(x) == 'warning' for x in of('some')), 'the runtime sees a warning')
+    m.check(max((x[3] for x in of('full')), default=0) >= 10, 'the kernel reports stalls of all programs: %.1f %%' % max((x[3] for x in of('full')), default=0))
+    critical = [x for x in of('full') if level(x) == 'critical']
+    m.check(bool(critical) and lanes(critical[-1]) == 0, 'the runtime sees it is critical and lets no lane run')
+    m.check(bool(of('after')) and level(of('after')[-1]) == 'normal' and any(lanes(x) > 0 for x in of('after')[-20:]), 'afterwards lanes run again')
+    m.check(all(x[4]['pool']['failed'] == 0 for x in seen), 'no task failed')
+    began = {p: float(m.sh(f'cat /tmp/began-{p}')) for p in ('some', 'full', 'after')}
+    first = lambda phase, ok: next((round(1000 * (x[0] - began[phase])) for x in of(phase) if ok(x)), None)
+    m.numbers['pressure'] = {
+        'kernel_some_avg10_peak_percent': max((x[2] for x in seen), default=0), 'kernel_full_avg10_peak_percent': max((x[3] for x in seen), default=0),
+        'warning_seen_after_ms': first('some', lambda x: level(x) == 'warning'), 'critical_seen_after_ms': first('full', lambda x: level(x) == 'critical'),
+        'normal_again_after_ms': first('after', lambda x: level(x) == 'normal'), 'lanes_again_after_ms': first('after', lambda x: lanes(x) > 0),
+        'snapshots': len(seen), 'snapshots_with_warning': sum(level(x) == 'warning' for x in seen), 'snapshots_with_critical': sum(level(x) == 'critical' for x in seen)}
+
+
+def core_pressure():
+    """Memory pressure that the kernel itself measures, inside this machine of 3 GB."""
+    m = Machine('core-pressure')
+    m.menu('AIOS core with persistence')
+    m.up()
+    m.check(m.sh('systemctl is-system-running --wait', 240) in ('running', 'degraded'), 'the start is complete')
+    watched_shortage(m)
+    m.off(lambda: m.sh('systemctl --no-block poweroff'))
+    return m
+
+
 def desktop_uefi():
     """UEFI, from a USB stick: the desktop, used by mouse and keyboard, and turned off from its menu."""
     m = Machine('desktop-uefi')
     m.menu('AIOS with persistence', 'ret')
     m.up()
     if m.desktop():
+        time.sleep(15)
+        m.memory('memory_used_after_start_bytes')
+        m.shares()
         m.press('taskbar', 'start')
         m.check(bool(m.until(lambda: m.part('start-menu', 'Settings'), 20)), 'a click on Start opens the menu')
         m.picture('start-menu')
@@ -363,6 +487,74 @@ def desktop_uefi():
             m.off(lambda: m.key('alt', 's'))
             return m
     m.end()
+    return m
+
+
+def desktop_pressure():
+    """The desktop while the runtime may not run anything: memory stalls as in core_pressure."""
+    m = Machine('desktop-pressure')
+    m.menu('AIOS with persistence', 'ret')
+    m.up()
+    m.check(m.sh('systemctl is-system-running --wait', 240) in ('running', 'degraded'), 'the start is complete')
+    if m.desktop():
+        def use():
+            """How long the shell takes to answer and to open and close the Start menu, from inside."""
+            took = m.sh('''for i in 1 2 3 4 5 6 7 8 9 10; do a=$(date +%s%N); aios-shellctl state >/dev/null; b=$(date +%s%N); aios-shellctl start >/dev/null; c=$(date +%s%N)
+                aios-shellctl start >/dev/null; echo $((b-a)) $((c-b)); sleep 0.3; done''', user=True)
+            rows = [[int(n) / 1e6 for n in l.split()] for l in took.splitlines()]
+            return [round(sorted(r[i] for r in rows)[len(rows) // 2]) for i in (0, 1)]
+        m.sh('aiosctl demo --seconds 200 >/tmp/demo 2>&1 &', user=True)
+        told = lambda: (lambda s: json.loads(s)['entitlement'] if s.startswith('{') else {})(m.sh('aiosctl snapshot demo', user=True))
+        m.check(bool(m.until(lambda: told().get('lanes'), 60)), 'the runtime runs')
+        before = use()
+        m.sh('''(systemd-run --quiet --scope -p MemoryHigh=32M -p MemoryMax=256M -p MemorySwapMax=0 timeout 60 bash -c 'x=$(head -c 100M /dev/zero | tr "\\0" a)' &) </dev/null >/dev/null 2>&1; true''')
+        m.check(bool(m.until(lambda: (lambda e: e.get('pressure') == 'critical' and e.get('lanes') == 0)(told()), 50)), 'memory is critical and no lane may run')
+        during = use()
+        m.check(told().get('lanes') == 0, 'that was so all the time')
+        m.press('taskbar', 'start')
+        m.check(bool(m.until(lambda: m.part('start-menu', 'Settings'), 30)), 'the Start menu opens by mouse')
+        m.picture('start-menu-without-lanes')
+        m.key('esc')
+        m.numbers['shell_ms_before_and_without_lanes'] = {'state': [before[0], during[0]], 'start_menu': [before[1], during[1]]}
+        m.check(during[0] < 10 * before[0] + 500 and during[1] < 10 * before[1] + 500, f'the shell answers: {before} ms before, {during} ms now')
+        m.check(bool(m.until(lambda: told().get('lanes'), 120)), 'lanes run again afterwards')
+    m.off(lambda: m.sh('systemctl --no-block poweroff'))
+    return m
+
+
+def desktop_memory():
+    """The session as shipped, and again with the preset for little memory, in one machine."""
+    m = Machine('desktop-memory')
+    m.menu('AIOS with persistence', 'ret')
+    m.up()
+    m.check(m.sh('systemctl is-system-running --wait', 240) in ('running', 'degraded'), 'the start is complete')
+    if m.desktop():
+        time.sleep(20)
+        m.memory('memory_used_bytes')
+        m.shares()
+        shipped = {k: m.numbers.pop(k) for k in ('memory_used_bytes', 'session_pss_bytes', 'pss_private_rss_bytes')}
+        libraries = "p=$(pgrep -x Xorg); grep -oE '/lib(LLVM|gallium|GLX_mesa|EGL_mesa|glamoregl|glx)[^/ ]*' /proc/$p/maps | sort -u | xargs"
+        m.check('LLVM' in m.sh(libraries), 'the X server as shipped has OpenGL: ' + m.sh(libraries))
+        m.check('low-memory' in m.sh('aios-config preset low-memory && aios-config preset', user=True), 'the preset low-memory is in use')
+        old = m.sh('pgrep -x aios-shell')
+        m.sh('systemctl restart aios-desktop@tty1')
+        m.check(bool(m.until(lambda: m.sh('pgrep -x aios-shell; true') not in ('', old) and m.state(), 180)), 'a new session is there')
+        time.sleep(20)
+        m.check('LLVM' not in m.sh(libraries), 'its X server does without: ' + m.sh(libraries))
+        m.picture('low-memory')
+        m.memory('memory_used_bytes')
+        m.shares()
+        m.numbers = {'shipped': shipped, 'low_memory': {k: m.numbers.pop(k) for k in ('memory_used_bytes', 'session_pss_bytes', 'pss_private_rss_bytes')}} | m.numbers
+        m.press('taskbar', 'start')
+        m.check(bool(m.until(lambda: m.part('start-menu', 'Settings'), 20)), 'a click on Start opens the menu')
+        m.key('esc')
+        m.sh('aios-shellctl launch qterminal.desktop', user=True)
+        m.check(bool(m.until(lambda: any(w['class'] == 'qterminal' for w in (m.state() or {}).get('windows', [])), 90)), 'the terminal opens')
+        m.sh('aios-config preset low-memory off', user=True)
+        m.check(m.sh('ls /home/aios/.config/aios/*.json 2>/dev/null; true') == '', 'the preset is gone without a trace')
+        m.sh('systemctl restart aios-desktop@tty1')
+        m.check(bool(m.until(lambda: 'LLVM' in m.sh(libraries), 120)), 'and OpenGL is back')
+    m.off(lambda: m.sh('systemctl --no-block poweroff'))
     return m
 
 
@@ -476,7 +668,7 @@ def persist_uefi():
     return m
 
 
-scenarios = {f.__name__: f for f in (desktop_uefi, desktop_bios, console_bios, persist_uefi, persist_missing, safe_uefi, safe_bios)}
+of_desktop, of_core = (desktop_uefi, desktop_bios, console_bios, persist_uefi, persist_missing, safe_uefi, safe_bios, desktop_memory, desktop_pressure), (core_uefi, core_bios, core_pressure)
 
 
 def run(name):
@@ -489,17 +681,21 @@ def run(name):
 
 if __name__ == '__main__':
     a = argparse.ArgumentParser()
-    a.add_argument('--only', default=','.join(scenarios))
+    a.add_argument('--image', type=pathlib.Path, default='/out/image')
+    a.add_argument('--only', default='')
     a.add_argument('--jobs', type=int, default=2)
-    a.add_argument('--iso')
-    a.add_argument('--out', default='/out/qemu')
+    a.add_argument('--out', type=pathlib.Path)
     a = a.parse_args()
-    version = re.search(r'^pkgver=(.*)$', open('/aios/distribution/arch/packages/aios-runtime/PKGBUILD').read(), re.M)[1]
-    iso = pathlib.Path(a.iso or f'/out/image/aios-{version}-x86_64.iso')
-    out = pathlib.Path(a.out)
+    if not (a.image / 'build.json').exists():
+        sys.exit(f'no image in {a.image}; build it first (make live-image)')
+    build = json.loads((a.image / 'build.json').read_text())
+    iso, version = a.image / build['image'], build['own_packages']['aios-runtime']['version'].split('-')[0]
+    scenarios = {f.__name__: f for f in (of_core if build.get('profile') == 'core' else of_desktop)}
+    names = a.only.split(',') if a.only else list(scenarios)
+    if set(names) - set(scenarios):
+        sys.exit(f'this image has the scenarios {", ".join(scenarios)}')
+    out = a.out or pathlib.Path('/out') / a.image.name.replace('image', 'qemu', 1)
     out.mkdir(parents=True, exist_ok=True)
-    if not iso.exists():
-        sys.exit(f'no image {iso}; build it first (make live-image)')
     work = pathlib.Path(tempfile.mkdtemp(prefix='qemu-', dir='/build'))
 
     def stop(*_):
@@ -514,7 +710,7 @@ if __name__ == '__main__':
     total, bad, numbers = 0, False, {'acceleration': 'kvm' if kvm else 'tcg', 'processors': 2, 'memory_mb': 3072, 'iso_sha256': digest(iso)}
     try:
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
-            for name, m, error in pool.map(run, a.only.split(',')):
+            for name, m, error in pool.map(run, names):
                 if error:
                     print(error, file=sys.stderr)
                 ok = not error and not m.failures
@@ -526,5 +722,5 @@ if __name__ == '__main__':
         subprocess.run(['pkill', '-P', str(os.getpid()), 'qemu-system'], check=False)
         shutil.rmtree(work, ignore_errors=True)
     (out / 'measurements.json').write_text(json.dumps(numbers, indent=1) + '\n')
-    print(f'SUITE=qemu ASSERTIONS={total} RESULT={"FAIL" if bad else "PASS"}')
+    print(f'SUITE={out.name.replace("-", "_")} ASSERTIONS={total} RESULT={"FAIL" if bad else "PASS"}')
     sys.exit(bad)

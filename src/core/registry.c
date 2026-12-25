@@ -39,11 +39,16 @@ int aios_registry_create(const aios_platform *p,uint32_t capacity,aios_registry 
     *out=r;return AIOS_OK;
 }
 static void bump(uint64_t *counter){if(*counter<UINT64_MAX)(*counter)++;}
+static void vacate(aios_registry *r,uint32_t slot) {
+    r->entries[slot].resident=0;r->count--;
+    if(slot<r->low)r->low=slot;
+}
 int aios_registry_insert_locked(aios_registry *r,uint32_t limit,aios_drone *out) {
     if(r->count<limit && r->count<r->capacity) {
-        for(uint32_t i=0;i<r->capacity;i++){
+        for(uint32_t i=r->low;i<r->capacity;i++){
             entry *e=&r->entries[i];
             if(e->resident || e->generation>=AIOS_REGISTRY_GENERATION_LIMIT)continue;
+            r->low=i+1;
             e->generation++;e->resident=1;e->busy=0;r->count++;
             bump(&r->counters.admissions);
             *out=(aios_drone){i,e->generation,r->identity};
@@ -54,7 +59,7 @@ int aios_registry_insert_locked(aios_registry *r,uint32_t limit,aios_drone *out)
     return AIOS_REFUSED;
 }
 void aios_registry_rollback_locked(aios_registry *r,aios_drone d) {
-    r->entries[d.slot].resident=0;r->count--;r->counters.admissions--;
+    vacate(r,d.slot);r->counters.admissions--;
 }
 int aios_registry_admit(aios_registry *r,uint32_t limit,aios_drone *out) {
     if(out)*out=(aios_drone){0};
@@ -92,7 +97,7 @@ int aios_registry_retire(aios_registry *r,aios_drone d) {
     int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
     entry *e;rc=resolve(r,d,&e);
     if(rc==AIOS_OK && (e->busy || e->pins || e->holds))rc=AIOS_BUSY;
-    if(rc==AIOS_OK){e->resident=0;r->count--;bump(&r->counters.retirements);}
+    if(rc==AIOS_OK){vacate(r,d.slot);bump(&r->counters.retirements);}
     return aios_registry_unlock(r,rc);
 }
 static int count_up(aios_registry *r,aios_drone d,int hold) {
@@ -115,6 +120,29 @@ int aios_registry_pin(aios_registry *r,aios_drone d){return count_up(r,d,0);}
 void aios_registry_unpin(aios_registry *r,aios_drone d){count_down(r,d,0);}
 int aios_registry_hold(aios_registry *r,aios_drone d){return count_up(r,d,1);}
 void aios_registry_unhold(aios_registry *r,aios_drone d){count_down(r,d,1);}
+static void unpin_locked(aios_registry *r,const aios_task *t,uint32_t n) {
+    while(n-->0)r->entries[t[n].context.slot].pins--;
+}
+int aios_registry_pin_tasks(aios_registry *r,const aios_task *t,uint32_t n) {
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
+    uint32_t done=0;
+    for(entry *e;done<n;done++) {
+        rc=resolve(r,t[done].context,&e);
+        if(rc==AIOS_OK && e->pins==UINT32_MAX)rc=AIOS_OVERFLOW;
+        if(rc!=AIOS_OK)break;
+        e->pins++;
+    }
+    if(rc!=AIOS_OK)unpin_locked(r,t,done);
+    int pinned=rc==AIOS_OK;
+    rc=aios_registry_unlock(r,rc);
+    if(rc!=AIOS_OK && pinned)unpin_locked(r,t,n);
+    return rc;
+}
+void aios_registry_unpin_tasks(aios_registry *r,const aios_task *t,uint32_t n) {
+    if(aios_registry_lock(r)!=AIOS_OK)return;     /* the drones stay resident */
+    unpin_locked(r,t,n);
+    (void)aios_registry_unlock(r,AIOS_OK);
+}
 int aios_registry_check(aios_registry *r,aios_drone d) {
     int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
     entry *e;
@@ -134,7 +162,7 @@ int aios_registry_end_retire(aios_registry *r,aios_drone d,int retire) {
     int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
     entry *e=&r->entries[d.slot];
     if(retire && e->holds)rc=AIOS_BUSY;           /* another thread is adding to it */
-    else if(retire){e->resident=0;r->count--;bump(&r->counters.retirements);}
+    else if(retire){vacate(r,d.slot);bump(&r->counters.retirements);}
     e->retiring=0;
     return aios_registry_unlock(r,rc);
 }

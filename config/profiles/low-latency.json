@@ -1,0 +1,22 @@
+{
+  "$schema": "../schemas/runtime.schema.json",
+  "format": 1,
+  "name": "low-latency",
+  "description": "Short answers to single requests: workers look for work longer before they sleep, and two processors stay free. Costs processor time while requests keep coming.",
+  "lanes": 4,
+  "contexts": 64,
+  "queue": {"ready": 256, "deferrable": 64, "completions": 256},
+  "objects": {"resources": 256, "references": 1024, "ports": 128},
+  "memory": {
+    "arena_mib": 64, "cap_mib": 128, "host_reserve_mib": 1024,
+    "scratch_kib": 256, "context_kib": 256,
+    "warning_available_mib": 1536, "critical_available_mib": 768, "trim_after_ms": 0
+  },
+  "cpu": {"reserved_cores": 2, "cores_per_lane": 0.9},
+  "execution": {"spin_us": 500},
+  "sampling": {
+    "interval_ms": 100, "validity_ms": 1000, "recovery_samples": 2,
+    "idle_interval_ms": 0, "watch_ms": 2, "pressure_events": true
+  },
+  "diagnostics": true
+}

@@ -59,6 +59,8 @@ static rig_config config(uint32_t lanes,uint32_t contexts) {
     c.pool.queue_capacity=64;c.pool.deferrable_capacity=16;c.pool.scratch_bytes=4096;
     return c;
 }
+static atomic_uint touched[RIG_CONTEXTS];
+static int touch(void *user,aios_lane_view *v){(void)v;atomic_fetch_add((atomic_uint*)user,1);return AIOS_TASK_DONE;}
 static void finish(rig *g) {
     CHECK(aios_pool_close(g->pool,AIOS_POOL_DRAIN)==AIOS_OK);
     rig_shut(g);
@@ -185,6 +187,35 @@ static void test_capacity(void) {
     for(int i=0;i<8;i++)CHECK(atomic_load(&j[i].entered)==1 && atomic_load(&j[i].done)==1);
     s=rig_stats(&g);
     CHECK(s.peak_running==2 && s.completed==8 && s.workers==2);
+    finish(&g);
+}
+/* A worker with more to do stays on its lane, with a new ticket for each run; but
+   once the pool is idle no ticket is outstanding. */
+static void test_carried_lane(void) {
+    rig g;rig_config c=config(2,2);rig_open(&g,&c);
+    rig_capacity(&g,1);
+    job j[6];
+    for(int i=0;i<6;i++){job_init(&j[i],i?LEAVE_ALL:0);submit(&g,0,&j[i],0);}
+    AWAIT(atomic_load(&j[0].entered));
+    atomic_store(&j[0].open,1);
+    idle(&g);
+    CHECK(executing(&g)==0);
+    for(int i=1;i<6;i++)
+        CHECK(j[i].lane==j[0].lane && j[i].ticket_serial==j[i-1].ticket_serial+1 &&
+              j[i].lane_generation==j[i-1].lane_generation+1);
+    aios_counters k;
+    CHECK(aios_authority_snapshot(g.authority,NULL,&k,NULL)==AIOS_OK && k.acquisitions==6 && k.retirements==6);
+    rig_capacity(&g,2);
+    for(int round=0;round<3000;round++) {
+        for(uint32_t i=0;i<3;i++) {
+            aios_task t=rig_task(&g,i&1,touch,&touched[0]);aios_task_id id;
+            MUST(aios_pool_submit(g.pool,&t,&id)==AIOS_OK);
+        }
+        MUST(aios_pool_wait_idle(g.pool,AIOS_WAIT_FOREVER)==AIOS_OK);
+        uint32_t n=99;
+        MUST(aios_authority_snapshot(g.authority,NULL,NULL,&n)==AIOS_OK && n==0);
+    }
+    atomic_store(&touched[0],0);
     finish(&g);
 }
 /* The entitlement lapses with no new publication at all. */
@@ -513,8 +544,6 @@ static void test_reentrancy(void) {
     finish(&g);
 }
 /* Far more contexts than lanes: each progresses, none owns a thread. */
-static atomic_uint touched[RIG_CONTEXTS];
-static int touch(void *user,aios_lane_view *v){(void)v;atomic_fetch_add((atomic_uint*)user,1);return AIOS_TASK_DONE;}
 static void test_many_contexts(void) {
     unsigned before=atomic_load(&rig_threads_created);
     rig g;rig_config c=config(2,RIG_CONTEXTS);
@@ -565,7 +594,7 @@ static void test_shutdown(void) {
     CHECK(j.scratch_bytes==4096);
 }
 int main(void) {
-    test_arguments();test_reuse();test_capacity();test_expiry();test_refused_claim();test_recovery_fans_out();
+    test_arguments();test_reuse();test_capacity();test_carried_lane();test_expiry();test_refused_claim();test_recovery_fans_out();
     test_prohibited_is_quiet();
     test_backpressure();test_independent_progress();test_resume_race();test_ordering();
     test_cancel();test_contract_violations();test_shared_authority();

@@ -9,6 +9,7 @@ struct aios_instance {
     aios_platform platform;
     aios_thread_ops threads;
     aios_host_sampler *sampler;
+    aios_host_notifier *notifier;
     char name[33];
 };
 #define TRY(call) do {rc=(call);if(rc!=AIOS_OK)goto fail;} while(0)
@@ -27,6 +28,7 @@ static int dismantle(aios_instance *i,int cancel) {
         rc=aios_pool_close(p->pool,cancel?AIOS_POOL_CANCEL:AIOS_POOL_DRAIN);
         if(rc!=AIOS_OK && rc!=AIOS_BUSY)goto fail;
     }
+    if(i->notifier){TRY(aios_host_notifier_destroy(i->notifier));i->notifier=NULL;}
     if(p->control){TRY(aios_control_destroy(p->control));p->control=NULL;}
     if(i->sampler){TRY(aios_host_sampler_destroy(i->sampler));i->sampler=NULL;}
     if(p->pool){TRY(aios_pool_destroy(p->pool));p->pool=NULL;}
@@ -41,9 +43,44 @@ static int dismantle(aios_instance *i,int cancel) {
 fail:
     return rc;
 }
-int aios_instance_open(const aios_profile *c,aios_instance **out) {
+static void stalling(void *control){(void)aios_control_poke(control);}
+/* Neither part is needed: without them the samples alone govern, as they always
+   do. So a host that offers less is no reason not to open. */
+static int tune(aios_instance *i,const aios_profile *c,const aios_tuning *t) {
+    int rc;
+    aios_control_pace pace;memset(&pace,0,sizeof(pace));
+    uint64_t rare=t->idle_interval_ns,most=c->sample_validity_ns/2;
+    if(rare>most)rare=most;
+    pace.idle_interval_ns=rare>c->sample_interval_ns?rare:0;
+    if(t->trim_after_ns){pace.trim_after_ns=t->trim_after_ns;pace.trim_bytes=UINT64_C(1)<<20;}
+    if(t->watch_ns) {
+        /* Everything the policy compares available memory with. */
+        aios_host_watch w={{c->warning_available_bytes,c->critical_available_bytes,c->host_reserve_bytes,0},t->watch_ns,0};
+        rc=aios_host_sampler_watch(i->sampler,&w);
+        if(rc==AIOS_OK){pace.look=aios_host_look;pace.source=i->sampler;}
+        else if(rc!=AIOS_REFUSED)return rc;
+    }
+    TRY(aios_control_create(i->part.threads,&(aios_control_config){.interval_ns=c->sample_interval_ns,
+        .sample=aios_host_source,.source=i->sampler},i->part.fms,&i->part.control));
+    TRY(aios_control_set_pace(i->part.control,&pace));
+    if(t->pressure_events) {
+        aios_host_notifier_config n;memset(&n,0,sizeof(n));
+        /* A tenth of the time, the share the collector calls a warning. */
+        n.sampler=i->sampler;n.notify=stalling;n.user=i->part.control;
+        n.window_ns=UINT64_C(2000000000);n.stall_ns=UINT64_C(200000000);
+        rc=aios_host_notifier_create(&n,&i->notifier);
+        if(rc!=AIOS_REFUSED)return rc;
+    }
+    return AIOS_OK;
+fail:
+    return rc;
+}
+int aios_instance_open(const aios_profile *c,aios_instance **out){return aios_instance_open_tuned(c,NULL,out);}
+int aios_instance_open_tuned(const aios_profile *c,const aios_tuning *t,aios_instance **out) {
     if(out)*out=NULL;
-    if(!c || !out || !memchr(c->name,0,sizeof(c->name)))return AIOS_INVALID;
+    if(!c || !out || !memchr(c->name,0,sizeof(c->name)) || (t && t->size!=sizeof(*t)))return AIOS_INVALID;
+    aios_tuning usual;
+    if(!t){aios_tuning_defaults(&usual);t=&usual;}
     aios_instance *i=calloc(1,sizeof(*i));if(!i)return AIOS_NOMEM;
     aios_instance_parts *p=&i->part;aios_memory_ops host;int rc;
     memcpy(i->name,c->name,sizeof(i->name));
@@ -70,12 +107,13 @@ int aios_instance_open(const aios_profile *c,aios_instance **out) {
     aios_pool_config w={.workers=c->lanes,.queue_capacity=c->queue_capacity,
         .deferrable_capacity=c->deferrable_capacity,.scratch_bytes=(size_t)c->scratch_bytes};
     TRY(aios_pool_create(p->threads,&w,p->authority,&p->pool));
+    TRY(aios_pool_set_lock(p->pool,aios_posix_lock_briefly));
+    TRY(aios_pool_set_spin(p->pool,t->spin_ns));
     TRY(aios_async_create(p->threads,&(aios_async_config){.capacity=c->async_capacity},p->pool,&p->async));
     aios_host_config h;memset(&h,0,sizeof(h));
     h.validity_ns=c->sample_validity_ns;h.min_window_ns=UINT64_C(90000000);
     TRY(aios_host_sampler_create(p->platform,&h,&i->sampler));
-    TRY(aios_control_create(p->threads,&(aios_control_config){.interval_ns=c->sample_interval_ns,
-        .sample=aios_host_source,.source=i->sampler},p->fms,&p->control));
+    TRY(tune(i,c,t));
     if(c->diagnostics) {
         aios_diagnostics_config d={.name=i->name,.authority=p->authority,.registry=p->registry,.ledger=p->ledger,
             .fms=p->fms,.memory=p->memory,.resources=p->resources,.exchange=p->exchange,.pool=p->pool,

@@ -1,0 +1,33 @@
+# In addition to desktop: less common hardware, and tools for people who look after
+# computers. Nothing in here is started by itself.
+# Network cards of servers, telephones as modems, Bluetooth
+linux-firmware-liquidio
+linux-firmware-mellanox
+linux-firmware-nfp
+linux-firmware-qlogic
+modemmanager
+usb_modeswitch
+bluez
+bluez-utils
+# Accelerated graphics for programs that want Vulkan
+vulkan-intel
+vulkan-radeon
+# Disks
+lvm2
+mdadm
+xfsprogs
+f2fs-tools
+gptfdisk
+ddrescue
+# Looking into it
+man-db
+man-pages
+strace
+lsof
+tcpdump
+lm_sensors
+rsync
+tmux
+# The runtime from Python and C
+aios-python
+aios-runtime-devel

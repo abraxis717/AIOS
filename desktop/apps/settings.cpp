@@ -2,6 +2,7 @@
 // there is a control for everything that can be set. Nothing is written until Apply;
 // then every file is replaced as a whole, and only if it is valid.
 #include "../config/config.h"
+#include "../config/local.h"
 #include "../shell/widgets.h"
 #include "../ui/apps.h"
 #include "../ui/icons.h"
@@ -22,7 +23,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QLocalSocket>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -80,7 +80,7 @@ public:
         b->button(QDialogButtonBox::Apply)->setObjectName("apply");
 
         form("appearance", "Appearance", "desktop", {"theme"});
-        form("taskbar", "Taskbar", "desktop", {"taskbar", "start", "clock", "telemetry"});
+        form("taskbar", "Taskbar", "desktop", {"taskbar", "start", "clock", "telemetry", "display"});
         icons();
         metro();
         form("chat", "Chat", "chat", {"service", "input", "labels", "shortcuts", "window", "transcript"});
@@ -351,11 +351,8 @@ private:
     }
     void reload(const QString &note) {
         note_->setText(note);
-        QLocalSocket s;                      // the shell, if one runs
-        s.connectToServer(qEnvironmentVariable("XDG_RUNTIME_DIR") + "/aios-shell.sock");
-        if (!s.waitForConnected(500)) return;
-        s.write("reload\n"); s.waitForBytesWritten(500);
-        if (s.waitForReadyRead(3000)) if (const QString a = QString::fromUtf8(s.readAll()); a.startsWith("error")) note_->setText(a.section("\n.", 0, 0));
+        QString said;                        // by the shell, if one runs
+        if (tellShell("reload", &said, 3000) == Told::Answered && said.startsWith("error")) note_->setText(said);
         Theme::current() = Theme::from(Config::load("desktop").value);
         qApp->setPalette(Theme::current().palette()); qApp->setFont(Theme::current().font());
     }

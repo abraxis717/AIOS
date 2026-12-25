@@ -9,7 +9,8 @@ struct DesktopEntry {
 };
 class Applications {
 public:
-    static Applications &get();
+    static Applications &get();              // as last read; reads them the first time
+    static Applications &fresh();            // reads them now
     void rescan();
     const DesktopEntry *find(const QString &id) const;
     QList<const DesktopEntry *> visible() const;                      // by name
@@ -21,4 +22,5 @@ public:
     static QStringList command(const DesktopEntry &);                 // Exec without field codes
 private:
     QHash<QString, DesktopEntry> all_;
+    bool read_ = false;
 };

@@ -57,6 +57,11 @@ ChatWindow::ChatWindow() : adapter_(new ChatAdapter({}, this)) {
     connect(adapter_, &ChatAdapter::stopped, this, [this] { over("[stopped]"); status("Stopped"); });
     connect(adapter_, &ChatAdapter::failed, this, [this](const QString &why) { over("[" + why + "]"); status("Failed: " + why); });
     connect(adapter_, &ChatAdapter::tested, this, [this](bool ok, const QString &what) { status((ok ? "Connected: " : "Not connected: ") + what); });
+    // A blinking caret wakes this program and the X server for as long as it is there.
+    blink_ = QApplication::cursorFlashTime();
+    rest_.setSingleShot(true); rest_.setInterval(10000);
+    connect(&rest_, &QTimer::timeout, this, [] { QApplication::setCursorFlashTime(0); });
+    rest_.start();
     read();
     resize(at(config_, "window.width").toInt(), at(config_, "window.height").toInt());
     input_->setFocus();
@@ -117,6 +122,10 @@ void ChatWindow::keep() {
     else QFile::setPermissions(file_, QFile::ReadOwner | QFile::WriteOwner);
 }
 bool ChatWindow::eventFilter(QObject *o, QEvent *e) {
+    if (o == input_ && (e->type() == QEvent::KeyPress || e->type() == QEvent::FocusIn)) {
+        if (QApplication::cursorFlashTime() != blink_) QApplication::setCursorFlashTime(blink_);
+        rest_.start();
+    }
     if (o == input_ && e->type() == QEvent::KeyPress) {
         const auto *k = static_cast<QKeyEvent *>(e);
         if (k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) {

@@ -37,6 +37,23 @@ void aios_profile_defaults(aios_profile *);
 int aios_profile_parse(const char *text,size_t length,aios_profile *,char *error,size_t error_size);
 int aios_profile_load(const char *path,aios_profile *,char *error,size_t error_size);
 
+/* How the instance uses the host within those limits. Values that a profile does
+ * not name keep the defaults, also for aios_instance_open. */
+typedef struct {
+    uint32_t size;                     /* sizeof(aios_tuning); set by the defaults */
+    uint32_t pressure_events;          /* 1: listen to the kernel's memory stalls, if it offers that */
+    uint64_t spin_ns;                  /* aios_pool_set_spin; 0: a worker without work sleeps at once */
+    uint64_t idle_interval_ns;         /* between samples while nothing executes; 0: as usual */
+    uint64_t watch_ns;                 /* shortest time between looks at available memory; 0: none */
+    uint64_t trim_after_ns;            /* without allocations, until free pages go back; 0: never */
+} aios_tuning;
+void aios_tuning_defaults(aios_tuning *);
+/* aios_profile_parse and aios_profile_load that take both parts. Without tuning, as
+ * the shorter calls, its settings are checked and dropped. */
+int aios_profile_parse_tuned(const char *text,size_t length,aios_profile *,aios_tuning *,
+                             char *error,size_t error_size);
+int aios_profile_load_tuned(const char *path,aios_profile *,aios_tuning *,char *error,size_t error_size);
+
 typedef struct aios_instance aios_instance;
 typedef struct {
     const aios_platform *platform;     /* these two live as long as the instance */
@@ -57,6 +74,8 @@ typedef struct {
 /* All or nothing, except diagnostics: without a runtime directory the instance
  * runs undiagnosed. Capacity appears with the first two samples. */
 int aios_instance_open(const aios_profile *,aios_instance **);
+/* NULL: the defaults. */
+int aios_instance_open_tuned(const aios_profile *,const aios_tuning *,aios_instance **);
 /* Until contexts may be admitted, which takes two measurements of the host.
  * AIOS_BUSY: not within the time; the host may be short of memory. */
 int aios_instance_wait(aios_instance *,uint64_t timeout_ns);

@@ -1,10 +1,12 @@
 /* Asynchronous requests and the pool's other execution modes, one behaviour at a
    time. Callbacks block on gates, so every state looked at is forced. */
+#define _POSIX_C_SOURCE 200809L
 #include "support/aios_test.h"
 #include "support/test_rig.h"
 #include "aios/async.h"
 #include <pthread.h>
 #include <string.h>
+#include <time.h>
 
 typedef struct {
     atomic_uint entered,open;      /* runs begun; runs allowed to leave */
@@ -517,6 +519,76 @@ static void test_spin(void) {
     t.user=&j;CHECK(aios_pool_submit(g.pool,&t,&id)==AIOS_OK);
     rig_finish(&g);rig_shut(&g);
 }
+/* Work that never comes while the worker looks for it is looked for ever less. */
+static void test_spin_backoff(void) {
+    rig g;rig_config c=config(1,1);
+    rig_open(&g,&c);rig_capacity(&g,1);
+    CHECK(aios_pool_set_spin(g.pool,1000)==AIOS_OK);
+    job j=open_job();
+    aios_task t=rig_task(&g,0,job_run,&j);aios_task_id id;
+    aios_pool_direct_stats d;
+    rig_wait_parked(&g);
+    for(int i=0;i<375;i++) {
+        CHECK(aios_pool_submit(g.pool,&t,&id)==AIOS_OK);
+        CHECK(aios_pool_wait(g.pool,id,AIOS_WAIT_FOREVER)==AIOS_OK);
+        rig_wait_parked(&g);
+    }
+    CHECK(aios_pool_get_direct_stats(g.pool,&d)==AIOS_OK);
+    CHECK(d.spins==9 && !d.spin_hits);              /* 1+1+3+7+15+31+63+127+127 */
+    CHECK(aios_pool_set_spin(g.pool,1000)==AIOS_OK);              /* starts afresh */
+    CHECK(aios_pool_submit(g.pool,&t,&id)==AIOS_OK);
+    CHECK(aios_pool_wait(g.pool,id,AIOS_WAIT_FOREVER)==AIOS_OK);
+    rig_wait_parked(&g);
+    CHECK(aios_pool_get_direct_stats(g.pool,&d)==AIOS_OK && d.spins==10);
+    rig_finish(&g);rig_shut(&g);
+}
+/* The pool takes its mutex the way it is told to, also while its workers run. */
+static atomic_uint taken;
+static int counting_lock(void *context,void *mutex) {
+    atomic_fetch_add(&taken,1);
+    return aios_posix_lock_briefly(context,mutex);
+}
+static void test_lock(void) {
+    rig g;rig_config c=config(2,2);
+    rig_open(&g,&c);rig_capacity(&g,c.lanes);
+    CHECK(aios_pool_set_lock(NULL,counting_lock)==AIOS_INVALID);
+    job j=open_job();
+    aios_task t=rig_task(&g,0,job_run,&j);aios_task_id id;
+    static const aios_pool_lock ways[]={counting_lock,aios_posix_lock_briefly,NULL};
+    for(int i=0;i<300;i++) {
+        CHECK(aios_pool_set_lock(g.pool,ways[i%3])==AIOS_OK);
+        CHECK(aios_pool_submit(g.pool,&t,&id)==AIOS_OK);
+        CHECK(aios_pool_wait(g.pool,id,AIOS_WAIT_FOREVER)==AIOS_OK);
+    }
+    CHECK(atomic_load(&j.entered)==300);
+    rig_wait_parked(&g);
+    /* NULL has brought back the platform's own: nothing is counted any more. */
+    unsigned before=atomic_load(&taken);
+    CHECK(before>=200);                       /* two calls at least in each of its rounds */
+    CHECK(aios_pool_submit(g.pool,&t,&id)==AIOS_OK);
+    CHECK(aios_pool_wait(g.pool,id,AIOS_WAIT_FOREVER)==AIOS_OK && atomic_load(&taken)==before);
+    rig_finish(&g);rig_shut(&g);
+}
+/* Somebody else holds the mutex for longer than the brief look: it sleeps, and gets it. */
+static atomic_int held;
+static void *hold(void *mutex) {
+    struct timespec t={0,3000000};
+    MUST(pthread_mutex_lock(mutex)==0);atomic_store(&held,1);
+    nanosleep(&t,NULL);
+    atomic_store(&held,0);MUST(pthread_mutex_unlock(mutex)==0);
+    return NULL;
+}
+static void test_lock_briefly(void) {
+    aios_platform p;void *m=NULL;pthread_t other;
+    CHECK(aios_posix_platform(&p)==AIOS_OK && p.mutex_create(p.context,&m)==0);
+    CHECK(aios_posix_lock_briefly(p.context,m)==0 && p.mutex_unlock(p.context,m)==0);
+    MUST(pthread_create(&other,NULL,hold,m)==0);
+    AWAIT(atomic_load(&held));
+    CHECK(aios_posix_lock_briefly(p.context,m)==0);
+    CHECK(!atomic_load(&held) && p.mutex_unlock(p.context,m)==0);
+    MUST(pthread_join(other,NULL)==0);
+    p.mutex_destroy(p.context,m);
+}
 int main(void) {
     test_arguments();
     test_completion();
@@ -531,6 +603,9 @@ int main(void) {
     test_parked_tasks();
     test_execute();
     test_spin();
+    test_spin_backoff();
+    test_lock();
+    test_lock_briefly();
     SUITE_END("async");
     return 0;
 }

@@ -24,6 +24,11 @@ order ([`aios/instance.h`](../include/aios/instance.h)).
 | `memory.warning_available_mib`, `.critical_available_mib` | off | below: fewer lanes; none |
 | `cpu.reserved_cores`, `.cores_per_lane` | 0, 0.25 | processors left alone; needed per lane |
 | `sampling.interval_ms`, `.validity_ms`, `.recovery_samples` | 500, 2000, 2 | measuring the host |
+| `execution.spin_us` | 20 | how long a worker without work looks for more before it sleeps, at most; 0: not at all |
+| `sampling.idle_interval_ms` | 1000 | measuring interval while nothing runs, at most half the validity; 0: as usual |
+| `sampling.watch_ms` | 5 | shortest time between two looks at the available memory; 0: none |
+| `sampling.pressure_events` | `true` | also listen to the kernel's notice of memory stalls, where it offers that |
+| `memory.trim_after_ms` | 5000 | without an allocation for so long, free pages go back; 0: never |
 | `diagnostics` | `true` | serve snapshots |
 
 What is absent keeps its default. An unknown name, a number out of range or a

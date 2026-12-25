@@ -1,9 +1,13 @@
-# They are for building the image only, this one included.
+# They are for building the image only, this one included. By now the kernel and the
+# microcode are in the files that the boot loader reads; second copies serve nobody.
+# The identity that nvme-cli makes up when it is installed would be the same on every computer
+# (nvme makes one up again when it needs one), and like the cache of ldconfig, which knows
+# inode numbers, different in every image that is built from the same source.
 [Trigger]
 Operation = Install
 Type = Package
 Target = *
 [Action]
-Description = Removing the hooks of the image build...
+Description = Removing what only the image build needs...
 When = PostTransaction
-Exec = /bin/sh -c "rm -f /etc/pacman.d/hooks/10-aios-mirrors.hook /etc/pacman.d/hooks/zz-aios-remove-build-hooks.hook"
+Exec = /bin/sh -c "rm -f /etc/pacman.d/hooks/10-aios-mirrors.hook /etc/pacman.d/hooks/zz-aios-remove-build-hooks.hook; rm -rf /usr/lib/modules/*/vmlinuz /usr/lib/firmware/intel-ucode /usr/lib/firmware/amd-ucode /etc/nvme/hostid /etc/nvme/hostnqn /var/cache/ldconfig/aux-cache"

@@ -119,14 +119,49 @@ void X11::whenKeyboardIsFree(std::function<void()> then) {
     });
     timer->start(20);
 }
-void X11::place(QWidget *w, const char *name, const char *type) {
-    const xcb_window_t id = xcb_window_t(w->winId());
+WId X11::sheet(const char *title, const QColor &colour) {
+    const auto *s = xcb_setup_roots_iterator(xcb_get_setup(c)).data;
+    const auto r = own(xcb_alloc_color_reply(c, xcb_alloc_color(c, s->default_colormap, quint16(colour.red() * 257), quint16(colour.green() * 257), quint16(colour.blue() * 257)), nullptr));
+    const quint32 v[] = {r ? r->pixel : s->black_pixel, XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_FOCUS_CHANGE};
+    const xcb_window_t w = xcb_generate_id(c);
+    xcb_create_window(c, XCB_COPY_FROM_PARENT, w, root, 0, 0, 1, 1, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT, XCB_COPY_FROM_PARENT, XCB_CW_BACK_PIXEL | XCB_CW_EVENT_MASK, v);
+    for (const char *n : {"WM_NAME", "_NET_WM_NAME"}) xcb_change_property(c, XCB_PROP_MODE_REPLACE, w, atom(n), *n == 'W' ? xcb_atom_t(XCB_ATOM_STRING) : atom("UTF8_STRING"), 8, quint32(strlen(title)), title);
+    const quint32 hints[9] = {1, 1};         // wants the keyboard
+    xcb_change_property(c, XCB_PROP_MODE_REPLACE, w, atom("WM_HINTS"), atom("WM_HINTS"), 32, 9, hints);
+    const xcb_atom_t takes = atom("WM_TAKE_FOCUS");      // and wants to hear when it is given
+    xcb_change_property(c, XCB_PROP_MODE_REPLACE, w, atom("WM_PROTOCOLS"), XCB_ATOM_ATOM, 32, 1, &takes);
+    return w;
+}
+void X11::cover(WId w) {
+    const auto g = own(xcb_get_geometry_reply(c, xcb_get_geometry(c, root), nullptr));
+    if (!g) return;
+    const quint32 v[] = {0, 0, g->width, g->height};
+    const quint32 hints[18] = {1 | 2 | 4 | 8, 0, 0, g->width, g->height};       // position and size as asked for
+    xcb_change_property(c, XCB_PROP_MODE_REPLACE, xcb_window_t(w), atom("WM_NORMAL_HINTS"), atom("WM_SIZE_HINTS"), 32, 18, hints);
+    xcb_configure_window(c, xcb_window_t(w), XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, v);
+    xcb_flush(c);
+}
+void X11::map(WId w) { xcb_map_window(c, xcb_window_t(w)); xcb_flush(c); }
+void X11::destroy(WId w) { if (outer_ == w) outer_ = 0; xcb_destroy_window(c, xcb_window_t(w)); xcb_flush(c); }
+void X11::place(WId w, const char *name, const char *type) {
+    const xcb_window_t id = xcb_window_t(w);
     const QByteArray both = QByteArray(name) + '\0' + name + '\0';
     xcb_change_property(c, XCB_PROP_MODE_REPLACE, id, atom("WM_CLASS"), XCB_ATOM_STRING, 8, quint32(both.size()), both.constData());
     const xcb_atom_t kind = atom(QByteArray("_NET_WM_WINDOW_TYPE_").append(type).constData());
     xcb_change_property(c, XCB_PROP_MODE_REPLACE, id, atom("_NET_WM_WINDOW_TYPE"), XCB_ATOM_ATOM, 32, 1, &kind);
     const xcb_atom_t states[] = {atom("_NET_WM_STATE_SKIP_TASKBAR"), atom("_NET_WM_STATE_SKIP_PAGER"), atom("_NET_WM_STATE_ABOVE")};
     xcb_change_property(c, XCB_PROP_MODE_REPLACE, id, atom("_NET_WM_STATE"), XCB_ATOM_ATOM, 32, strcmp(type, "NORMAL") ? 2 : 3, states);
+}
+void X11::passKeyboard(WId from, WId to) { outer_ = xcb_window_t(from); inner_ = xcb_window_t(to); given_.reset(); }
+// With the time at which the window manager gave it, not the present one: the server ignores
+// requests older than the last, and the window manager may just be giving it to a new window.
+void X11::passOn() {
+    if (!given_) return;
+    xcb_grab_server(c);                      // nobody takes it between the question and the answer
+    const auto r = own(xcb_get_input_focus_reply(c, xcb_get_input_focus(c), nullptr));
+    if (r && r->focus == outer_) xcb_set_input_focus(c, XCB_INPUT_FOCUS_PARENT, inner_, *given_);
+    xcb_ungrab_server(c);
+    xcb_flush(c);
 }
 void X11::reserveBottom(QWidget *w, int height) {
     quint32 v[12] = {};
@@ -150,8 +185,24 @@ bool X11::nativeEventFilter(const QByteArray &type, void *message, qintptr *) {
     }
     case XCB_CLIENT_MESSAGE: {
         const auto *m = reinterpret_cast<const xcb_client_message_event_t *>(e);
+        if (outer_ && m->window == outer_ && m->type == atom("WM_PROTOCOLS") && m->data.data32[0] == atom("WM_TAKE_FOCUS")) { given_ = m->data.data32[1]; passOn(); return true; }
         if (tray_ && m->window == tray_->owner_ && m->type == atom("_NET_SYSTEM_TRAY_OPCODE") && m->data.data32[1] == 0) { tray_->dock(m->data.data32[2]); return true; }
         break;
+    }
+    case XCB_BUTTON_PRESS: {
+        const auto *b = reinterpret_cast<const xcb_button_press_event_t *>(e);
+        if (outer_ && b->event == outer_) { emit pressed(outer_, b->detail); return true; }
+        break;
+    }
+    case XCB_FOCUS_IN: {
+        const auto *f = reinterpret_cast<const xcb_focus_in_event_t *>(e);
+        if (!outer_ || f->event != outer_) break;
+        // The sheet also hears of what happens inside it and of grabs. Only when it is given
+        // the keyboard itself, and still has it, is that passed on.
+        const bool itself = f->detail == XCB_NOTIFY_DETAIL_ANCESTOR || f->detail == XCB_NOTIFY_DETAIL_INFERIOR || f->detail == XCB_NOTIFY_DETAIL_NONLINEAR;
+        if (!itself || f->mode == XCB_NOTIFY_MODE_GRAB || f->mode == XCB_NOTIFY_MODE_UNGRAB) return true;
+        passOn();
+        return true;
     }
     case XCB_DESTROY_NOTIFY: if (tray_) tray_->gone(reinterpret_cast<const xcb_destroy_notify_event_t *>(e)->window); break;
     case XCB_REPARENT_NOTIFY: {

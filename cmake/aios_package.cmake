@@ -6,7 +6,7 @@ set(AIOS_ABI 1)   # AIOS_ABI_VERSION in include/aios/api.h
 set(AIOS_ALL_SOURCES ${AIOS_CORE_SOURCES}
   src/platform/posix/platform_posix.c src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c
   src/platform/common/host_math.c src/platform/common/host_source.c
-  src/platform/linux/linux_parse.c src/platform/linux/linux_host.c
+  src/platform/linux/linux_parse.c src/platform/linux/linux_host.c src/platform/linux/linux_notify.c
   src/service/version.c src/service/json.c src/service/profile.c src/service/diagnostics.c src/service/instance.c)
 
 add_library(aios_shared SHARED ${AIOS_ALL_SOURCES})
@@ -44,11 +44,20 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/AIOSConfig.cmake ${CMAKE_CURRENT_BINAR
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/aios.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig COMPONENT devel)
 install(DIRECTORY include/aios DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT devel FILES_MATCHING PATTERN "*.h")
 install(TARGETS aiosctl DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT tools)
-install(PROGRAMS tools/aios-run tools/aios-usb-write tools/aios-persist DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT tools)
+# The soak, for aios-qualify.
+add_executable(aios_soak_installed benchmarks/soak.c)
+target_link_libraries(aios_soak_installed PRIVATE aios_shared Threads::Threads)
+target_compile_options(aios_soak_installed PRIVATE ${AIOS_WARNINGS})
+set_target_properties(aios_soak_installed PROPERTIES OUTPUT_NAME aios-soak)
+install(TARGETS aios_soak_installed DESTINATION lib/aios COMPONENT tools)
+install(PROGRAMS tools/aios-run tools/aios-usb-write tools/aios-persist tools/aios-qualify DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT tools)
 install(DIRECTORY config/profiles DESTINATION ${CMAKE_INSTALL_DATADIR}/aios COMPONENT tools FILES_MATCHING PATTERN "*.json")
 install(FILES config/schemas/runtime.schema.json DESTINATION ${CMAKE_INSTALL_DATADIR}/aios/schemas COMPONENT tools)
 
 if(BUILD_TESTING)
+  add_executable(aios_profiles benchmarks/profiles.c)
+  target_link_libraries(aios_profiles PRIVATE aios_shared Threads::Threads)
+  target_compile_options(aios_profiles PRIVATE ${AIOS_WARNINGS})
   add_executable(test_service tests/test_service.c src/service/json.c)
   target_include_directories(test_service PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/src/service)
   target_link_libraries(test_service PRIVATE aios_shared Threads::Threads)
@@ -60,5 +69,37 @@ if(BUILD_TESTING)
     -DLIB=$<TARGET_FILE:aios_shared> -DNM=${CMAKE_NM} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi_exports.cmake)
   add_test(NAME aiosctl COMMAND ${CMAKE_COMMAND} -DCTL=$<TARGET_FILE:aiosctl> -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/aiosctl_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/aiosctl_check.cmake)
+  # The Python binding and the integration example, as programs of their own.
+  add_executable(aios_example_integration examples/integration/main.c)
+  target_link_libraries(aios_example_integration PRIVATE aios_shared)
+  target_compile_options(aios_example_integration PRIVATE ${AIOS_WARNINGS})
+  add_test(NAME example_integration COMMAND aios_example_integration $<TARGET_FILE:aios_shared>)
+  find_package(Python3 3.9 COMPONENTS Interpreter)
+  if(Python3_FOUND)
+    add_library(aios_python_native MODULE tests/python_native.c)
+    target_include_directories(aios_python_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_compile_options(aios_python_native PRIVATE ${AIOS_WARNINGS})
+    add_test(NAME python COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_python.py
+      $<TARGET_FILE:aios_shared> $<TARGET_FILE:aios_python_native>)
+    # An instrumented library needs its runtime in the interpreter first, and the
+    # interpreter itself keeps memory until it ends.
+    if(CMAKE_C_FLAGS MATCHES "fsanitize=(address|thread)")
+      if(CMAKE_MATCH_1 STREQUAL "address")
+        set(preload asan)
+      else()
+        set(preload tsan)
+      endif()
+      # Clang has its own under a name of its own; it answers with GCC's as well, which
+      # lacks what Clang calls. A name without a directory means that there is none.
+      foreach(name clang_rt.${preload}-${CMAKE_SYSTEM_PROCESSOR} clang_rt.${preload} ${preload})
+        execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=lib${name}.so
+          OUTPUT_VARIABLE runtime OUTPUT_STRIP_TRAILING_WHITESPACE)
+        if(IS_ABSOLUTE "${runtime}")
+          break()
+        endif()
+      endforeach()
+      set_tests_properties(python PROPERTIES ENVIRONMENT "LD_PRELOAD=${runtime};ASAN_OPTIONS=detect_leaks=0")
+    endif()
+  endif()
   add_test(NAME tools COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools_check.sh ${CMAKE_CURRENT_BINARY_DIR}/tools_test)
 endif()

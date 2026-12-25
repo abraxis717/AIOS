@@ -1,11 +1,9 @@
 #include "telemetry.h"
+#include "../config/local.h"
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
-#include <QLocalSocket>
 #include <algorithm>
-#include <memory>
-#include <utility>
 
 namespace aios {
 Telemetry &Telemetry::get() { static Telemetry t; return t; }
@@ -50,20 +48,12 @@ void Telemetry::measure() {
     const QStringList sockets = d.entryList({"*.sock"}, QDir::System, QDir::Name).mid(0, 16);
     waiting_ = 1;
     for (const QString &name : sockets) {
-        auto *s = new QLocalSocket(this);
         waiting_++;
-        auto over = std::make_shared<bool>(false);       // both signals can come
-        auto done = [this, s, over] {
-            if (std::exchange(*over, true)) return;
-            const QJsonObject o = QJsonDocument::fromJson(s->readAll()).object();
+        localRead(d.filePath(name), 1000, this, [this](bool, const QByteArray &all) {
+            const QJsonObject o = QJsonDocument::fromJson(all).object();
             if (o["format"].toInt() == 1) next_.instances << o;
-            s->disconnect(this); s->deleteLater();
             finish();
-        };
-        connect(s, &QLocalSocket::disconnected, this, done);
-        connect(s, &QLocalSocket::errorOccurred, this, done, Qt::QueuedConnection);
-        QTimer::singleShot(1000, s, [s] { s->abort(); emit s->errorOccurred(QLocalSocket::SocketTimeoutError); });
-        s->connectToServer(d.filePath(name));
+        });
     }
     finish();
 }

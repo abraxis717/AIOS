@@ -86,6 +86,22 @@ For everybody: replace `/usr/share/aios/desktop/start-logo.png`. For another nam
 What the computer is, and what the kernel and running AIOS instances report. It changes
 nothing. What cannot be read says "not reported" instead of a guess.
 
+## What it costs
+
+On a virtual display of 1024 by 768 the shell has a proportional share of 29 MiB of memory
+and the whole session with its X server 89 MiB. While nobody touches it, nothing is painted
+and the shell does not run at all; the clock wakes it when it has something new to show. Some
+parts exist only while they are used:
+
+- Metro and its widgets are made when Metro opens and given back one second after it closes.
+  Until it closes there is one measurement every two seconds for all widgets together, and none
+  for a widget that cannot be seen.
+- The background is painted by the X server, from one color; no picture of the screen is kept.
+- Settings, System Properties and the chat window are programs of their own, gone when closed.
+- The network code of the chat window is loaded with the first message.
+
+[optimization/desktop.md](optimization/desktop.md) has the measurements and how to repeat them.
+
 ## When something is wrong
 
 A file with a mistake is never used in part. The last version that worked stays in force, and a

@@ -157,6 +157,7 @@ static void churn(void) {
     aios_async_config a;memset(&a,0,sizeof(a));a.capacity=CAPACITY;
     CHECK(aios_async_create(&g.ops,&a,g.pool,&s)==AIOS_OK);
     CHECK(aios_pool_set_spin(g.pool,5000)==AIOS_OK);
+    CHECK(aios_pool_set_lock(g.pool,aios_posix_lock_briefly)==AIOS_OK);
     pthread_t producer[PRODUCERS],consumer[2],other[2];
     atomic_store(&producing,PRODUCERS);atomic_store(&consuming,2);
     for(uintptr_t i=0;i<2;i++)MUST(pthread_create(&consumer[i],NULL,consume,(void*)i)==0);

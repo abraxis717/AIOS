@@ -1,6 +1,6 @@
 # The desktop. It does not link the runtime: it reads what running instances serve.
 pkgname=aios-desktop
-pkgver=0.7.0
+pkgver=0.8.0
 pkgrel=1
 pkgdesc='Desktop with a shell, a relief style, a launcher and a chat window for a local service'
 arch=(x86_64)
@@ -14,6 +14,7 @@ optdepends=('aios-runtime: its version in System Properties'
             'pcmanfm-qt: files' 'qterminal: terminal' 'xterm: terminal if nothing else starts'
             'pavucontrol-qt: sound' 'networkmanager: network settings with nmtui'
             'adwaita-icon-theme-legacy: icons in programs that bring none')
+backup=(etc/X11/aios-unaccelerated.conf)
 options=(!lto !debug)
 source=("aios-$pkgver.tar.gz")
 sha256sums=('SKIP')

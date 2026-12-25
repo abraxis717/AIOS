@@ -44,6 +44,12 @@ public:
     static QStringList backups();
     static bool restore(const QString &backup, QString *error);
     static bool restoreLastGood(const QString &domain, QString *error);
+    // Named sets of values that belong together, from the package. use() writes them into the
+    // user's files after a backup; leave() removes those that still are as the set had them.
+    static QStringList presets();
+    static QString describePreset(const QString &name);
+    static bool usePreset(const QString &name, QString *kept, QString *error);
+    static bool leavePreset(const QString &name, QStringList *own, QString *error);
     // Moves the user's file away into a backup. Other files are not touched.
     static bool reset(const QString &domain, QString *kept, QString *error);
 };

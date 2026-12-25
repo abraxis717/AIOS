@@ -84,7 +84,8 @@ private:
     QStackedWidget *stack_ = nullptr;
     QList<TileArea *> pages_;
     QList<aios::ReliefButton *> tabs_;
-    QString category_;
-    int page_ = 0;
+    // Where one was. Kept although the window is not.
+    static inline QString category_;
+    static inline int page_ = 0;
     QTimer timer_, leave_; QElapsedTimer clock_;
 };

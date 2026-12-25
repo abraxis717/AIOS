@@ -66,7 +66,8 @@ drones. The three are independent.
   linearizable. No lock is held while a callback of the application runs, nor
   during operations of the host on memory.
 - Lock order: async, exchange, port, directory, authority, registry, memory,
-  ledger, pool. The control service takes none of them while holding its own.
+  ledger, pool. The control service takes none of them while holding its own. The pool's
+  lock is the innermost: ticket calls that the pool makes happen without it.
 - A context has *pins*, for what the application must finish first (running tasks,
   pinned blocks), and *holds*, for what the runtime gives back itself. Retirement
   refuses while there are pins, and then releases the holds.
@@ -100,8 +101,8 @@ drones. The three are independent.
   held back.
 - The library owns no application state and no accelerator lanes.
 - Deferred: transport between processes, durable state, moving blocks to undo
-  fragmentation, hot replacement of an adapter, NUMA placement, other callers
-  than C and C++.
+  fragmentation, hot replacement of an adapter, NUMA placement, work on accelerators
+  ([what exists for it](abi-contracts.md)).
 - `state_bytes_per_drone` is a policy estimate. A context counts for the larger of
   the estimate and its actual budget, so set the estimate low when budgets are used.
 - Handles protect against mistakes, not against hostile code in the same process.

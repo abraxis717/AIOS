@@ -88,6 +88,34 @@ typedef struct {
     uint32_t phase,lanes;
 } aios_control_stats;
 int aios_control_get_stats(aios_control *,aios_control_stats *);
+
+/* How the service spends the time between samples. Zero or NULL turns each part
+ * off, and all of them are off after aios_control_create. */
+typedef struct {
+    /* While nothing executes and nothing is contracted, samples are only this
+       frequent. Longer than interval_ns, well below the validity of a sample. */
+    uint64_t idle_interval_ns;
+    /* Once no block of the arena has been allocated for this long, its free pages
+       go back to the host, if there are at least trim_bytes of them. */
+    uint64_t trim_after_ns,trim_bytes;
+    /* A cheap question between samples, asked by the servicing thread (not in
+       aios_control_step): has something become worse than the latest sample said?
+       1: sample now. 0: no. *next_ns: when to ask again at the latest. Anything
+       else: it cannot be told, which is no evidence of health; a sample is taken
+       and the question asked again after the interval. */
+    int (*look)(void *source,uint64_t *next_ns);
+    void *source;
+} aios_control_pace;
+/* Takes effect at once. NULL: everything off. */
+int aios_control_set_pace(aios_control *,const aios_control_pace *);
+typedef struct {
+    uint64_t looks,alarms;                  /* questions, and those answered with 1 */
+    uint64_t blind;                         /* those that could not be answered */
+    uint64_t stretched;                     /* intervals prolonged for lack of work */
+    uint64_t idle_trims,idle_trimmed_bytes; /* pages given back for lack of work */
+    aios_control_latency looking;           /* in look */
+} aios_control_pace_stats;
+int aios_control_get_pace_stats(aios_control *,aios_control_pace_stats *);
 /* Stops and joins the thread. Publishes nothing: the grant in force lasts until
  * it expires, so accepted work may still drain. */
 int aios_control_destroy(aios_control *);

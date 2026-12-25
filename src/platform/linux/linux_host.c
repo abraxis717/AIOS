@@ -2,13 +2,17 @@
 #define _GNU_SOURCE
 #include "aios/host.h"
 #include "linux_parse.h"
+#include "linux_host.h"
 #include "../common/host_math.h"
 #include <errno.h>
+#include <fcntl.h>
 #include <sched.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #define PATH_MAX_BYTES 1024
 #define TEXT_MAX_BYTES 8192
@@ -22,6 +26,12 @@ struct aios_host_sampler {
     int primed;
     uint64_t at_ns,busy,total,self_ns,group_usec;
     char quota_dir[PATH_MAX_BYTES];
+    /* What the latest sample said, and what is looked for before the next one. */
+    aios_host_watch watch;int watching,limited;
+    uint32_t level;aios_pressure pressure;
+    uint64_t read_ns,available;               /* when memory was last read, and what it was */
+    uint32_t seen;double external,capacity;
+    _Atomic uint64_t alarmed_until;           /* set by a notifier */
 };
 
 static int boot_clock(void *context,uint64_t *out) {
@@ -37,20 +47,26 @@ int aios_host_platform(aios_platform *out) {
     return rc;
 }
 
-/* 0 read, 1 absent, -1 present but unreadable or oversized. */
+/* 0 read, 1 absent, -1 present but unreadable or oversized. No stdio: a sample
+   reads a dozen small files, and its buffers cost more than the reading. */
+static int read_file(const char *path,char *text,size_t size) {
+    int f=open(path,O_RDONLY|O_CLOEXEC);
+    if(f<0)return errno==ENOENT || errno==ENOTDIR?1:-1;
+    size_t got=0;ssize_t n;
+    do {
+        n=read(f,text+got,size-1-got);
+        if(n>0)got+=(size_t)n;
+    } while(got<size-1 && (n>0 || (n<0 && errno==EINTR)));
+    int reason=errno;
+    close(f);
+    errno=reason;                /* callers distinguish a disabled signal */
+    text[got]=0;
+    return n!=0?-1:0;
+}
 static int read_text(const char *dir,const char *name,char *text,size_t size) {
     char path[PATH_MAX_BYTES*2];
     int n=snprintf(path,sizeof(path),"%s/%s",dir,name);
-    if(n<0 || (size_t)n>=sizeof(path))return -1;
-    FILE *f=fopen(path,"r");
-    if(!f)return errno==ENOENT || errno==ENOTDIR?1:-1;
-    size_t got=fread(text,1,size-1,f);
-    int bad=ferror(f) || !feof(f);
-    int reason=errno;
-    fclose(f);
-    errno=reason;                /* callers distinguish a disabled signal */
-    text[got]=0;
-    return bad?-1:0;
+    return n<0 || (size_t)n>=sizeof(path)?-1:read_file(path,text,size);
 }
 
 typedef struct {
@@ -147,7 +163,7 @@ static int read_cpu(const aios_host_sampler *s,uint64_t *busy,uint64_t *total,ui
     char path[PATH_MAX_BYTES],line[512];
     int n=snprintf(path,sizeof(path),"%s/stat",s->signal_root);
     if(n<0 || (size_t)n>=sizeof(path))return -1;
-    FILE *f=fopen(path,"r");
+    FILE *f=fopen(path,"r");                      /* as long as there are processors */
     if(!f)return -1;
     *busy=0;*total=0;*cpus=0;
     int bad=0;
@@ -182,6 +198,50 @@ int aios_host_sampler_create(const aios_platform *p,const aios_host_config *c,
     *out=s;return AIOS_OK;
 }
 
+/* Available memory, tightened by the limits in g. 0 or -1. */
+static int read_memory(const aios_host_sampler *s,const group_state *g,uint64_t *available) {
+    char text[TEXT_MAX_BYTES];uint64_t kib=0;
+    if(read_text(s->signal_root,"meminfo",text,sizeof(text))!=0 ||
+       aios_linux_parse_key(text,"MemAvailable",&kib)!=0)return -1;
+    *available=aios_host_sat_mul(kib,1024);
+    if(g->memory_limited && g->memory_headroom<*available)*available=g->memory_headroom;
+    return 0;
+}
+/* Number of floors above what is available, and the distance to the next one. */
+static uint32_t level_of(const aios_host_sampler *s,uint64_t available,uint64_t *distance) {
+    uint32_t level=0;*distance=UINT64_MAX;
+    for(int i=0;i<AIOS_HOST_FLOORS;i++) {
+        uint64_t floor=s->watch.floors[i];
+        if(available<floor)level++;
+        else if(floor && available-floor<*distance)*distance=available-floor;
+    }
+    return level;
+}
+static void read_signals(const aios_host_sampler *s,uint64_t now,group_state *g) {
+    read_pressure(s->signal_root,"pressure/memory",g);
+    read_groups(s,g);
+    if(now<atomic_load(&s->alarmed_until))worst(g,AIOS_PRESSURE_WARNING);
+}
+/* Within min_window: worse than what the latest sample said? */
+static int early(aios_host_sampler *s,uint64_t now,aios_resource_sample *out,uint32_t *signals) {
+    group_state g;memset(&g,0,sizeof(g));
+    uint64_t available,distance;
+    read_signals(s,now,&g);
+    if(g.broken || read_memory(s,&g,&available)!=0)return AIOS_BUSY;    /* the next full sample says so */
+    aios_pressure pressure=g.pressure_seen?g.pressure:AIOS_PRESSURE_NORMAL;
+    uint32_t level=level_of(s,available,&distance);
+    if(level<=s->level && severity(pressure)<=severity(s->pressure))return AIOS_BUSY;
+    aios_resource_sample r;memset(&r,0,sizeof(r));
+    r.timestamp_ns=now;r.valid_until_ns=aios_host_sat_add(now,s->validity_ns);
+    r.available_bytes=available;r.pressure=pressure;
+    r.capacity_cores=s->capacity;r.external_busy_cores=s->external;
+    r.quality=(s->seen&AIOS_HOST_SIGNAL_CPU)?AIOS_SAMPLE_FRESH:AIOS_SAMPLE_PENDING;
+    if(level>s->level)s->level=level;
+    if(severity(pressure)>severity(s->pressure))s->pressure=pressure;
+    memcpy(out,&r,sizeof(r));
+    if(signals)*signals=s->seen;
+    return AIOS_OK;
+}
 int aios_host_sampler_sample(aios_host_sampler *s,aios_resource_sample *out,
                              uint32_t *signals) {
     if(out)memset(out,0,sizeof(*out));
@@ -189,7 +249,8 @@ int aios_host_sampler_sample(aios_host_sampler *s,aios_resource_sample *out,
     if(!s || !out)return AIOS_INVALID;
     uint64_t now;
     if(s->platform.monotonic_ns(s->platform.context,&now)!=0 || !now)return AIOS_INTERNAL;
-    if(s->primed && now>=s->at_ns && now-s->at_ns<s->min_window_ns)return AIOS_BUSY;
+    if(s->primed && now>=s->at_ns && now-s->at_ns<s->min_window_ns)
+        return s->watching?early(s,now,out,signals):AIOS_BUSY;
 
     uint32_t seen=0;
     aios_resource_sample r;memset(&r,0,sizeof(r));
@@ -197,22 +258,13 @@ int aios_host_sampler_sample(aios_host_sampler *s,aios_resource_sample *out,
     r.quality=AIOS_SAMPLE_INVALID;
 
     group_state g;memset(&g,0,sizeof(g));
-    read_pressure(s->signal_root,"pressure/memory",&g);
-    read_groups(s,&g);
+    read_signals(s,now,&g);
     r.pressure=g.pressure_seen?g.pressure:AIOS_PRESSURE_NORMAL;
     if(g.pressure_seen)seen|=AIOS_HOST_SIGNAL_PRESSURE;
 
-    char text[TEXT_MAX_BYTES];uint64_t kib=0;
-    int memory_ok=read_text(s->signal_root,"meminfo",text,sizeof(text))==0 &&
-                  aios_linux_parse_key(text,"MemAvailable",&kib)==0;
-    if(memory_ok){
-        r.available_bytes=aios_host_sat_mul(kib,1024);
-        if(g.memory_limited){
-            if(g.memory_headroom<r.available_bytes)r.available_bytes=g.memory_headroom;
-            seen|=AIOS_HOST_SIGNAL_GROUP_MEMORY;
-        }
-        seen|=AIOS_HOST_SIGNAL_MEMORY;
-    }
+    char text[TEXT_MAX_BYTES];
+    int memory_ok=read_memory(s,&g,&r.available_bytes)==0;
+    if(memory_ok)seen|=AIOS_HOST_SIGNAL_MEMORY|(g.memory_limited?AIOS_HOST_SIGNAL_GROUP_MEMORY:0u);
 
     uint64_t busy=0,total=0,self_ns=0,group_usec=0;uint32_t cpus=0;
     int cpu_ok=read_cpu(s,&busy,&total,&cpus)==0;
@@ -260,9 +312,45 @@ int aios_host_sampler_sample(aios_host_sampler *s,aios_resource_sample *out,
     }
     if(memory_ok && cpu_ok && !g.broken)
         r.quality=(seen&AIOS_HOST_SIGNAL_CPU)?AIOS_SAMPLE_FRESH:AIOS_SAMPLE_PENDING;
+    uint64_t distance;
+    s->limited=g.memory_limited;s->pressure=r.pressure;s->seen=seen;
+    s->level=memory_ok?level_of(s,r.available_bytes,&distance):0;
+    s->available=r.available_bytes;s->read_ns=memory_ok?now:0;
+    s->external=r.external_busy_cores;s->capacity=r.capacity_cores;
     memcpy(out,&r,sizeof(r));
     if(signals)*signals=seen;
     return AIOS_OK;
+}
+int aios_host_sampler_watch(aios_host_sampler *s,const aios_host_watch *w) {
+    if(!s || (w && !w->min_look_ns))return AIOS_INVALID;
+    s->watching=w!=NULL;s->level=0;
+    memset(&s->watch,0,sizeof(s->watch));
+    if(!w)return AIOS_OK;
+    s->watch=*w;
+    if(!s->watch.fall_bytes_per_s)s->watch.fall_bytes_per_s=UINT64_C(8)<<30;
+    return AIOS_OK;
+}
+int aios_host_look(void *source,uint64_t *next) {
+    aios_host_sampler *s=source;
+    if(!s || !next || !s->watching)return AIOS_INVALID;
+    uint64_t available=s->available,distance,now;
+    if(s->platform.monotonic_ns(s->platform.context,&now)!=0)return AIOS_INTERNAL;
+    /* Right after a sample its figure will do. */
+    if(!s->read_ns || now<s->read_ns || now-s->read_ns>=s->watch.min_look_ns) {
+        group_state g;memset(&g,0,sizeof(g));
+        if(s->limited)read_groups(s,&g);
+        if(g.broken || read_memory(s,&g,&available)!=0)return AIOS_INTERNAL;
+    }
+    uint32_t level=level_of(s,available,&distance);
+    double wait=(double)distance/(double)s->watch.fall_bytes_per_s*1e9;
+    *next=distance==UINT64_MAX || wait>=9e18?UINT64_MAX:(uint64_t)wait;
+    if(*next<s->watch.min_look_ns)*next=s->watch.min_look_ns;
+    return level>s->level;
+}
+void aios_linux_alarm(aios_host_sampler *s,uint64_t hold_ns) {
+    uint64_t now;
+    if(s->platform.monotonic_ns(s->platform.context,&now)==0)
+        atomic_store(&s->alarmed_until,aios_host_sat_add(now,hold_ns));
 }
 int aios_host_sampler_destroy(aios_host_sampler *s) {
     if(!s)return AIOS_INVALID;

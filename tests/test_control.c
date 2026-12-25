@@ -290,11 +290,114 @@ static void threaded(void) {
     }
     rig_finish(&g);rig_shut(&g);
 }
+/* Free pages go back once nobody has allocated for a while, not before. */
+static void idle_pages(void) {
+    open_with(4*MIB);s.validity=UINT64_C(1000000000);
+    aios_control_pace p;memset(&p,0,sizeof(p));p.trim_after_ns=1000000;p.trim_bytes=MIB;
+    aios_control_pace_stats k;aios_block b;void *q;
+    CHECK(aios_control_set_pace(NULL,&p)==AIOS_INVALID && aios_control_get_pace_stats(c,NULL)==AIOS_INVALID);
+    CHECK(aios_control_set_pace(c,&(aios_control_pace){.trim_bytes=1})==AIOS_INVALID);
+    CHECK(aios_control_set_pace(c,&(aios_control_pace){.idle_interval_ns=999})==AIOS_INVALID);
+    CHECK(aios_control_set_pace(c,&p)==AIOS_OK);
+    (void)step();(void)step();(void)step();
+    CHECK(aios_memory_allocate(g.memory,g.context[0],2*MIB,0,&b,&q)==AIOS_OK);
+    memset(q,1,2*MIB);
+    CHECK(aios_memory_free(g.memory,g.context[0],b)==AIOS_OK);
+    aios_memory_stats m;
+    for(int i=0;i<5;i++)(void)step();
+    CHECK(aios_memory_get_stats(g.memory,&m)==AIOS_OK && m.retained_bytes>=2*MIB && !m.trims);
+    atomic_fetch_add(&rig_clock,p.trim_after_ns);
+    CHECK(aios_memory_allocate(g.memory,g.context[0],64,0,&b,&q)==AIOS_OK);   /* still in use */
+    (void)step();
+    CHECK(aios_control_get_pace_stats(c,&k)==AIOS_OK && !k.idle_trims);
+    atomic_fetch_add(&rig_clock,p.trim_after_ns);
+    (void)step();
+    CHECK(aios_control_get_pace_stats(c,&k)==AIOS_OK && k.idle_trims==1 && k.idle_trimmed_bytes>MIB && !k.looks);
+    CHECK(aios_memory_get_stats(g.memory,&m)==AIOS_OK && !m.retained_bytes);
+    /* Too little to be worth it. */
+    CHECK(aios_memory_free(g.memory,g.context[0],b)==AIOS_OK);
+    atomic_fetch_add(&rig_clock,p.trim_after_ns);(void)step();
+    CHECK(aios_control_get_pace_stats(c,&k)==AIOS_OK && k.idle_trims==1);
+    CHECK(aios_control_set_pace(c,NULL)==AIOS_OK);(void)step();
+    shut();
+}
+/* Looks between samples, on the service's own thread. */
+typedef struct {atomic_uint looks;atomic_int answer;_Atomic uint64_t next;} eye;
+static int glance(void *user,uint64_t *next) {
+    eye *e=user;atomic_fetch_add(&e->looks,1);
+    *next=atomic_load(&e->next);
+    return atomic_load(&e->answer);
+}
+static aios_control_pace_stats paced(void) {
+    aios_control_pace_stats k;MUST(aios_control_get_pace_stats(c,&k)==AIOS_OK);return k;
+}
+static uint64_t cycles(void){aios_control_stats t;MUST(aios_control_get_stats(c,&t)==AIOS_OK);return t.cycles;}
+static void looking(void) {
+    rig_config rc={.lanes=LANES,.contexts=8};rc.pool.queue_capacity=8;
+    atomic_store(&rig_live_clock,1);
+    rig_open(&g,&rc);healthy();requests=0;s.validity=UINT64_C(60000000000);
+    /* A sample every ten seconds: whatever comes sooner is due to the looks. */
+    aios_control_config cc={UINT64_C(10000000000),source,&s,NULL,NULL};
+    CHECK(aios_control_create(&g.ops,&cc,g.fms,&c)==AIOS_OK);
+    eye e;memset(&e,0,sizeof(e));atomic_store(&e.next,1000000);
+    aios_control_pace p;memset(&p,0,sizeof(p));p.look=glance;p.source=&e;
+    CHECK(aios_control_set_pace(c,&p)==AIOS_OK);
+    AWAIT(atomic_load(&e.looks)>=20);
+    uint64_t before=cycles();CHECK(before<=2 && paced().alarms==0);
+    atomic_store(&e.next,UINT64_C(5000000000));                     /* seldom, */
+    atomic_store(&e.answer,1);AWAIT(cycles()>before);              /* then an alarm */
+    atomic_store(&e.answer,0);
+    CHECK(paced().alarms>=1);
+    /* An alarm that no sample agrees with does not make it spin. */
+    CHECK(aios_control_destroy(c)==AIOS_OK);
+    cc.interval_ns=UINT64_C(640000000);atomic_store(&e.answer,1);
+    CHECK(aios_control_create(&g.ops,&cc,g.fms,&c)==AIOS_OK && aios_control_set_pace(c,&p)==AIOS_OK);
+    unsigned looks=atomic_load(&e.looks);uint64_t t0=rig_real_ns();
+    while(rig_real_ns()-t0<UINT64_C(300000000))rig_nap();
+    looks=atomic_load(&e.looks)-looks;
+    CHECK(looks>=1 && looks<=40);                                  /* every 10 ms at most */
+    /* What cannot be told is asked again after the next sample but one. */
+    atomic_store(&e.answer,AIOS_INTERNAL);
+    AWAIT(paced().blind>=2);
+    CHECK(paced().blind<=paced().looks && cycles()>=paced().blind);
+    CHECK(aios_control_destroy(c)==AIOS_OK);
+    atomic_store(&rig_live_clock,0);
+    rig_finish(&g);rig_shut(&g);
+}
+static int now_source(void *argument,aios_resource_sample *out) {
+    int rc=source(argument,out);
+    if(rc==AIOS_OK){out->timestamp_ns=rig_real_ns();out->valid_until_ns=out->timestamp_ns+s.validity;}
+    return rc;
+}
+/* With nothing to do samples are rare; work brings the usual interval back. */
+static void seldom(void) {
+    rig_config rc={.lanes=LANES,.contexts=8};rc.pool.queue_capacity=8;
+    atomic_store(&rig_live_clock,1);
+    rig_open(&g,&rc);healthy();requests=0;s.validity=UINT64_C(60000000000);
+    aios_control_config cc={UINT64_C(2000000),now_source,&s,NULL,NULL};
+    CHECK(aios_control_create(&g.ops,&cc,g.fms,&c)==AIOS_OK);
+    aios_control_pace p;memset(&p,0,sizeof(p));p.idle_interval_ns=UINT64_C(200000000);
+    CHECK(aios_control_set_pace(c,&p)==AIOS_OK);
+    AWAIT(paced().stretched>=2);
+    unsigned calls=atomic_load(&s.calls);uint64_t t0=rig_real_ns();
+    while(rig_real_ns()-t0<UINT64_C(500000000))rig_nap();
+    calls=atomic_load(&s.calls)-calls;
+    CHECK(calls<=5);
+    /* Not while something runs. */
+    static gate x;atomic_store(&x.entered,0);atomic_store(&x.release,0);
+    submit(0,&x);AWAIT(atomic_load(&x.entered));
+    calls=atomic_load(&s.calls);AWAIT(atomic_load(&s.calls)>calls+20);
+    atomic_store(&x.release,1);
+    CHECK(aios_control_destroy(c)==AIOS_OK);
+    atomic_store(&rig_live_clock,0);
+    rig_finish(&g);rig_shut(&g);
+}
 int main(void) {
     arguments();evidence();contraction();
     uint32_t slow=graduated(1),fast=graduated(100);
     CHECK(slow==1 && fast==1);     /* three steps either way: 4 -> 3 -> 2 -> 1 */
     exhaustion();oscillation();threaded();
+    idle_pages();looking();seldom();
     SUITE_END("control");
     return 0;
 }

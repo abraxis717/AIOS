@@ -269,6 +269,64 @@ bool Config::restore(const QString &name, QString *error) {
     for (auto it = layers.begin(); it != layers.end(); ++it) if (!writeUser(it.key(), it.value(), error)) return false;
     return true;
 }
+static QString presetFile(const QString &name) { return env("AIOS_DATA_DIR", "/usr/share/aios") + "/presets/" + name + ".json"; }
+QStringList Config::presets() {
+    QStringList l;
+    for (const QString &f : QDir(QFileInfo(presetFile("x")).path()).entryList({"*.json"}, QDir::Files, QDir::Name)) l << f.chopped(5);
+    return l;
+}
+static bool readPreset(const QString &name, QJsonObject *o, QString *error) {
+    if (!Config::presets().contains(name)) { *error = "no preset \"" + name + '"'; return false; }
+    if (!Config::read(presetFile(name), o, error)) return false;
+    for (auto it = o->begin(); it != o->end(); ++it)
+        if (it.key() != "description" && (!Config::domains().contains(it.key()) || !it->isObject())) { *error = presetFile(name) + ": unknown part " + it.key(); return false; }
+    return true;
+}
+QString Config::describePreset(const QString &name) { QJsonObject o; QString e; return readPreset(name, &o, &e) ? o["description"].toString() : e; }
+bool Config::usePreset(const QString &name, QString *kept, QString *error) {
+    QJsonObject o;
+    if (readOnly(error) || !readPreset(name, &o, error)) return false;
+    QMap<QString, QJsonObject> layers;                  // all are checked before any is replaced
+    for (const QString &d : domains()) {
+        if (!o.contains(d)) continue;
+        QJsonObject mine;
+        if (!read(userFile(d), &mine, error)) return false;
+        layers[d] = overlay(mine, o[d].toObject());
+        const QStringList p = check(d, layers[d]);
+        if (!p.isEmpty()) { *error = d + ": " + p.join('\n'); return false; }
+    }
+    QString nothing;
+    *kept = backup(&nothing);                           // empty if there were no files yet
+    for (auto it = layers.begin(); it != layers.end(); ++it) if (!writeUser(it.key(), it.value(), error)) return false;
+    return true;
+}
+bool Config::leavePreset(const QString &name, QStringList *own, QString *error) {
+    QJsonObject o;
+    if (readOnly(error) || !readPreset(name, &o, error)) return false;
+    std::function<QJsonObject(QJsonObject, const QJsonObject &, const QString &)> without = [&](QJsonObject mine, const QJsonObject &set, const QString &where) {
+        for (auto it = set.begin(); it != set.end(); ++it) {
+            const QJsonValue v = mine.value(it.key());
+            if (v.isObject() && it->isObject()) {
+                const QJsonObject rest = without(v.toObject(), it->toObject(), where + it.key() + '.');
+                if (rest.isEmpty()) mine.remove(it.key()); else mine[it.key()] = rest;
+            } else if (v == it.value()) mine.remove(it.key());
+            else if (!v.isUndefined()) *own << where + it.key();
+        }
+        return mine;
+    };
+    for (const QString &d : domains()) {
+        QJsonObject mine;
+        if (!o.contains(d)) continue;
+        if (!read(userFile(d), &mine, error)) return false;
+        if (mine.isEmpty()) continue;
+        const QJsonObject rest = without(mine, o[d].toObject(), d + '.');
+        if (rest.isEmpty() ? !QFile::remove(userFile(d)) : !writeUser(d, rest, error)) {
+            if (rest.isEmpty()) *error = userFile(d) + " cannot be removed";
+            return false;
+        }
+    }
+    return true;
+}
 bool Config::restoreLastGood(const QString &domain, QString *error) {
     QJsonObject o;
     if (!known(domain, error)) return false;

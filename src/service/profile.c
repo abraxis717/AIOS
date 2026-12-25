@@ -7,10 +7,12 @@
 #include <string.h>
 
 typedef enum {U32,U64,REAL,FLAG} kind;
+typedef struct {aios_profile p;aios_tuning t;} settings;
 static const struct field {
     const char *path;size_t at;kind kind;double low,high,unit;
 } fields[]={
-#define F(path,member,kind,low,high,unit) {path,offsetof(aios_profile,member),kind,low,high,unit}
+#define F(path,member,kind,low,high,unit) {path,offsetof(settings,p.member),kind,low,high,unit}
+#define T(path,member,kind,low,high,unit) {path,offsetof(settings,t.member),kind,low,high,unit}
     F("lanes",lanes,U32,1,64,1),
     F("contexts",contexts,U32,1,65536,1),
     F("queue.ready",queue_capacity,U32,1,1048576,1),
@@ -32,7 +34,13 @@ static const struct field {
     F("sampling.validity_ms",sample_validity_ns,U64,200,600000,1e6),
     F("sampling.recovery_samples",recovery_samples,U32,1,1000,1),
     F("diagnostics",diagnostics,FLAG,0,1,1),
+    T("execution.spin_us",spin_ns,U64,0,1000,1000),
+    T("sampling.idle_interval_ms",idle_interval_ns,U64,0,60000,1e6),
+    T("sampling.watch_ms",watch_ns,U64,0,1000,1e6),
+    T("sampling.pressure_events",pressure_events,FLAG,0,1,1),
+    T("memory.trim_after_ms",trim_after_ns,U64,0,3600000,1e6),
 #undef F
+#undef T
 };
 #define FIELDS (sizeof(fields)/sizeof(fields[0]))
 
@@ -49,6 +57,13 @@ void aios_profile_defaults(aios_profile *p) {
     p->sample_interval_ns=UINT64_C(500000000);p->sample_validity_ns=UINT64_C(2000000000);
     p->recovery_samples=2;p->diagnostics=1;
     p->reserved_cores=0;p->cores_per_lane=0.25;
+}
+void aios_tuning_defaults(aios_tuning *t) {
+    if(!t)return;
+    memset(t,0,sizeof(*t));
+    t->size=sizeof(*t);
+    t->pressure_events=1;t->spin_ns=20000;t->idle_interval_ns=UINT64_C(1000000000);
+    t->watch_ns=5000000;t->trim_after_ns=UINT64_C(5000000000);
 }
 static int complain(char *error,size_t size,int line,const char *path,const char *what) {
     if(error && size) {
@@ -70,11 +85,17 @@ static int valid_name(const char *s) {
     return n>0 && n<=32 && strspn(s,"abcdefghijklmnopqrstuvwxyz0123456789-")==n;
 }
 int aios_profile_parse(const char *text,size_t length,aios_profile *out,char *error,size_t size) {
+    return aios_profile_parse_tuned(text,length,out,NULL,error,size);
+}
+int aios_profile_parse_tuned(const char *text,size_t length,aios_profile *out,aios_tuning *tuning,
+                             char *error,size_t size) {
     if(error && size)*error=0;
-    if(!text || !out)return AIOS_INVALID;
+    if(!text || !out || (tuning && tuning->size!=sizeof(*tuning)))return AIOS_INVALID;
     json *j=aios_json_parse(text,length,error,size);
     if(!j)return AIOS_INVALID;
-    aios_profile p=*out;int rc=AIOS_OK;
+    settings s;memset(&s,0,sizeof(s));int rc=AIOS_OK;
+    s.p=*out;
+    if(tuning)s.t=*tuning;else aios_tuning_defaults(&s.t);
     if(j->type!=JSON_OBJECT)rc=complain(error,size,j->line,"profile","must be an object");
     /* Unknown names are errors, so that a typing mistake cannot pass unnoticed. */
     for(const json *a=rc==AIOS_OK?j->child:NULL;a && rc==AIOS_OK;a=a->next) {
@@ -93,18 +114,18 @@ int aios_profile_parse(const char *text,size_t length,aios_profile *out,char *er
     if(rc==AIOS_OK && (v=aios_json_get(j,"name"))) {
         if(v->type!=JSON_STRING || !valid_name(v->text))
             rc=complain(error,size,v->line,"name","must be 1 to 32 of a-z, 0-9 and -");
-        else strcpy(p.name,v->text);
+        else strcpy(s.p.name,v->text);
     }
     for(size_t i=0;i<FIELDS && rc==AIOS_OK;i++) {
         const struct field *f=&fields[i];
         if(!(v=aios_json_path(j,f->path)))continue;
-        char *at=(char*)&p+f->at,range[96];
+        char *at=(char*)&s+f->at,range[96];
         if(f->kind==FLAG) {
             if(v->type!=JSON_TRUE && v->type!=JSON_FALSE)rc=complain(error,size,v->line,f->path,"must be true or false");
             else {uint32_t b=v->type==JSON_TRUE;memcpy(at,&b,sizeof(b));}
             continue;
         }
-        (void)snprintf(range,sizeof(range),"must be a%s number from %g to %g",f->kind==REAL?"":" whole",f->low,f->high);
+        (void)snprintf(range,sizeof(range),"must be a%s number from %.15g to %.15g",f->kind==REAL?"":" whole",f->low,f->high);
         if(v->type!=JSON_NUMBER || !(v->number>=f->low && v->number<=f->high) ||
            (f->kind!=REAL && floor(v->number)<v->number)){rc=complain(error,size,v->line,f->path,range);continue;}
         double d=v->number*f->unit;
@@ -113,20 +134,28 @@ int aios_profile_parse(const char *text,size_t length,aios_profile *out,char *er
         else {uint32_t u=(uint32_t)d;memcpy(at,&u,sizeof(u));}
     }
     /* What only makes sense together. */
-    if(rc==AIOS_OK && p.sample_validity_ns<2*p.sample_interval_ns)
+    if(rc==AIOS_OK && s.p.sample_validity_ns<2*s.p.sample_interval_ns)
         rc=complain(error,size,0,"sampling.validity_ms","must be at least twice interval_ms, or work stops between samples");
-    if(rc==AIOS_OK && p.arena_bytes+p.scratch_bytes*p.lanes>p.memory_cap_bytes)
+    if(rc==AIOS_OK && s.p.arena_bytes+s.p.scratch_bytes*s.p.lanes>s.p.memory_cap_bytes)
         rc=complain(error,size,0,"memory.cap_mib","is smaller than the arena and the scratch of all lanes");
-    if(rc==AIOS_OK && p.critical_available_bytes>p.warning_available_bytes && p.warning_available_bytes)
+    if(rc==AIOS_OK && s.p.critical_available_bytes>s.p.warning_available_bytes && s.p.warning_available_bytes)
         rc=complain(error,size,0,"memory.critical_available_mib","is above warning_available_mib");
+    if(rc==AIOS_OK && aios_json_path(j,"sampling.idle_interval_ms") && s.t.idle_interval_ns &&
+       (s.t.idle_interval_ns<s.p.sample_interval_ns || s.p.sample_validity_ns<2*s.t.idle_interval_ns))
+        rc=complain(error,size,0,"sampling.idle_interval_ms","must be 0, or from interval_ms to half of validity_ms");
     aios_json_free(j);
-    if(rc==AIOS_OK)*out=p;
-    return rc;
+    if(rc!=AIOS_OK)return rc;
+    *out=s.p;
+    if(tuning)*tuning=s.t;
+    return AIOS_OK;
 }
 int aios_profile_load(const char *path,aios_profile *out,char *error,size_t size) {
+    return aios_profile_load_tuned(path,out,NULL,error,size);
+}
+int aios_profile_load_tuned(const char *path,aios_profile *out,aios_tuning *tuning,char *error,size_t size) {
     if(!path || !out)return AIOS_INVALID;
     size_t n;char *text=aios_json_read_file(path,&n,error,size);
     if(!text)return AIOS_REFUSED;
-    int rc=aios_profile_parse(text,n,out,error,size);
+    int rc=aios_profile_parse_tuned(text,n,out,tuning,error,size);
     free(text);return rc;
 }

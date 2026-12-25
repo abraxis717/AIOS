@@ -13,8 +13,13 @@ struct aios_control {
     aios_fms *fms;aios_authority *authority;aios_pool *pool;aios_memory *memory;aios_ledger *ledger;
     int threaded,stopping,poked,cycling;      /* under the lock */
     aios_control_stats stats;                 /* under the lock */
+    aios_control_pace wanted;aios_control_pace_stats paced;            /* the same */
 
     aios_control_stats work;
+    aios_control_pace pace;aios_control_pace_stats pacing;
+    uint64_t acquisitions;                    /* as of the latest cycle */
+    int executing;                            /* something ran since the one before */
+    uint64_t allocations,quiet_since;         /* no allocation since then */
     uint64_t newest;                          /* time of the latest sample published */
     uint64_t expires;                         /* of the grant in force; NEVER: none */
     uint64_t lowered;                         /* time of the lower ceiling being followed */
@@ -145,9 +150,28 @@ static void follow(aios_control *c) {
 unfinished:
     if(w->phase==AIOS_CONTROL_CONTRACTED)w->phase=AIOS_CONTROL_CONTRACTING;
 }
+/* Whether anything runs or has run, and pages that nobody has needed for a while. */
+static void rest(aios_control *c) {
+    aios_counters n;uint32_t executing=0;
+    if(aios_authority_snapshot(c->authority,NULL,&n,&executing)==AIOS_OK) {
+        c->executing=executing || n.acquisitions!=c->acquisitions;
+        c->acquisitions=n.acquisitions;
+    }
+    aios_memory_stats m;
+    if(!c->pace.trim_after_ns || !c->memory || aios_memory_get_stats(c->memory,&m)!=AIOS_OK)return;
+    uint64_t now=clock(c);
+    if(m.allocations!=c->allocations || !c->quiet_since){c->allocations=m.allocations;c->quiet_since=now;return;}
+    if(now-c->quiet_since<c->pace.trim_after_ns || now<c->quiet_since ||
+       !m.retained_bytes || m.retained_bytes<c->pace.trim_bytes)return;
+    uint64_t bytes=0;
+    (void)aios_memory_trim(c->memory,&bytes);
+    c->pacing.idle_trims++;c->pacing.idle_trimmed_bytes+=bytes;
+    c->quiet_since=now;                        /* what the host declined can wait */
+}
+/* Hands out the statistics and takes the latest settings in. */
 static int publish_stats(aios_control *c) {
     int rc=lock(c);if(rc!=AIOS_OK)return rc;
-    c->stats=c->work;
+    c->stats=c->work;c->paced=c->pacing;c->pace=c->wanted;
     return unlock(c,AIOS_OK);
 }
 static int cycle(aios_control *c) {
@@ -155,21 +179,55 @@ static int cycle(aios_control *c) {
     observe(c);
     follow(c);
     exhaustion(c);
+    rest(c);
     return publish_stats(c);
+}
+static uint64_t interval(aios_control *c) {
+    uint64_t i=c->config.interval_ns;
+    if(c->pace.idle_interval_ns<=i || c->executing || c->work.phase!=AIOS_CONTROL_STEADY)return i;
+    c->pacing.stretched++;
+    return c->pace.idle_interval_ns;
+}
+/* 1: sample now. Otherwise *next is when to look again. */
+static int look(aios_control *c,uint64_t *next) {
+    uint64_t t0=clock(c);
+    *next=c->config.interval_ns;
+    int rc=c->pace.look(c->pace.source,next);
+    record(&c->pacing.looking,t0,clock(c));
+    c->pacing.looks++;
+    if(rc==1)c->pacing.alarms++;
+    else if(rc!=0){c->pacing.blind++;*next=c->config.interval_ns;}
+    if(!*next)*next=1;
+    return rc!=0;
 }
 
 static void service(void *argument) {
     aios_control *c=argument;
+    uint64_t blind=0,alarms=0;
     for(;;) {
         if(cycle(c)!=AIOS_OK)return;
         /* Time is what the clock says, or what has been waited out if more: a
            clock that stands still must not stop the sampling. */
-        uint64_t begun=clock(c),waited=0,step=c->config.interval_ns/64+1;
+        uint64_t begun=clock(c),waited=0,step=c->config.interval_ns/64+1,length=interval(c);
+        /* A question that could not be answered waits for the next sample, which
+           says what is wrong. After an alarm there is a pause, in case the sample
+           does not agree with it. */
+        uint64_t look_at=blind!=c->pacing.blind?NEVER:alarms!=c->pacing.alarms?step:0;
+        blind=c->pacing.blind;alarms=c->pacing.alarms;
         for(;;) {
             uint64_t now=clock(c),spent=now>begun?now-begun:0;
             if(waited>spent)spent=waited;
-            if(spent>=c->config.interval_ns)break;
-            uint64_t pause=c->config.interval_ns-spent;
+            if(spent>=length)break;
+            uint64_t pause=length-spent;
+            if(c->pace.look && look_at!=NEVER) {
+                if(spent>=look_at) {
+                    uint64_t next;
+                    if(look(c,&next))break;
+                    look_at=next<NEVER-spent?spent+next:NEVER-1;
+                    continue;
+                }
+                if(look_at-spent<pause)pause=look_at-spent;
+            }
             if(c->expires!=NEVER && c->expires>now && c->expires-now<pause)pause=c->expires-now;
             /* Look at an unfinished contraction early, then ever more rarely. */
             if(c->following && step<pause){pause=step;step*=2;}
@@ -185,6 +243,23 @@ static void service(void *argument) {
             if(publish_stats(c)!=AIOS_OK)return;
         }
     }
+}
+
+int aios_control_set_pace(aios_control *c,const aios_control_pace *p) {
+    if(!c || (p && ((p->idle_interval_ns && p->idle_interval_ns<c->config.interval_ns) ||
+                    (p->trim_bytes && !p->trim_after_ns))))return AIOS_INVALID;
+    aios_control_pace none;memset(&none,0,sizeof(none));
+    int rc=lock(c);if(rc!=AIOS_OK)return rc;
+    c->wanted=p?*p:none;c->poked=1;
+    if(c->threaded && c->ops.cond_signal(c->ops.context,c->wake)!=0)rc=AIOS_INTERNAL;
+    return unlock(c,rc);
+}
+int aios_control_get_pace_stats(aios_control *c,aios_control_pace_stats *out) {
+    if(out)memset(out,0,sizeof(*out));
+    if(!c || !out)return AIOS_INVALID;
+    int rc=lock(c);if(rc!=AIOS_OK)return rc;
+    *out=c->paced;
+    return unlock(c,AIOS_OK);
 }
 
 int aios_control_step(aios_control *c) {

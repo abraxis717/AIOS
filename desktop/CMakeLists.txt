@@ -1,6 +1,6 @@
 # The AIOS desktop. A project of its own: it neither builds nor links the runtime.
 cmake_minimum_required(VERSION 3.21)
-project(AIOS_Desktop VERSION 0.7.0 LANGUAGES CXX)
+project(AIOS_Desktop VERSION 0.8.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -24,7 +24,7 @@ function(program name)
 endfunction()
 
 # Configuration: Qt Core only.
-add_library(config STATIC config/config.cpp)
+add_library(config STATIC config/config.cpp config/local.cpp config/local.h)
 target_link_libraries(config PUBLIC Qt6::Core)
 set(repository ${CMAKE_CURRENT_SOURCE_DIR}/..)
 foreach(name desktop metro chat)
@@ -34,9 +34,9 @@ foreach(name desktop metro chat)
 endforeach()
 qt_add_resources(config config_files PREFIX /aios FILES ${embedded})
 program(aios-config config/aios-config.cpp)
-target_link_libraries(aios-config PRIVATE config Qt6::Network)
+target_link_libraries(aios-config PRIVATE config)
 program(aios-shellctl config/aios-shellctl.cpp)
-target_link_libraries(aios-shellctl PRIVATE Qt6::Network)
+target_link_libraries(aios-shellctl PRIVATE config)
 
 # Drawing: relief, icons and surfaces; the Qt style; the window manager's look.
 add_library(ui STATIC ui/relief.cpp ui/icons.cpp ui/surface.cpp ui/style.cpp ui/style.h ui/surface.h)

@@ -47,6 +47,42 @@ intervals, at most seven times. `draining` and `reclaiming` in the statistics
 measure steps 3 and 5 from the publication. Recovery reuses the same workers,
 queue, contexts and memory.
 
+## Between samples
+
+CPU use can only be measured over an interval; available memory can be read at any
+moment. `aios_control_set_pace` uses that, and all of it is off unless asked for (an
+instance asks for it, see [runtime-configuration.md](runtime-configuration.md)):
+
+- **Looking.** The service reads `MemAvailable` alone, 70 to 90 µs, and takes a full
+  sample at once if a floor has been passed. How soon it looks again depends on the
+  distance to the next floor: as long as the memory would need to get there at 8 GiB/s,
+  at least `min_look_ns`. Far from a floor it never looks. A look that fails is no
+  evidence of health: a sample is taken.
+- **Notices.** Where the kernel offers pressure stall triggers, a notifier reports
+  stalls. For a window after it, the signal is at least WARNING. No notice means
+  nothing; sampling goes on as before.
+- **Idling.** While nothing executes and nothing is contracted, samples are only as
+  frequent as `idle_interval_ns`. The first submission does not wait for one.
+
+An early sample can only bring bad news. It is used when it is worse than the latest
+one, and never counts towards recovery, so looking often does not shorten hysteresis.
+None of this happens in a call of the application: authorization reads what was
+published, and nothing else.
+
+## Leaving room for the desktop
+
+The runtime takes nothing by force, so what the desktop needs is said beforehand:
+
+| For | Setting | Enforced by |
+|-----|---------|-------------|
+| Memory that stays free | `memory.host_reserve_mib`, `warning_available_mib`, `critical_available_mib` | the FMS: entitlement falls before the memory is gone |
+| Processors left alone | `cpu.reserved_cores` | the FMS: fewer lanes when others use the CPU |
+| A hard limit | `aios-run --memory 2G --cpus 4 -- program` | the kernel: a control group of your own user manager |
+
+At zero entitlement nothing of the runtime runs but the service, at its usual low cost.
+Shell, chat and window manager are ordinary processes that need no entitlement. There
+is no real-time scheduling anywhere.
+
 ## Lifetime
 
 Create after FMS, arena and pool; destroy before them (they answer `AIOS_BUSY`

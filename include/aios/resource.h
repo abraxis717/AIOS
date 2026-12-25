@@ -55,6 +55,42 @@ int aios_resource_create(aios_directory *,const aios_resource_spec *,
  * reference with every right, held by the owner. */
 int aios_resource_seal(aios_directory *,const aios_drone *caller,aios_resource,
                        aios_reference *first);
+/* --- memory that belongs to somebody else ------------------------------------
+ * A mapped file, a buffer of a driver or of another library: registered instead
+ * of copied, and from then on a resource like any other. What differs:
+ *
+ * - The runtime never writes, frees, protects, discards or moves it. The owner
+ *   keeps it readable and unchanged until release has been called, or, without
+ *   release, until the resource is gone: when aios_resource_retire answers
+ *   AIOS_OK, or afterwards aios_resource_describe answers AIOS_STALE.
+ * - It is neither in the ledger nor in the FMS budget, because the runtime could
+ *   not give it back; its effect on the host shows in the samples like everybody
+ *   else's memory. It is counted in aios_external_stats and bounded there.
+ * - Pins and references count as usual. AIOS_RESOURCE_PROTECT is not possible.
+ *
+ * release is called exactly once, by the thread that lets the last reference go or
+ * retires the resource, with no lock held. It may call anything but the retirement
+ * of a context that is being retired just then. */
+typedef struct {
+    const void *address;
+    void (*release)(void *user,const void *address,size_t bytes);      /* may be NULL: borrowed */
+    void *user;
+} aios_external;
+/* Sealed at once. first: as for aios_resource_seal. spec.alignment is checked against
+ * the address (0: none asked for). Works at zero entitlement: it allocates nothing.
+ * AIOS_REFUSED: over the limit for such memory. On anything but AIOS_OK the memory
+ * is still the caller's business and release is not called. */
+int aios_resource_adopt(aios_directory *,const aios_resource_spec *,const aios_external *,
+                        aios_resource *,aios_reference *first);
+typedef struct {
+    uint64_t limit_bytes,bytes,peak_bytes;
+    uint64_t adopted,released;             /* released: gone, whether release was called or not */
+    uint64_t refusals;                     /* for the limit */
+} aios_external_stats;
+/* No limit to begin with. What is registered already stays. */
+int aios_directory_limit_external(aios_directory *,uint64_t bytes);
+int aios_directory_get_external_stats(aios_directory *,aios_external_stats *);
+
 /* A new reference for holder (NULL: the application). AIOS_BUSY: not sealed yet,
  * or every reference is in use. AIOS_REFUSED: a right that is not granted, or
  * the resource is being retired. Allowed without entitlement: it allocates
@@ -104,7 +140,7 @@ int aios_reference_describe(aios_directory *,aios_reference,aios_resource *,aios
 typedef struct {
     /* created = destroyed + resources; acquired = released + references. */
     uint64_t created,destroyed,acquired,released,refusals;
-    uint64_t resource_bytes;       /* sealed or being built, each counted once */
+    uint64_t resource_bytes;       /* sealed or being built, each counted once; none adopted */
     uint32_t resources,references,peak_resources,peak_references,pins;
 } aios_directory_stats;
 int aios_directory_get_stats(aios_directory *,aios_directory_stats *);

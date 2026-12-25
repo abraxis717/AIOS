@@ -1,0 +1,22 @@
+{
+  "$schema": "../schemas/runtime.schema.json",
+  "format": 1,
+  "name": "high-throughput",
+  "description": "Much work at once, on a computer that is there for it: every processor, large queues, no memory given back in short pauses.",
+  "lanes": 16,
+  "contexts": 1024,
+  "queue": {"ready": 16384, "deferrable": 4096, "completions": 16384},
+  "objects": {"resources": 4096, "references": 16384, "ports": 1024},
+  "memory": {
+    "arena_mib": 512, "cap_mib": 1024, "host_reserve_mib": 2048,
+    "scratch_kib": 1024, "context_kib": 256,
+    "warning_available_mib": 3072, "critical_available_mib": 1536, "trim_after_ms": 60000
+  },
+  "cpu": {"reserved_cores": 0, "cores_per_lane": 0.9},
+  "execution": {"spin_us": 50},
+  "sampling": {
+    "interval_ms": 500, "validity_ms": 2000, "recovery_samples": 3,
+    "idle_interval_ms": 1000, "watch_ms": 5, "pressure_events": true
+  },
+  "diagnostics": true
+}

@@ -186,16 +186,72 @@ that failed without a word because its service waited for itself.
 |---|---|
 | Physical computers and USB sticks, Secure Boot, Wi-Fi, sound, real graphics cards | No hardware; [local procedure](local-qualification.md#the-live-system-on-a-real-computer) |
 | Writing a USB stick | `aios-usb-write` was run against made-up systems and files, never a device |
-| Fixed package versions (`AIOS_SNAPSHOT`) | The archive was not reachable from the development host |
+| Fixed package versions (`AIOS_SNAPSHOT`) | The archive was not reachable from the development host. S8 has [local snapshots](optimization/distribution.md) |
 | Start-up times that mean anything | The virtual machines ran without hardware virtualization |
 
-## Soak
+## S8: optimization and sustained use
 
-A longer soak of the lifecycle stress:
+The reports in [optimization/](optimization/README.md) say what changed, by how much, and what
+did not work. This section says what was checked. `sudo make qualify` does all of it but the
+runtime's own matrix and the long soaks.
 
-```sh
-AIOS_STRESS_ROUNDS=400 ./build/test_pool_stress
-```
+| Stage | Status | Evidence |
+|-------|--------|----------|
+| S8A baseline | PASS | S7's qualified commit built again; [method](optimization/README.md#method); comparing it with itself finds nothing |
+| S8B distribution | PASS | `image`, `qemu`; [report](optimization/distribution.md); built twice, byte for byte the same; archive of Arch BLOCKED, local snapshot PASS |
+| S8C desktop | PARTIAL | `desktop_session`, `desktop_soak`; [report](optimization/desktop.md); less memory, but not as much less as aimed for |
+| S8D memory | PASS | `memory*`, `fragmentation`; [report](optimization/memory.md) |
+| S8E execution | PASS | `bench` against the baseline; [report](optimization/execution.md) |
+| S8F governance | PASS | `control`, `live_*`, `core_pressure`; [report](optimization/governance.md) |
+| S8G scalability | PASS | `scale`, 1,024 contexts on 8 lanes; [report](optimization/scalability.md) |
+| S8H sustained use | PASS for what ran | `soak`, `desktop_soak`; [report](optimization/sustained.md); 8 and 24 hours NOT_TESTED |
+| S8I public ABI | PASS | `abi_exports` against the frozen list, `packages` (C, Rust, Python, integration); [contracts](abi-contracts.md) |
+| S8J consolidation | PASS | [profiles](profiles.md), images, virtual machines, `aios-qualify` |
+
+Added to the suites of S7:
+
+| Suite | Checks |
+|-------|--------|
+| `soak` | everything of the runtime at once for some seconds, balanced every half second; longer by hand |
+| `desktop_soak` | the desktop and the runtime in use together, no leftovers, no growth |
+| `core_uefi`, `core_bios` | the image without a desktop, in virtual machines |
+| `core_pressure` | memory stalls measured by the kernel itself: warning, critical, no lanes, recovery |
+| `desktop_pressure` | menu and shell while no lane may run |
+| `desktop_memory` | the session with and without the preset `low-memory` |
+
+### Results for commit `29cfcbf`
+
+`s8_environment_receipt.json` has the digests of packages, images and pictures, and what every stage
+came to: all passed, 1,755 checks besides the runtime's own suites. `s8_runtime_receipt.json` has the
+matrix of the runtime: 51 of 51 suites with GCC and Clang, release and debug, GCC's address, undefined
+and thread sanitizers, and Valgrind. It says `PARTIAL` because the development host has no Clang
+sanitizers; GitHub has them and passed all of it on Ubuntu 24.04 and Arch with the same source digest
+(`0c0d7967…`).
+
+Later commits change documentation and receipts only. The figures of the runtime (benchmarks,
+governance, scalability) were taken with `b0849f9` and its soak ran with `f08c522`: no file
+of `src/` or `include/` has changed since.
+
+| Measurement | S7, measured again | S8 | |
+|---|---:|---:|---|
+| Image | 1,633,009,664 B | 959,787,008 B | [distribution](optimization/distribution.md) |
+| — without a desktop | | 690,302,976 B | |
+| Shortage of memory → fewer lanes, p50 / max | 39.9 / 94.3 ms | 2.1 / 5.2 ms | [governance](optimization/governance.md) |
+| Tasks of 1 µs on 4 lanes, each | 1,418 ns | 974 ns | [execution](optimization/execution.md) |
+| Admission beside 1,023 contexts, p50 | 725 ns | 238 ns | |
+| Refused allocations, worst trace | 33,110 | 0 | [memory](optimization/memory.md) |
+| Programs of the graphical session, PSS | 80.1 MiB | 73.6 MiB | [desktop](optimization/desktop.md) |
+| Runtime with 1,024 contexts on 8 lanes, PSS | 5.6 MiB | 5.6 MiB | [scalability](optimization/scalability.md) |
+
+Not reached: −20 % for the memory of the shell (−17 %) and −25 % for the chat client (−10 %).
+Slower than before: waking a worker that is looking for work already (1.4 → 1.6 µs).
+
+| Not covered | Why |
+|---|---|
+| Physical computers, USB sticks, Secure Boot, real graphics cards | No hardware; `aios-qualify` is made for it |
+| 8 and 24 hours | Nobody ran them |
+| Darwin | No Mac; [local procedure](local-qualification.md#darwin-x86_64-is-the-target-arm64-also-works) |
+| `archive.archlinux.org` | Not reachable from the development host |
 
 ## Coverage
 
@@ -229,6 +285,8 @@ AIOS_STRESS_ROUNDS=400 ./build/test_pool_stress
 | All services under one workload | `unified` |
 | Public embedding | `example`, `example_services` |
 | Profiles, diagnostics, installed library, desktop, live system | [S7](#s7-packages-desktop-live-system) |
+| Everything at once, for as long as wanted | `soak`; [S8](#s8-optimization-and-sustained-use) |
+| Compatibility of the binary interface | `abi_exports` (names and versions), `packages` (programs in C, Rust, Python) |
 
 `runtime_timing` keeps callback time (`callback_ns`) apart from the runtime's own.
 `dispatch_queued` is the whole cost between two callbacks on a busy lane;
@@ -253,3 +311,6 @@ host, or runs a model.
 | `qualification/s3_s6_unified_receipt.json` | The final sources of S3 to S6 on Ubuntu |
 | `qualification/s7_runtime_receipt.json` | The runtime with S7's additions on Ubuntu, full matrix |
 | `qualification/s7_environment_receipt.json` | Packages, desktop, image and virtual machines; digests of all of them |
+| `qualification/s8_runtime_receipt.json` | The runtime with S8's optimizations on Ubuntu, full matrix |
+| `qualification/s8_environment_receipt.json` | Packages, desktop, both images and virtual machines of S8 |
+| `docs/optimization/measurements.json` | Every figure of the comparison with S7, and the soaks |

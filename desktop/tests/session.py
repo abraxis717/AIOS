@@ -6,7 +6,7 @@
 Needs the installed desktop, fvwm3, Xvfb and xdotool. Every scenario has a display, a
 home and a runtime directory of its own. Screenshots and measurements go to OUTPUT.
 """
-import argparse, concurrent.futures, json, math, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, time, traceback
+import argparse, concurrent.futures, json, math, os, pathlib, re, shutil, signal, socket, subprocess, sys, tempfile, time, traceback
 
 LIGHT, HIGHLIGHT, SHADOW, DARK, SURFACE, TEAL = (255,) * 3, (223,) * 3, (128,) * 3, (64,) * 3, (192,) * 3, (0, 128, 128)
 
@@ -23,6 +23,9 @@ class Picture:
 
     def colours(self, r):
         return {self.at(x, y) for y in range(r[1], r[1] + r[3]) for x in range(r[0], r[0] + r[2])}
+
+    def crop(self, r):
+        return [self.at(x, y) for y in range(r[1], r[1] + r[3]) for x in range(r[0], r[0] + r[2])]
 
     def bordered(self, r, raised, lines=2, width=1):
         x, y, w, h = r
@@ -152,6 +155,16 @@ class Session:
         if name:
             subprocess.run([helpers / 'grab', out / (name + '.png')], env=self.env, check=True, timeout=30)
         return Picture(f)
+
+    def settled(self):
+        """What is there once nothing changes any more, however busy the computer is."""
+        now, before = self.look(), None
+        for _ in range(40):
+            time.sleep(0.4)
+            now, before = self.look(), now
+            if now.data == before.data:
+                break
+        return now
 
     def client(self, title):
         for w in self.run('xdotool', 'search', '--onlyvisible', '--name', '^' + title + '$').stdout.split():
@@ -324,7 +337,27 @@ def shell():
     s.check(s.until(lambda: s.client('Tray')), 'and the windows come back')
     s.extra[-1].kill()
     s.check(s.until(lambda: s.part('taskbar', 'tray')[2] == 0), 'a dead tray icon leaves')
-    icon = s.part('desktop', 'icon:aios-properties.desktop')
+    icon, settings = s.part('desktop', 'icon:aios-properties.desktop'), s.part('desktop', 'icon:aios-settings.desktop')
+    s.move(600, 400)
+    s.run('xdotool', 'click', '3')
+    s.check(s.until(lambda: s.surface('desktop-menu')), 'the background has a menu')
+    s.key('Escape')
+    s.check(s.until(lambda: not s.surface('desktop-menu')), 'which Escape closes')
+    s.click(icon)
+    s.move(600, 400)
+    time.sleep(0.2)
+    chosen = s.look()
+    s.key('Down')
+    time.sleep(0.2)
+    moved = s.look()
+    s.check(chosen.crop(icon) != moved.crop(icon) and chosen.crop(settings) != moved.crop(settings), 'the arrow keys move from icon to icon')
+    s.key('Return')
+    s.check(s.until(lambda: s.window('Settings'), 10), 'Return opens the chosen icon, wherever the pointer is')
+    s.key('Escape')
+    s.check(s.until(lambda: not s.window('Settings')), 'and Escape closes what it opened')
+    s.run('xdotool', 'click', '1')
+    time.sleep(0.2)
+    s.check(s.look().crop(settings) == chosen.crop(settings), 'a click on the background lets go of it')
     s.over(icon)
     s.run('xdotool', 'click', '--repeat', '2', '--delay', '60', '1')
     s.check(s.until(lambda: s.window('System Properties'), 10), 'a double click on an icon opens it')
@@ -508,6 +541,8 @@ def recovery():
     # A session with factory settings from the beginning, and a notice for whoever uses it.
     s2 = Session('safe-session', files={'.config/aios/desktop.json': '{"taskbar": {"height": 50}}', 'run/aios-session/notice': 'Nothing is kept.\nReasons.'}, arguments=['--factory'])
     s2.check(s2.until(lambda: s2.window('Notice')), 'a notice for the session is shown')
+    s2.check(s2.until(lambda: s2.window('Notice')['active']), 'and has the keyboard')
+    time.sleep(0.2)
     s2.look('notice')
     s2.check(not (s2.run_directory / 'aios-session/notice').exists(), 'once')
     s2.check(s2.state()['factory'] and s2.surface('taskbar')['at'][3] == 28, 'a safe session ignores the person\'s files')
@@ -515,6 +550,48 @@ def recovery():
     s2.end()
     s.checks += s2.checks
     s.failures += s2.failures
+    return s
+
+
+def keyboard():
+    """Who has the keyboard: the same as in 0.7, whatever draws the background."""
+    s = Session('keyboard')
+    good = lambda height: json.dumps({'clock': {'format': "'12:00'"}, 'taskbar': {'height': height}})
+
+    def has(title, when):
+        now = lambda: s.run('xdotool', 'getwindowfocus', 'getwindowname').stdout.strip()
+        s.until(lambda: now() == title)
+        time.sleep(0.3)                 # and keeps it
+        s.check(now() == title, f'{when}: {title} has the keyboard, not {now()}')
+
+    has('Desktop', 'after the start')
+    one = s.start(helpers / 'window', 'One')
+    has('One', 'a window opens')
+    s.write('.config/aios/desktop.json', good(40))
+    s.run('aios-shellctl', 'reload')
+    has('Desktop', 'the desktop is built anew')
+    s.click(s.part('taskbar', 'start'))
+    s.check(s.until(lambda: s.surface('start-menu')), 'the menu opens')
+    s.key('Escape')
+    has('Desktop', 'the menu is closed again')
+    s.run('aios-shellctl', 'show-desktop')
+    has('Desktop', 'all windows are hidden')
+    s.run('aios-shellctl', 'show-desktop')
+    has('One', 'and shown')
+    s.run('aios-shellctl', 'metro')
+    has('Metro', 'Metro opens')
+    s.run('aios-shellctl', 'metro')
+    has('One', 'and closes')
+    one.kill()
+    one.wait()
+    s.extra.remove(one)
+    s.until(lambda: not s.window('One'))
+    s.move(600, 300)
+    s.run('xdotool', 'click', '1')
+    has('Desktop', 'the background is clicked')
+    s.run('aios-shellctl', 'launch', 'aios-settings.desktop')
+    has('Settings', 'a program is started')
+    s.end()
     return s
 
 
@@ -586,6 +663,8 @@ def scales():
         s.start('aios-properties')
         s.check(s.until(lambda: s.window('System Properties'), 10), 'a window opens')
         time.sleep(0.5)
+        s.move(size[0] // 2, 20)        # away from Start, or the picture depends on the moment
+        time.sleep(0.2)
         s.look(f'scale-{scale}')
         c = s.client('System Properties')
         s.check(c and all_inside([c], [0, 0, *size]), f'inside the screen: {c}')
@@ -608,15 +687,21 @@ def scales():
         s.end()
         all.append(s)
     all[0].check(all_close(marks[16], marks[24], 4), f'an entry has the same extent with 24 and 16 bits: {marks}')
-    # The same twice gives the same picture.
+    # The same twice gives the same picture. After a start the keyboard belongs to the icons
+    # or to the taskbar, by chance, and a click on Start opens the menu while the window
+    # manager is still moving it. So give it to the desktop, and open the menu without a click.
     pictures = []
     for i in range(2):
         s = Session('repeat')
-        s.click(s.part('taskbar', 'start'))
+        s.settled()
+        s.move(700, 300)
+        s.run('xdotool', 'click', '1')
+        s.settled()
+        s.run('aios-shellctl', 'start')
         s.until(lambda: s.surface('start-menu'))
         s.over(s.part('start-menu', 'Settings'))
-        time.sleep(1.5)                 # past the moment (0.7 s) at which the entry's hint appears
-        pictures.append(s.look().data)
+        s.check(s.until(lambda: s.surface('qtooltip_label'), 15), 'the hint of the entry appears')
+        pictures.append(s.settled().data)
         s.end()
         all.append(s)
     all[0].check(pictures[0] == pictures[1], 'two runs give the same picture')
@@ -631,6 +716,17 @@ def all_close(a, b, by):
 
 def all_inside(rs, o):
     return all(r[0] >= o[0] and r[1] >= o[1] and r[0] + r[2] <= o[0] + o[2] + 1 and r[1] + r[3] <= o[1] + o[3] + 1 for r in rs)
+
+
+def ask(s, line):
+    """As aios-shellctl, without starting a program, so that only the desktop is timed."""
+    with socket.socket(socket.AF_UNIX) as c:
+        c.connect(str(s.run_directory / 'aios-shell.sock'))
+        c.sendall(line.encode() + b'\n')
+        data = b''
+        while more := c.recv(65536):
+            data += more
+    return data.rsplit(b'\n.\n', 1)[0].decode()
 
 
 def idle():
@@ -652,11 +748,18 @@ def idle():
     for _ in range(5):
         s.run('aios-shellctl', 'reload')
     s.metrics['config_reload_ms'] = round(1000 * (time.monotonic() - began) / 5, 1)
+    for _ in range(200):
+        ask(s, 'state')
+    rss, _ = s.usage('aios-shell')
+    for _ in range(3000):
+        ask(s, 'state')
+    kept = s.usage('aios-shell')[0] - rss
+    s.check(kept < 256 << 10, f'3000 requests leave nothing behind: {kept} bytes')
     s.end()
     return s
 
 
-scenarios = {f.__name__: f for f in (shell, metro, recovery, chat, scales, idle)}
+scenarios = {f.__name__: f for f in (shell, metro, recovery, keyboard, chat, scales, idle)}
 if __name__ == '__main__':
     a = argparse.ArgumentParser()
     a.add_argument('output')

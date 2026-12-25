@@ -12,7 +12,6 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QLocalSocket>
 #include <QMenu>
 #include <QMessageBox>
 #include <QProcess>
@@ -21,9 +20,14 @@
 using namespace aios;
 
 Shell::~Shell() = default;
-Shell::Shell() { const QStringList p = reload(); if (!p.isEmpty()) showProblems(p, recovered_); showNotice(); }
+Shell::Shell() : server_([this](const QString &line) { return command(line); }) {
+    rest_.setSingleShot(true); rest_.setInterval(1000);
+    connect(&rest_, &QTimer::timeout, this, &Shell::forget);
+    const QStringList p = reload(); if (!p.isEmpty()) showProblems(p, recovered_);
+    showNotice();
+}
 QStringList Shell::reload() {
-    Applications::get().rescan();
+    Applications::fresh();
     const auto d = Config::load("desktop"), m = Config::load("metro"), c = Config::load("chat");
     recovered_ = d.recovered || m.recovered || c.recovered;
     if (d.value != config_) {
@@ -34,18 +38,31 @@ QStringList Shell::reload() {
         Telemetry::get().setShortest(at(config_, "telemetry.interval_ms").toInt());
         build();
     }
+    metroConfig_ = m.value;
+    if (metro_) metro_->configure(metroConfig_);
+    if (d.problems.isEmpty()) Config::markGood("desktop");
+    if (m.problems.isEmpty()) Config::markGood("metro");
+    return d.problems + m.problems + c.problems;
+}
+// Made when it is first wanted, and given back some time after it was closed.
+Metro *Shell::metro() {
     if (!metro_) {
         metro_ = std::make_unique<Metro>();
         connect(metro_.get(), &Metro::launch, this, &Shell::launch);
         connect(metro_.get(), &Metro::opened, this, [this] { if (auto *s = taskbar_->startButton()) s->setChecked(true); });
-        connect(metro_.get(), &Metro::closed, this, [this] { if (auto *s = taskbar_->startButton()) s->setChecked(false); });
+        connect(metro_.get(), &Metro::closed, this, [this] { if (auto *s = taskbar_->startButton()) s->setChecked(false); rest_.start(); });
         connect(metro_.get(), &Metro::failed, this, [this](const QString &e) { showProblems({e}, false); });
         connect(metro_.get(), &Metro::configureRequested, this, [this] { QString e; const DesktopEntry *s = Applications::get().find("aios-settings.desktop"); if (!s || !QProcess::startDetached("aios-settings", {"--page", "metro"})) showProblems({"the settings are not installed"}, false); });
+        metro_->configure(metroConfig_);
     }
-    metro_->configure(m.value);
-    if (d.problems.isEmpty()) Config::markGood("desktop");
-    if (m.problems.isEmpty()) Config::markGood("metro");
-    return d.problems + m.problems + c.problems;
+    return metro_.get();
+}
+bool Shell::metroOpen() const { return metro_ && metro_->isOpen(); }
+void Shell::forget() {
+    if (!metro_ || metro_->isOpen()) return;
+    // A menu or a question of it may still be on its way out.
+    if (QApplication::activePopupWidget() || QApplication::activeModalWidget()) return rest_.start();
+    metro_.reset();
 }
 void Shell::build() {
     taskbar_.reset(); desktop_.reset();
@@ -93,9 +110,8 @@ void Shell::launch(const QString &id) {
 void Shell::startMenu() {
     auto *start = taskbar_->startButton();
     if (menu_) { menu_->close(); return; }
-    if (metro_->isOpen()) { metro_->hide(); return; }
-    Applications &a = Applications::get();
-    a.rescan();
+    if (metroOpen()) { metro_->hide(); return; }
+    Applications &a = Applications::fresh();
     auto *m = new QMenu; menu_ = m; m->setObjectName("start-menu"); m->setAttribute(Qt::WA_DeleteOnClose); m->setToolTipsVisible(true);
     auto entry = [&](QMenu *in, const DesktopEntry *e) {
         const QString id = e->id;
@@ -113,8 +129,8 @@ void Shell::startMenu() {
     m->addSeparator();
     for (const auto &v : at(config_, "start.shortcuts").toArray()) if (const auto *e = a.find(v.toString())) entry(m, e);
     m->addSeparator();
-    m->addAction(icon("aios-search"), "Sea&rch...", this, [this] { metro_->open({}, true); });
-    m->addAction(icon("aios-metro"), "&Metro", this, [this] { metro_->open(); });
+    m->addAction(icon("aios-search"), "Sea&rch...", this, [this] { metro()->open({}, true); });
+    m->addAction(icon("aios-metro"), "&Metro", this, [this] { metro()->open(); });
     m->addSeparator();
     auto *s = sub(m, "aios-session", "S&ession");
     s->addAction("&Log out...", this, [this] { session("logout"); });
@@ -124,7 +140,7 @@ void Shell::startMenu() {
     connect(m, &QMenu::aboutToHide, this, [this] {
         // A click on Start closes the menu first; that same click must not reopen it.
         auto *b = taskbar_ ? taskbar_->startButton() : nullptr;
-        if (b) { b->setChecked(metro_->isOpen()); if (b->underMouse() && QGuiApplication::mouseButtons()) { b->blockSignals(true); QTimer::singleShot(200, b, [b] { b->blockSignals(false); }); } }
+        if (b) { b->setChecked(metroOpen()); if (b->underMouse() && QGuiApplication::mouseButtons()) { b->blockSignals(true); QTimer::singleShot(200, b, [b] { b->blockSignals(false); }); } }
     });
     const QRect g = taskbar_->geometry();
     m->ensurePolished();
@@ -133,7 +149,7 @@ void Shell::startMenu() {
 }
 void Shell::desktopMenu(const QPoint &p) {
     QMenu m; m.setObjectName("desktop-menu");
-    m.addAction(icon("aios-metro"), "&Metro", [this] { metro_->open(); });
+    m.addAction(icon("aios-metro"), "&Metro", [this] { metro()->open(); });
     m.addAction(icon("aios-terminal"), "&Terminal", [this] { QString e; if (!Applications::launchTerminal({}, &e)) showProblems({e}, false); });
     m.addAction("Show &desktop", [] { X11::get().toggleDesktop(); });
     m.addSeparator();
@@ -142,6 +158,9 @@ void Shell::desktopMenu(const QPoint &p) {
         if (const auto *e = Applications::get().find(id)) m.addAction(icon(e->icon), e->name, [this, id] { launch(id); });
     m.exec(p);
 }
+// Not quit(): that asks every window to close first, and the one of the icons lies in
+// another, for which Qt takes it as refused.
+static void end() { QCoreApplication::exit(0); }
 void Shell::session(const QString &what) {
     const bool out = what == "logout";
     const QString question = out ? "Log out? Programs that are open will be closed." : what == "reboot" ? "Restart the computer?" : "Shut the computer down?";
@@ -149,51 +168,33 @@ void Shell::session(const QString &what) {
     q.setObjectName("session-question"); q.setDefaultButton(QMessageBox::Cancel);
     q.button(QMessageBox::Yes)->setText(out ? "&Log out" : what == "reboot" ? "&Restart" : "&Shut down");
     if (q.exec() != QMessageBox::Yes) return;
-    if (out) return qApp->quit();
+    if (out) return end();
     QProcess p;                              // logind decides whether this person may
     p.start("systemctl", {what});
     if (!p.waitForFinished(15000) || p.exitCode()) showProblems({p.error() == QProcess::FailedToStart ? "systemctl is missing" : QString::fromUtf8(p.readAllStandardError()).trimmed()}, false);
 }
-bool Shell::listen(QString *error) {
-    const QString path = qEnvironmentVariable("XDG_RUNTIME_DIR") + "/aios-shell.sock";
-    QLocalSocket probe;
-    probe.connectToServer(path);
-    if (probe.waitForConnected(500)) { *error = "a desktop is already running here"; return false; }
-    QLocalServer::removeServer(path);
-    server_.setSocketOptions(QLocalServer::UserAccessOption);
-    if (!server_.listen(path)) { *error = server_.errorString(); return false; }
-    connect(&server_, &QLocalServer::newConnection, this, [this] {
-        while (QLocalSocket *s = server_.nextPendingConnection()) {
-            connect(s, &QLocalSocket::disconnected, s, &QObject::deleteLater);
-            connect(s, &QLocalSocket::readyRead, this, [this, s] {
-                if (s->bytesAvailable() > 4096) return s->abort();
-                if (!s->canReadLine()) return;
-                s->write(command(QString::fromUtf8(s->readLine()).trimmed()).toUtf8() + "\n.\n");
-                s->disconnectFromServer();
-            });
-        }
-    });
-    return true;
-}
+bool Shell::listen(QString *error) { return server_.listen(qEnvironmentVariable("XDG_RUNTIME_DIR") + "/aios-shell.sock", error); }
 QString Shell::command(const QString &line) {
     const QString what = line.section(' ', 0, 0), rest = line.section(' ', 1);
     QString error;
     if (what == "reload") { const QStringList p = reload(); return p.isEmpty() ? "ok" : "error: not everything could be used\n" + p.join('\n'); }
     if (what == "state") return QString::fromUtf8(QJsonDocument(state()).toJson(QJsonDocument::Compact));
     if (what == "start") X11::get().whenKeyboardIsFree([this] { startMenu(); });
-    else if (what == "metro") QTimer::singleShot(0, this, [this, rest] { if (metro_->isOpen() && rest.isEmpty()) metro_->hide(); else metro_->open(rest); });
-    else if (what == "search") QTimer::singleShot(0, this, [this] { metro_->open({}, true); });
+    else if (what == "metro") QTimer::singleShot(0, this, [this, rest] { if (metroOpen() && rest.isEmpty()) metro_->hide(); else metro()->open(rest); });
+    else if (what == "search") QTimer::singleShot(0, this, [this] { metro()->open({}, true); });
     else if (what == "show-desktop") X11::get().toggleDesktop();
     else if (what == "terminal") { if (!Applications::launchTerminal({}, &error)) return "error: " + error; }
     else if (what == "launch") { const auto *e = Applications::get().find(rest); if (!e) return "error: not installed"; if (!Applications::launch(*e, &error)) return "error: " + error; }
     else if (what == "help") X11::get().askForHelp(rest.toUInt(nullptr, 0));
-    else if (what == "logout") QTimer::singleShot(0, qApp, &QApplication::quit);
+    else if (what == "logout") QTimer::singleShot(0, qApp, end);
     else return "error: unknown request";
     return "ok";
 }
 // Where everything is, for tests and for programs that help with using the desktop.
 QJsonObject Shell::state() const {
     auto place = [](const QWidget *w) { const QPoint p = w->mapToGlobal(QPoint()); return QJsonArray{p.x(), p.y(), w->width(), w->height()}; };
+    const QRect g = desktop_->geometry();
+    const QJsonArray whole{g.x(), g.y(), g.width(), g.height()};
     QJsonArray all;
     for (QWidget *top : QApplication::topLevelWidgets()) {
         if (!top->isVisible()) continue;
@@ -203,7 +204,7 @@ QJsonObject Shell::state() const {
             const QRect r = m->actionGeometry(a); const QPoint p = m->mapToGlobal(r.topLeft());
             parts[a->text().remove('&')] = QJsonArray{p.x(), p.y(), r.width(), r.height()};
         }
-        all << QJsonObject{{"name", top->objectName()}, {"title", top->windowTitle()}, {"at", place(top)}, {"parts", parts}};
+        all << QJsonObject{{"name", top->objectName()}, {"title", top->windowTitle()}, {"at", top->objectName() == "desktop" ? whole : place(top)}, {"parts", parts}};
     }
     QJsonArray windows;
     for (const auto &w : X11::get().windows()) windows << QJsonObject{{"title", w.title}, {"class", w.name}, {"active", w.active}, {"minimized", w.minimized}};

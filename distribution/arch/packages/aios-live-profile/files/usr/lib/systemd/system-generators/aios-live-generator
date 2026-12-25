@@ -2,7 +2,7 @@
 # Decides at boot what a live system starts, from the kernel command line:
 #   aios.mode=desktop   the desktop on tty1 (default)
 #   aios.mode=safe      the same with factory settings
-#   aios.mode=console   text consoles only
+#   aios.mode=console   text consoles only, also if there is no desktop in the image
 #   aios.persist=on     attach the filesystem labelled AIOS_PERSIST
 # Does nothing on a system that was not started from a live image.
 set -eu
@@ -16,6 +16,7 @@ for word in $(cat "${AIOS_CMDLINE:-/proc/cmdline}"); do
         aios.persist=on) persist=on;;
     esac
 done
+[ -e "${AIOS_LIVE_DESKTOP:-$units/aios-desktop@.service}" ] || mode=console
 want() { mkdir -p "$normal/$1.wants"; ln -sf "$units/$2" "$normal/$1.wants/${3:-$2}"; }
 want sysinit.target aios-efivars-readonly.service
 [ $persist = off ] || want multi-user.target aios-persist.service
