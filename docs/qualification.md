@@ -272,7 +272,7 @@ them. **No real external application has been connected.**
 | — another process (optional) | PASS | `local_service`, `external_service`, `example_local_service` |
 | S9H local services in the desktop | PASS | `desktop_chat`, `service` in `desktop_session` |
 | S9I integration qualification | PASS | `external_matrix`, `external_fixture latency`, `external_soak` |
-| S9J consolidation | open: images and virtual machines | packages, images, virtual machines; [the guide](external-integration.md) |
+| S9J consolidation | PASS | packages, images, virtual machines; [the guide](external-integration.md) |
 
 Added to the suites of S8:
 
@@ -294,7 +294,23 @@ Added to the suites of S8:
   missing, none twice.
 * **Soak** of 600 s: the runtime plain and under both sanitizers, and the fixture. All passed. It ran with `1564db2`; no file of
   `src/` or `include/` has changed since.
+* **Packages, desktop, images, virtual machines**: every stage passed in one run with `254a412`, which has the same source
+  digest: `s9_environment_receipt.json`. Twelve virtual machines, with UEFI and BIOS, in software emulation.
 * **Compared with S8**: no slowdown established, a faster start ([figures](integration-performance.md#compared-with-s8)).
+
+| Measurement | S8 | S9 | |
+|---|---:|---:|---|
+| Image with desktop / without | 959,787,008 / 690,302,976 B | the same | rounded to 1 MiB; unpacked 138 / 41 kB more |
+| Packages in them | 382 / 189 | 382 / 189 | |
+| Start of the desktop, median of 60 | 92.5 ms | 88 ms | measured in turns in one system |
+| Shell in the virtual machine, PSS | 27.0 MiB | 27.0 MiB | |
+| Whole graphical session there, PSS | 135.0 MiB | 135.9 MiB | |
+| Real shortage of memory over → lanes run again | | 1.3 s after the kernel says so | the kernel needs 94 s after the check begins |
+
+Of 25 pictures that S8 has as well, 11 are the same to the last pixel. The others differ where they show the time, a measurement,
+a port, a temporary name, or which element has the focus. The virtual machines took up to 24 % longer to
+start than those of S8. A run some hours earlier took 74 s to the desktop, S8 78 s and this one 93 s; the computer was restarted
+in between, and nothing that starts there was changed.
 
 What the qualification itself found, and what was done:
 
