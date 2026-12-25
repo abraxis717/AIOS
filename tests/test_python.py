@@ -45,6 +45,14 @@ def runtime(**changes):
     return aios.Runtime(dict(PROFILE, **changes), library=LIBRARY)
 
 
+def soon(condition, what):
+    """What another thread does on its own time: waited for, and then required."""
+    end = time.monotonic() + 30
+    while not condition() and time.monotonic() < end:
+        time.sleep(0.001)
+    check(condition(), what)
+
+
 def layout(native):
     class Entry(ctypes.Structure):
         _fields_ = [("name", ctypes.c_char_p), ("value", ctypes.c_size_t)]
@@ -246,13 +254,16 @@ def endings():
     r = runtime()
     r.context()
     r.close()
-    # Forgotten altogether: collected with its threads.
-    before = len(os.listdir("/proc/self/task")) if os.path.isdir("/proc/self/task") else 0
+    # Forgotten altogether: collected with its threads. Linux may list one for a moment
+    # after it has been joined.
+    tasks = "/proc/self/task"
+    time.sleep(0.05)
+    before = len(os.listdir(tasks)) if os.path.isdir(tasks) else 0
     r = runtime()
     del r
     gc.collect()
     if before:
-        check(len(os.listdir("/proc/self/task")) == before)
+        soon(lambda: len(os.listdir(tasks)) == before, "threads are left")
     gate.set()
     # Never closed: the interpreter still ends, promptly and without a message.
     program = textwrap.dedent("""
@@ -281,9 +292,15 @@ def governance():
             check(ctypes.c_int64.from_address(c.state).value == 5)
             r.poke()
             check(c.submit(lambda task: 1).result(30) == 1)
-            granted = r.entitlement()
-            check(granted["permitted"] == 1 and granted["lane_ceiling"] >= 1 and granted["executing"] <= 2)
-            check(any(h["lane_ceiling"] >= 1 for h in heard) and not asked)
+            granted = {}
+
+            def may_run():              # while the rest of the host is busy it may be nothing for a moment
+                granted.update(r.entitlement())
+                return granted["permitted"] == 1 and granted["lane_ceiling"] >= 1
+            soon(may_run, "nothing granted")
+            check(granted["executing"] <= 2)
+            soon(lambda: any(h["lane_ceiling"] >= 1 for h in heard), "the listener was not told: %r" % heard)
+            check(not asked, "asked to give back: %r" % asked)
         listener.close()
         count = len(heard)
         listener.close()
@@ -292,9 +309,7 @@ def governance():
         hook, sys.unraisablehook = sys.unraisablehook, lambda failure: failures.append(failure.exc_type)
         r.listen(changed=lambda e: 1 // 0)
         r.poke()
-        end = time.monotonic() + 30
-        while not failures and time.monotonic() < end:
-            time.sleep(0.01)
+        soon(lambda: failures, "the failure of a listener was not reported")
         sys.unraisablehook = hook
         check(failures[0] is ZeroDivisionError and len(heard) == count)
         said, sys.stderr = sys.stderr, io.StringIO()        # without a hook: in words
@@ -401,9 +416,7 @@ def services(native):
         raises(aios.Refused, c.ask)
         stats = service.statistics()
         check(stats["calls"] == stats["done"] + stats["failed"] + stats["cancelled"] and stats["cancelled"] == 1)
-        end = time.monotonic() + 30
-        while not gone and time.monotonic() < end:
-            time.sleep(0.001)
+        soon(lambda: gone, "the end of a connection was not reported")
         check(gone == peers and not aios._calls and ends.count("closed") == 1)
         check(sum(1 for e in ends if e != "closed") == stats["calls"])
         service.close()

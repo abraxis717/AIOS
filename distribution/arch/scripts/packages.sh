@@ -36,7 +36,12 @@ logs=$out/packages/logs; mkdir -p "$logs"; failed=0
 make_one() { "$builder" run bash /aios/distribution/arch/scripts/package_build.sh "$1" "$version" "$epoch" >"$logs/$1.log" 2>&1; }
 report() {   # NAME STATUS
     if [ "$2" = 0 ]; then echo "built: $1"; grep -E '^SUITE=|tests passed' "$logs/$1.log" || true
-    else echo "FAILED: $1, see $logs/$1.log" >&2; tail -30 "$logs/$1.log" >&2; failed=1; fi
+    else
+        echo "FAILED: $1, see $logs/$1.log" >&2; failed=1
+        # What a failed test said stands where it ran, not at the end.
+        awk '/^ *[0-9]+\/[0-9]+ Test/{said=/\*\*\*/} /^ +Start +[0-9]+:/{next} said' "$logs/$1.log" | tail -60 >&2
+        tail -30 "$logs/$1.log" >&2
+    fi
 }
 jobs=() others=()
 for name in "${names[@]}"; do

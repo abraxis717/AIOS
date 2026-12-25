@@ -302,12 +302,16 @@ What the qualification itself found, and what was done:
 | After the process was stopped or the machine slept, a local service turned everybody away for half a second | the session test of the chat | a greeting waits for the next measurement |
 | A test of the fixture continued a step that could already have passed by itself | CI, once | the step says when it waits; the order that failed, forced, passes |
 | Packages built side by side destroyed each other's downloads when the cache was empty | CI, once | one downloads at a time; three builds of three with an empty cache |
+| The test of the Python binding looked once at what other threads do on their own time: whether a listener had been told, and whether joined threads were gone from `/proc` | CI, once | it waits for both, and passes with every callback delayed. Which of the two it was in CI is not known: its log was out of reach. A failed package build now prints what the test said |
 | The test of the virtual machines asked a machine that was already shutting down how the restart had ended | the first run of all stages, once in 12 places | it does not ask; what follows is seen from outside, as before |
 
 One soak of the fixture, before the second of these corrections, ended after about 280 of 300 s with a call that had failed, and the
 script lost which one. The same error is likely, because the soak runs that stage in every round, but it is not proven.
 Since the correction the soak has run for 43 minutes in all, 1,327 rounds, without a failure, and the script
 keeps what was said.
+
+The suites that open a runtime on the real host need some of its processors. While other programs use all of them
+nothing is granted ([profiles](profiles.md)), and seven of these tests fail after 30 s: tried with a busy loop on each processor.
 
 | Not covered | Why |
 |---|---|

@@ -822,7 +822,7 @@ class Runtime:
                 if status != _BUSY:
                     _need(status, "wait")
                 if deadline is not None and time.monotonic() >= deadline:
-                    raise TimeoutError("no capacity: the host may be short of memory")
+                    raise TimeoutError("no capacity: the host is short of memory, or its processors are busy")
         except BaseException:
             self._end()
             raise

@@ -80,7 +80,8 @@ static void count(uint32_t threads,uint32_t descriptors) {
         !l.committed[AIOS_MEMORY_SHARED_IMMUTABLE]);
     for(uint32_t k=0;k<N;k++)NEED(actor_agrees(&a[k],k,steps[k]));
     checks+=N;
-    CHECK(entries("/proc/self/task")==threads && entries("/proc/self/fd")==descriptors);
+    AWAIT(entries("/proc/self/task")==threads);         /* the system may count a joined one a moment longer */
+    CHECK(entries("/proc/self/fd")==descriptors);
     atomic_fetch_add(&wanted,1);
 }
 /* Ends it after the round, in order. */
