@@ -1,0 +1,32 @@
+# fvwm3 without what the desktop never uses. The package of Arch brings Perl, Python and
+# an SVG renderer for menu generators, helper scripts and pictures of a kind we do not
+# have: together some 250 MB. This is the unchanged source of the same release.
+pkgname=aios-fvwm3
+pkgver=1.1.6
+pkgrel=1
+pkgdesc='The fvwm3 window manager: the program and its modules in C, no scripts, no SVG'
+arch=(x86_64)
+url='https://www.fvwm.org'
+license=(GPL-2.0-or-later)
+depends=(bash fontconfig freetype2 fribidi glibc libevent libice libpng libsm libx11 libxcursor libxext libxfixes
+         libxft libxpm libxrandr libxrender)
+makedepends=(meson ninja xtrans libxt libxkbcommon xorgproto)
+provides=("fvwm3=$pkgver")
+conflicts=(fvwm3)
+options=(!lto !debug)
+source=("https://github.com/fvwmorg/fvwm3/releases/download/$pkgver/fvwm3-$pkgver.tar.gz")
+sha256sums=('f72315e1ddc643b4a77249f50617c30118d3c8a0e3a5babc4a2f66baa383651f')
+
+build() {
+    meson setup --prefix=/usr --libexecdir=lib --buildtype=plain -Dsvg=disabled -Dgolang=disabled -Dnls=disabled \
+        -Dmandoc=false -Dhtmldoc=false build "fvwm3-$pkgver"
+    meson compile -C build
+}
+package() {
+    meson install -C build --destdir "$pkgdir" --no-rebuild >/dev/null
+    # Scripts need an interpreter that is not a dependency here.
+    grep -rlIE '^#!.*(perl|python)' "$pkgdir/usr/bin" "$pkgdir/usr/lib/fvwm3" | xargs -r rm -v
+    rm -rf "$pkgdir"/usr/share/fvwm3/perllib "$pkgdir"/usr/share/{man,doc}
+    find "$pkgdir" -type l ! -exec test -e {} \; -delete
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "fvwm3-$pkgver/COPYING"
+}

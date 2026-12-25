@@ -67,8 +67,11 @@ Neither mechanism makes a promise about the whole machine.
 | `aios-runtime` | `libaios.so.1` | glibc |
 | `aios-runtime-devel` | headers, `libaios.a`, CMake and pkg-config files | `aios-runtime` |
 | `aios-tools` | `aiosctl`, `aios-run`, `aios-persist`, `aios-usb-write`, profiles | `aios-runtime` |
-| `aios-desktop` | session, shell, style, applications, configuration | Qt 6, fvwm3, Xorg |
-| `aios-live-profile` | what makes an Arch system the live session | the others |
+| `aios-python` | the module `aios`, over ctypes | `aios-runtime`, Python |
+| `aios-desktop` | session, shell, style, applications, configuration | Qt 6, fvwm3, Xorg; not the runtime |
+| `aios-fvwm3` | fvwm3 without its scripts and SVG. Arch's own `fvwm3` does as well, but needs Perl and Python | X libraries |
+| `aios-live-profile` | persistence, and protection of the computer, in the live system | `aios-tools` |
+| `aios-live-desktop` | the desktop of the live system, started by itself | `aios-live-profile`, `aios-desktop` |
 
 [arch-packages.md](arch-packages.md) tells how to build and install them,
 [live-image.md](live-image.md) how to build the image, and

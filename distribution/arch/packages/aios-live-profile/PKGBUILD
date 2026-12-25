@@ -1,26 +1,38 @@
 # What makes an Arch system the AIOS live session. Everything in it stays inactive
 # on a system that was not started from a live image. Accounts, passwordless rights
 # and automatic login are not in here but in the image (distribution/arch/archiso).
-pkgname=aios-live-profile
+pkgbase=aios-live-profile
+pkgname=(aios-live-profile aios-live-desktop)
 pkgver=0.8.0
 pkgrel=1
-pkgdesc='Session, persistence and protection of the host for the AIOS live system'
 arch=(any)
 url='https://github.com/abraxis717/AIOS'
 license=('LicenseRef-AIOS-none')   # the project has not chosen one; not for redistribution
-depends=("aios-desktop>=$pkgver" "aios-tools>=$pkgver" bash systemd util-linux pam)
-optdepends=('pcmanfm-qt: files' 'qterminal: terminal')
 options=(!debug)
-backup=(etc/xdg/pcmanfm-qt/default/settings.conf etc/xdg/qterminal.org/qterminal.ini etc/pam.d/aios-desktop)
 source=("aios-$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 check() {
-    bash "aios-$pkgver/distribution/arch/packages/$pkgname/check.sh" "aios-$pkgver/distribution/arch/packages/$pkgname/files"
+    bash "aios-$pkgver/distribution/arch/packages/$pkgbase/check.sh" "aios-$pkgver/distribution/arch/packages/$pkgbase/files"
 }
-package() {
-    cp -r "aios-$pkgver/distribution/arch/packages/$pkgname/files/." "$pkgdir/"
-    find "$pkgdir" -type d -exec chmod 755 {} +; find "$pkgdir" -type f -exec chmod 644 {} +
-    chmod 755 "$pkgdir/usr/lib/systemd/system-generators/aios-live-generator" "$pkgdir/usr/lib/aios/live-session"
+files() {   # PATH...: these of files/, with the rights that they need
+    local from="aios-$pkgver/distribution/arch/packages/$pkgbase/files" f mode
+    for f in "$@"; do
+        case "$f" in usr/lib/systemd/system-generators/*|usr/lib/aios/*) mode=755;; *) mode=644;; esac
+        install -Dm$mode "$from/$f" "$pkgdir/$f"
+    done
     install -Dm644 "aios-$pkgver/distribution/arch/packages/LICENSE-NOTICE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+package_aios-live-profile() {
+    pkgdesc='Persistence and protection of the host for the AIOS live system'
+    depends=("aios-tools>=$pkgver" bash systemd util-linux)
+    files usr/lib/systemd/system-generators/aios-live-generator usr/lib/systemd/system/aios-{efivars-readonly,persist}.service
+}
+package_aios-live-desktop() {
+    pkgdesc='The desktop of the AIOS live system, started by itself'
+    depends=("aios-live-profile=$pkgver-$pkgrel" "aios-desktop>=$pkgver" pam)
+    optdepends=('pcmanfm-qt: files' 'qterminal: terminal')
+    backup=(etc/xdg/pcmanfm-qt/default/settings.conf etc/xdg/qterminal.org/qterminal.ini etc/pam.d/aios-desktop)
+    files etc/xdg/pcmanfm-qt/default/settings.conf etc/xdg/qterminal.org/qterminal.ini etc/pam.d/aios-desktop \
+        usr/lib/aios/live-session usr/lib/systemd/system/aios-desktop{,-fallback}@.service
 }

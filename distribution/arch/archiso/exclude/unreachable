@@ -1,0 +1,40 @@
+# Files that no image installs, although they belong to a package: firmware that the
+# kernel of the image cannot load, whatever computer it runs on. The check of the image
+# compares this with what the kernel's modules ask for.
+#
+# For processors other than x86: parts of ARM and MIPS chips, found by a device tree.
+usr/lib/firmware/dpaa2/*
+usr/lib/firmware/s5p*
+usr/lib/firmware/amlogic/*
+usr/lib/firmware/mediatek/mt81*
+usr/lib/firmware/ath10k/WCN3990/*
+usr/lib/firmware/ath11k/WCN6750/*
+usr/lib/firmware/ath11k/IPQ*
+usr/lib/firmware/ath12k/IPQ*
+# iwlwifi takes the versions of a range that is compiled in (UCODE_API_MIN, UCODE_CORE_MIN
+# in drivers/net/wireless/intel/iwlwifi/cfg). Since Linux 7.3 these are below it.
+usr/lib/firmware/intel/iwlwifi/iwlwifi-Qu*-50.ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-Qu*-59.ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-Qu*-66.ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-Qu*-7[0-6].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-cc-*-50.ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-cc-*-59.ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-cc-*-66.ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-cc-*-7[0-6].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-so-*-[67][0-9].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-so-*-8[0-8].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-ty-*-[5-7][0-9].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-ty-*-8[0-8].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-ma-*-[67][0-9].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-ma-*-8[0-8].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-gl-*-[89][0-9].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-gl-*-10[01].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-gl-*-c10[01].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-bz-*-[89][0-9].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-bz-*-10[01].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-bz-*-c10[01].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-sc*-[89][0-9].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-sc*-10[01].ucode*
+usr/lib/firmware/intel/iwlwifi/iwlwifi-sc*-c10[01].ucode*
+# nouveau takes the newest version of NVIDIA's firmware that is there, 570.144.
+usr/lib/firmware/nvidia/*/gsp/*-535.113.01.bin*

@@ -4,9 +4,14 @@ name: Live image
 on:
   workflow_dispatch:
     inputs:
+      profile:
+        description: Which image
+        type: choice
+        options: [desktop, core]
+        default: desktop
       scenarios:
-        description: Scenarios of distribution/arch/scripts/qemu_test.py
-        default: desktop_uefi,desktop_bios,console_bios,persist_uefi,safe_uefi,safe_bios
+        description: Scenarios of distribution/arch/scripts/qemu_test.py; empty for all of this image
+        default: ""
       keep_image:
         description: Keep the image as an artifact for three days
         type: boolean
@@ -24,6 +29,7 @@ jobs:
     env:
       AIOS_BUILD_DIR: ${{ github.workspace }}/../aios-build
       SCENARIOS: ${{ inputs.scenarios }}
+      PROFILE: ${{ inputs.profile }}
     steps:
       - uses: actions/checkout@v4
       - name: Isolated Arch root
@@ -31,20 +37,20 @@ jobs:
           mkdir -p "$AIOS_BUILD_DIR"; df -h "$AIOS_BUILD_DIR"
           sudo --preserve-env=AIOS_BUILD_DIR make builder
       - name: Build
-        run: sudo --preserve-env=AIOS_BUILD_DIR make live-image
+        run: sudo --preserve-env=AIOS_BUILD_DIR make live-image PROFILE="$PROFILE"
       - name: Look into it
-        run: sudo --preserve-env=AIOS_BUILD_DIR make live-image-check
+        run: sudo --preserve-env=AIOS_BUILD_DIR make live-image-check PROFILE="$PROFILE"
       - name: Boot and use it
         run: |
-          case "$SCENARIOS" in ''|*[!a-z_,]*) echo "::error::scenarios are names with commas"; exit 1 ;; esac
-          sudo --preserve-env=AIOS_BUILD_DIR make qemu-test ONLY="$SCENARIOS"
+          case "$SCENARIOS" in *[!a-z_,]*) echo "::error::scenarios are names with commas"; exit 1 ;; esac
+          sudo --preserve-env=AIOS_BUILD_DIR make qemu-test PROFILE="$PROFILE" ONLY="$SCENARIOS"
       - name: Collect
         if: always()
         run: |
           mkdir -p results
-          sudo cp -r "$AIOS_BUILD_DIR/out/qemu" results/ || true
-          sudo find "$AIOS_BUILD_DIR/out/image" -maxdepth 1 -type f ! -name '*.iso' -exec cp {} results/ \; || true
-          [ "${{ inputs.keep_image }}" != true ] || sudo mv "$AIOS_BUILD_DIR"/out/image/*.iso results/
+          sudo find "$AIOS_BUILD_DIR/out" -maxdepth 1 -name 'qemu*' -exec cp -r {} results/ \; || true
+          sudo find "$AIOS_BUILD_DIR"/out/image* -maxdepth 1 -type f ! -name '*.iso' -exec cp {} results/ \; || true
+          [ "${{ inputs.keep_image }}" != true ] || sudo mv "$AIOS_BUILD_DIR"/out/image*/*.iso results/
           sudo chown -R "$(id -u)" results
       - uses: actions/upload-artifact@v4
         if: always()

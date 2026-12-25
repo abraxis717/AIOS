@@ -20,8 +20,9 @@
 # AIOS_CACHE_DIR   default $AIOS_BUILD_DIR/cache      downloaded packages
 # AIOS_OUT_DIR     default $AIOS_BUILD_DIR/out        (an image needs about 8 GB more)
 # AIOS_MIRROR      default https://geo.mirror.pkgbuild.com
-# AIOS_SNAPSHOT    YYYY/MM/DD: use that day of archive.archlinux.org instead, so
-#                  that a later build sees the same package versions
+# AIOS_SNAPSHOT    use fixed package versions, so that a later build sees the same:
+#                  local:NAME, saved before by snapshot.sh, which needs no network, or
+#                  YYYY/MM/DD, that day of archive.archlinux.org
 # AIOS_BUILDER_TOOLS  "packages": without what images and virtual machines need
 # AIOS_EXTRA_CA    a PEM file to trust inside the builder, for networks that
 #                  inspect TLS. It never reaches a package or an image
@@ -35,15 +36,27 @@ tools=(base-devel cmake ninja git python qt6-base)
 [ "${AIOS_BUILDER_TOOLS:-all}" = packages ] || tools+=(archiso qemu-system-x86 qemu-hw-display-virtio-gpu qemu-hw-display-virtio-vga qemu-img edk2-ovmf dosfstools)
 die() { echo "builder: $*" >&2; exit 1; }
 
+case "${AIOS_SNAPSHOT:-}" in
+    "") ;;
+    local:*) saved=$cache/snapshots/${AIOS_SNAPSHOT#local:}
+        [[ "${AIOS_SNAPSHOT#local:}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [ -f "$saved/MANIFEST" ] || die "there is no snapshot ${AIOS_SNAPSHOT#local:} in $cache/snapshots"
+        mirror=file://$saved;;
+    [0-9][0-9][0-9][0-9]/[0-9][0-9]/[0-9][0-9]) ;;
+    *) die "AIOS_SNAPSHOT is local:NAME or YYYY/MM/DD";;
+esac
 servers() {
-    if [ -n "${AIOS_SNAPSHOT:-}" ]; then
-        printf 'Server = https://archive.archlinux.org/repos/%s/$repo/os/$arch\n' "$AIOS_SNAPSHOT"
-    else printf 'Server = %s/$repo/os/$arch\n' "$mirror"; fi
+    case "${AIOS_SNAPSHOT:-}" in
+        "") printf 'Server = %s/$repo/os/$arch\n' "$mirror";;
+        local:*) printf 'Server = file:///var/cache/pacman/pkg/snapshots/%s/$repo/os/$arch\n' "${AIOS_SNAPSHOT#local:}";;
+        *) printf 'Server = https://archive.archlinux.org/repos/%s/$repo/os/$arch\n' "$AIOS_SNAPSHOT";;
+    esac
 }
 enter() {   # uid:gid command...
     local who=$1; shift
     [ -x "$root/usr/bin/bash" ] || die "no builder in $build; run: $0 create"
     mkdir -p "$cache" "$out"
+    # What was asked for now, not when the builder was made.
+    servers >"$root/etc/pacman.d/mirrorlist.$$" && mv "$root/etc/pacman.d/mirrorlist.$$" "$root/etc/pacman.d/mirrorlist"
     export AIOS_ENTER_ROOT=$root AIOS_ENTER_REPO=$repo AIOS_ENTER_OUT=$out AIOS_ENTER_CACHE=$cache AIOS_ENTER_WHO=$who
     unshare --mount --pid --ipc --uts --fork --kill-child -- bash -euc '
         r=$AIOS_ENTER_ROOT
@@ -83,6 +96,7 @@ create() {
     [ "$(id -u)" = 0 ] || die "needs root, for its private mounts"
     for t in curl tar unshare sha256sum; do command -v "$t" >/dev/null || die "$t is missing"; done
     mkdir -p "$build" "$cache" "$out"
+    [ -z "${saved:-}" ] || "$here/snapshot.sh" verify "${AIOS_SNAPSHOT#local:}"
     if [ ! -x "$root/usr/bin/bash" ]; then
         command -v zstd >/dev/null || die "zstd is missing"
         local file=archlinux-bootstrap-x86_64.tar.zst
@@ -92,7 +106,6 @@ create() {
             (cd "$build" && sha256sum -c -) || die "the bootstrap does not match its checksum"
         tar --zstd -xf "$build/$file" -C "$build" --numeric-owner --warning=no-unknown-keyword
     fi
-    servers > "$root/etc/pacman.d/mirrorlist"
     # pacman's own sandbox needs kernel features that are often missing in containers.
     grep -q ^DisableSandbox "$root/etc/pacman.conf" || sed -i 's/^\[options\]/[options]\nDisableSandbox/' "$root/etc/pacman.conf"
     sed -i 's/^#\?ParallelDownloads.*/ParallelDownloads = 8/' "$root/etc/pacman.conf"

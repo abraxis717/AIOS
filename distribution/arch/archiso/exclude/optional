@@ -1,0 +1,8 @@
+# Files that the core and desktop images do without; the extended image has them.
+# Marvell Prestera: the chip of network switches in data centres.
+usr/lib/firmware/mrvl/prestera/*
+# Manuals: there is no program in these images that shows them. Licenses are elsewhere,
+# and stay.
+usr/share/man/*
+usr/share/info/*
+usr/share/gtk-doc/*

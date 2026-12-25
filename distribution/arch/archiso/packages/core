@@ -1,43 +1,32 @@
+# Every image: a system with text consoles that starts on common computers, reaches the
+# network, reads their disks on request, and has the runtime. Nothing graphical.
 # AIOS
 aios-runtime
 aios-tools
-aios-desktop
 aios-live-profile
-# System, kernel, firmware
+# System and kernel
 base
 linux
-linux-firmware
-linux-firmware-marvell
-sof-firmware
 intel-ucode
 amd-ucode
 mkinitcpio
 mkinitcpio-archiso
 syslinux
 sudo
-polkit
-# Graphics and input. Free drivers and software rendering; no proprietary driver
-mesa
-xf86-input-libinput
+# Firmware for network, Bluetooth and storage
+linux-firmware-atheros
+linux-firmware-broadcom
+linux-firmware-intel
+linux-firmware-marvell
+linux-firmware-mediatek
+linux-firmware-other
+linux-firmware-realtek
+linux-firmware-ti
 # Network
 networkmanager
 wireless-regdb
 iw
 ethtool
-# Sound
-pipewire
-pipewire-alsa
-pipewire-pulse
-wireplumber
-alsa-utils
-# Applications
-pcmanfm-qt
-gvfs
-qterminal
-xterm
-featherpad
-pavucontrol-qt
-adwaita-icon-theme-legacy
 # Console utilities and diagnostics
 nano
 less

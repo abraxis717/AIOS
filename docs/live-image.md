@@ -1,7 +1,16 @@
 # The live image
 
-A bootable Arch Linux system with the AIOS runtime, tools and desktop. The same file
-starts from a CD or a USB stick, with BIOS or UEFI, on x86_64.
+A bootable Arch Linux system with the AIOS runtime. The same file starts from a CD or a
+USB stick, with BIOS or UEFI, on x86_64. There are three images:
+
+| Profile | What | For |
+|---------|------|-----|
+| `core` | text consoles, network, disk tools, the runtime and `aiosctl`; nothing graphical | servers, small computers, tests |
+| `desktop` | core, the desktop, sound, a few applications, firmware for graphics and audio | the default; "the image" below |
+| `extended` | desktop, firmware for server network cards, Bluetooth and modem tools, Vulkan drivers, more disk tools, manuals, the runtime for Python and C | looking after other computers |
+
+The lists are in [`archiso/packages`](../distribution/arch/archiso/packages). Sizes and what
+was tried to reduce them: [optimization/distribution.md](optimization/distribution.md).
 
 ## Build
 
@@ -10,6 +19,7 @@ sudo make builder             # once
 sudo make live-image          # packages, then the image
 sudo make live-image-check    # looks into it without starting it
 sudo make qemu-test           # starts it in virtual machines and uses it
+sudo make live-image PROFILE=core      # likewise for the other two targets
 ```
 
 The host needs what [arch-packages.md](arch-packages.md) lists, which also explains
@@ -18,11 +28,11 @@ under `AIOS_BUILD_DIR`. The build writes files only; no device of the host is vi
 in there. Space: 6 GB for the builder, 3 GB for downloads, 6 GB while building, 2 GB for
 the results. `make clean-build` removes all of it, after asking.
 
-In `$AIOS_OUT_DIR/image`:
+In `$AIOS_OUT_DIR/image`, or `image-core` and `image-extended`:
 
 | File | |
 |------|---|
-| `aios-VERSION-x86_64.iso` | the image |
+| `aios-VERSION-x86_64.iso` | the image; `aios-core-VERSION-…`, `aios-extended-VERSION-…` |
 | `SHA256SUMS` | of every file here |
 | `build.json` | source commit and state, digests of the profile, tool versions, sizes |
 | `packages.txt` | every package: version, size, licenses |
@@ -31,11 +41,27 @@ In `$AIOS_OUT_DIR/image`:
 
 An image is built from the last commit. `live_image.sh --worktree` takes the directory
 as it is, and `build.json` says so. Package versions are those of the mirror on that
-day; `AIOS_SNAPSHOT` pins them.
+day, unless you build from a snapshot.
+
+## Build the same again
+
+```sh
+sudo make snapshot NAME=2026-12                          # once, with a network
+sudo AIOS_SNAPSHOT=local:2026-12 make builder live-image # any time later, without one
+```
+
+A snapshot is a directory of about 3 GB in `$AIOS_CACHE_DIR/snapshots`: the bootstrap of
+the builder, every Arch package that the builder, the packages, all three images and the
+tests need, the databases of Arch that go with them, and the sources of others. `MANIFEST`
+has the SHA-256 of every file. It is compared before a builder is made from it, and pacman
+checks the signatures of Arch as always. Copy it to where you keep things: Arch's mirrors
+have only the latest versions. `AIOS_SNAPSHOT=YYYY/MM/DD` takes a day of
+archive.archlinux.org instead; that way needs a network and has not been tried here.
 
 ## Start
 
-Both menus have the same entries. After five seconds the first one starts.
+Both menus have the same entries. After five seconds the first one starts. The core
+image has no entry for a text console, because every one of its entries leads there.
 
 | Entry | | Kernel command line |
 |-------|---|---|
@@ -78,14 +104,21 @@ comfortable. Without persistence everything is gone after shutdown.
 
 The image has the kernel and firmware of Arch, microcode for Intel and AMD, Mesa for Intel,
 AMD and other cards with free drivers, and libinput. The desktop needs no accelerated
-graphics: Qt paints in software. **It has run in QEMU only.** Nothing here says that a
+graphics: Qt paints in software. The core image has the firmware for network, Bluetooth and
+disks but not for graphics or sound, so it keeps the picture of the computer's own firmware
+(`nomodeset`).
+
+Some firmware is left out ([`archiso/exclude`](../distribution/arch/archiso/exclude)): what
+the kernel in the image cannot load on any PC, from all three; and what only switches in data
+centres use, from core and desktop. `make live-image-check` compares that with what the
+kernel's modules ask for. **It has run in QEMU only.** Nothing here says that a
 particular computer, card, Wi-Fi adapter or USB stick works; if you try one,
 [local-qualification.md](local-qualification.md) says what to record.
 
 **NVIDIA.** The image uses nouveau, or the picture of the firmware in safe mode. Arch's
 `nvidia-open` packages would add about 1 GB and tie the image to one kernel build and one
 range of cards, and they are proprietary in part. They are left out; whoever needs them can
-add the packages to `distribution/arch/archiso/packages.x86_64` and build an image.
+add the packages to `distribution/arch/archiso/packages/desktop` and build an image.
 Installing them in a running live session does not help, as the kernel module must be there
 at the start.
 
@@ -93,9 +126,10 @@ at the start.
 
 | Where | What |
 |-------|------|
-| `distribution/arch/packages/aios-live-profile` | session, persistence and protection units; inactive on an installed system |
-| `distribution/arch/archiso` | boot menus, package list, and the files that only an image may have: account, `sudo` rule, automatic login |
-| `distribution/arch/scripts/image_build.sh` | runs `mkarchiso`, writes the manifests |
+| `distribution/arch/packages/aios-live-profile` | `aios-live-profile`: persistence and protection units; `aios-live-desktop`: the session. Inactive on an installed system |
+| `distribution/arch/packages/aios-fvwm3` | the window manager without its scripts, which would bring Perl and Python |
+| `distribution/arch/archiso` | boot menus, package lists, what is left out, and the files that only an image may have: account, `sudo` rule, automatic login |
+| `distribution/arch/scripts/image_build.sh` | puts a profile together, runs `mkarchiso`, writes the manifests |
 
 A generator reads the kernel command line at boot and decides what starts. Every live start
 is a first start for systemd, which then enables what presets name; a preset in the image

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Everything, from the last commit: packages, desktop, image, virtual machines.
+# Everything, from the last commit: packages, desktop, both images, virtual machines.
 #
 #   qualify.sh [--no-image]
 #
@@ -13,9 +13,9 @@ image=1; case "${1:-}" in "") ;; --no-image) image=0;; *) sed -n '2,10p' "$0"; e
 source_is() { [ "$(git -C "$repo" rev-parse HEAD)" = "$1" ] && [ -z "$(git -C "$repo" status --porcelain)" ]; }
 head=$(git -C "$repo" rev-parse HEAD)
 source_is "$head" || { echo "qualify: commit first; the source must be a commit" >&2; exit 1; }
-results=$out/results; 
+results=$out/results
 # Nothing of an earlier run may pass for this one.
-for d in "$results" "$out/desktop" "$out/qemu" "$out/image"; do mkdir -p "$d"; find "$d" -maxdepth 1 -type f -delete; done
+for d in "$results" "$out/desktop" "$out"/{qemu,image}{,-core}; do mkdir -p "$d"; find "$d" -maxdepth 1 -type f -delete; done
 bad=0
 stage() {   # NAME COMMAND...
     local name=$1 status; shift
@@ -30,9 +30,12 @@ stage package_check inside bash /aios/distribution/arch/scripts/package_check.sh
 stage desktop "$here/desktop_check.sh" & two=$!
 wait $one || bad=1; wait $two || bad=1
 if [ $image = 1 ]; then
-    stage image "$here/live_image.sh" || bad=1
-    stage image_check inside python3 /aios/distribution/arch/scripts/image_check.py || bad=1
-    stage qemu inside python3 /aios/distribution/arch/scripts/qemu_test.py || bad=1
+    for profile in desktop core; do
+        s=; [ $profile = desktop ] || s=-$profile
+        stage "image$s" "$here/live_image.sh" --profile $profile || bad=1
+        stage "image$s-check" inside python3 /aios/distribution/arch/scripts/image_check.py "/out/image$s" || bad=1
+        stage "qemu$s" inside python3 /aios/distribution/arch/scripts/qemu_test.py --image "/out/image$s" || bad=1
+    done
 fi
 # The tests are read from this directory while it all runs.
 source_is "$head" || { echo "qualify: the source has changed in the meantime; no receipt" >&2; exit 1; }

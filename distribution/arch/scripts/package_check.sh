@@ -16,7 +16,7 @@ pac() {
 no() { echo "FAIL: $*" >&2; exit 1; }
 listing >/tmp/before
 version=$(sed -n 's/^pkgver=//p' /aios/distribution/arch/packages/aios-runtime/PKGBUILD)
-one() { find /out/packages -maxdepth 1 -name "$1-$version-*" -print; }
+one() { find /out/packages -maxdepth 1 -name "$1-${2:-$version}-*.zst" -print; }
 
 # The runtime alone needs nothing but the C library.
 pac -U "$(one aios-runtime)" >/dev/null; ok "aios-runtime installs"
@@ -52,23 +52,28 @@ in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror idle.c $(
 ok "the cost of an idle runtime is measured"
 in_root "$root" aiosctl version; in_root "$root" aiosctl doctor | tail -1 | grep -q 'works here'; ok "aiosctl doctor"
 in_root "$root" aiosctl config list | grep -q '^live '; ok "profiles are found where they are installed"
+in_root "$root" aios-qualify --soak 5 --output /tmp/qualify | grep -q '^RUNTIME_SOAK=PASS$'; ok "aios-qualify finds the soak, which passes"
 
 if [ -n "$(one aios-desktop)" ]; then
-    pac -U "$(one aios-desktop)" >/tmp/desktop.log 2>&1 || { tail -20 /tmp/desktop.log; exit 1; }; ok "aios-desktop installs with its dependencies"
+    manager=$(one aios-fvwm3 '[0-9]*')
+    pac -U "$manager" "$(one aios-desktop)" >/tmp/desktop.log 2>&1 || { tail -20 /tmp/desktop.log; exit 1; }; ok "aios-desktop installs with its dependencies"
+    pac -Qkk aios-fvwm3 >/dev/null; in_root "$root" fvwm3 --version | grep -q '^fvwm3 '; ok "$(in_root "$root" fvwm3 --version | sed -n 1p), as a window manager for it"
+    [ -s "$root/usr/share/licenses/aios-fvwm3/COPYING" ]; ok "its license is with it"
     pac -Qkk aios-desktop >/dev/null; ok "aios-desktop files match the package"
     if pac -Qi aios-runtime | grep '^Required By' | grep -q aios-desktop; then no "the runtime package knows the desktop"; fi; ok "desktop and runtime do not require each other"
-    for p in "$root"/usr/bin/aios-* "$root"/usr/lib/aios/*; do
+    for p in "$root"/usr/bin/aios-* "$root"/usr/bin/fvwm3 "$root"/usr/lib/fvwm3/*/* "$root"/usr/lib/qt6/plugins/{aios,styles}/*; do
         [ -f "$p" ] && head -c4 "$p" | grep -q ELF || continue
         if in_root "$root" ldd "${p#"$root"}" | grep 'not found'; then no "unresolved libraries in $p"; fi
     done; ok "every desktop program finds its libraries"
     in_root "$root" env HOME=/root aios-config validate; ok "shipped configuration is valid"
     if [ -n "$(one aios-live-profile)" ]; then
-        pac -U "$(one aios-live-profile)" >/dev/null; pac -Qkk aios-live-profile >/dev/null; ok "aios-live-profile installs"
+        pac -U "$(one aios-live-profile)" "$(one aios-live-desktop)" >/dev/null; pac -Qkk aios-live-profile aios-live-desktop >/dev/null; ok "the packages of the live system install"
+        ! pac -Qi aios-live-profile | grep '^Depends On' | grep -q desktop || no "the live profile wants a desktop"; ok "without the desktop, if need be"
         [ -z "$(find "$root/etc/systemd/system" -lname '*aios*')" ] || no "enabled by itself"
         ! grep -q '^aios:' "$root/etc/passwd" || no "makes an account"; ok "it enables nothing and makes no account"
-        pac -R aios-live-profile >/dev/null; ok "aios-live-profile is removed"
+        pac -R aios-live-desktop aios-live-profile >/dev/null; ok "they are removed"
     fi
-    pac -R aios-desktop >/dev/null; ok "aios-desktop is removed"
+    pac -R aios-desktop aios-fvwm3 >/dev/null; ok "aios-desktop is removed"
     in_root "$root" aiosctl version >/dev/null; ok "the runtime works without the desktop"
 fi
 pac -R aios-tools aios-runtime-devel aios-runtime >/dev/null; ok "packages are removed"

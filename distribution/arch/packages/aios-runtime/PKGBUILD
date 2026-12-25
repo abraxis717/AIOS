@@ -50,7 +50,7 @@ package_aios-python() {
 }
 package_aios-tools() {
     pkgdesc='Diagnostics and utilities for the AIOS runtime'
-    depends=("aios-runtime=$pkgver-$pkgrel" glibc bash coreutils diffutils gawk grep util-linux)
+    depends=("aios-runtime=$pkgver-$pkgrel" glibc bash coreutils diffutils findutils gawk grep sed util-linux)
     optdepends=('systemd: limits with aios-run' 'sudo: aios-persist in the live system')
     backup=()
     DESTDIR="$pkgdir" cmake --install build --component tools

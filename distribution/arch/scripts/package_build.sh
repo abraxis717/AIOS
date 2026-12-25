@@ -14,6 +14,14 @@ useradd --root "$root" -m -u 1000 builder 2>/dev/null || true
 work=$root/home/builder/$name
 mkdir -p "$work" "$root/packages"
 cp -r "$from/." "$work/"; cp "/out/source/aios-$version.tar.gz" "$work/"
+# Sources of others are kept with the downloaded packages; makepkg checks their digests.
+sources=/var/cache/pacman/pkg/sources; mkdir -p "$sources"
+case "${AIOS_SNAPSHOT:-}" in local:*) cp -n "/var/cache/pacman/pkg/snapshots/${AIOS_SNAPSHOT#local:}"/sources/* "$sources/" || true;; esac
+bash -c '. "$1"; printf "%s\n" "${source[@]}"' _ "$from/PKGBUILD" | { grep '^https://' || true; } | while read -r url; do
+    file=$sources/${url##*/}
+    [ -f "$file" ] || { curl -fsSL --retry 3 -o "$file.part" "$url" && mv "$file.part" "$file"; }
+    cp "$file" "$work/"
+done
 chown -R 1000:1000 "$work" "$root/packages"
 enter_root "$root"
 in_root "$root" runuser -u builder -- env HOME=/home/builder PKGDEST=/packages SOURCE_DATE_EPOCH="$epoch" \

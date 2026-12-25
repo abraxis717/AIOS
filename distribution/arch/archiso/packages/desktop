@@ -1,0 +1,24 @@
+# In addition to core: the desktop, the hardware that it is about, a few applications.
+# AIOS
+aios-desktop
+aios-live-desktop
+aios-fvwm3
+polkit
+# Graphics, sound and input. Free drivers and software rendering; no proprietary driver
+linux-firmware
+sof-firmware
+mesa
+xf86-input-libinput
+pipewire
+pipewire-alsa
+pipewire-pulse
+wireplumber
+alsa-utils
+# Applications
+pcmanfm-qt
+gvfs
+qterminal
+xterm
+featherpad
+pavucontrol-qt
+adwaita-icon-theme-legacy
