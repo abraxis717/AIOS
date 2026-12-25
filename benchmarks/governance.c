@@ -29,7 +29,7 @@
 #define CONTEXTS 8
 #define LANES 4
 #define ROUNDS_MAX 200
-#define BALLAST (768*MIB)
+#define BALLAST (768*MIB)          /* the usual size, half of it below the threshold; never more than three times */
 #define OK(x) MUST((x)==AIOS_OK)
 static uint64_t mono(void){struct timespec t;clock_gettime(CLOCK_BOOTTIME,&t);return (uint64_t)t.tv_sec*1000000000u+(uint64_t)t.tv_nsec;}
 static void nap(uint64_t ns){struct timespec t={(time_t)(ns/1000000000u),(long)(ns%1000000000u)};nanosleep(&t,NULL);}
@@ -86,6 +86,8 @@ static int source(void *argument,aios_resource_sample *s) {
     atomic_store(&service_cpu,(uint64_t)t.tv_sec*1000000000u+(uint64_t)t.tv_nsec);
     return rc;
 }
+/* Nothing here may wait for ever: what does not come within a minute is an error. */
+#define WAIT(x) do {uint64_t began_=mono();while(!(x)){MUST(mono()-began_<60000*MS);nap(MS/4);}} while(0)
 static int work(void *user,aios_lane_view *v){(void)user;(void)v;nap(MS);return atomic_load(&stop)?AIOS_TASK_DONE:AIOS_TASK_YIELD;}
 static void await_lanes(uint32_t n) {
     for(int i=0;i<5000;i++) {
@@ -143,22 +145,33 @@ int main(int argc,char **argv) {
     static uint64_t observe[ROUNDS_MAX],decide[ROUNDS_MAX],all[ROUNDS_MAX],drain[ROUNDS_MAX],reclaim[ROUNDS_MAX],
         recover[ROUNDS_MAX],take[ROUNDS_MAX];
     uint64_t seed=88172645463325252u;
+    int again=0;
     for(int i=0;i<rounds;i++) {
+        /* What is available drifts: a virtual machine that reports free pages to its host gets
+           freed memory back over many seconds. So wait for most of it, and take what is needed now. */
+        WAIT(available_now(fd)>warning+BALLAST/4);
         await_lanes(LANES);nap(bench_draw(&seed)%(interval/MS+1)*MS+50*MS);
         aios_control_stats s0,s1;OK(aios_control_get_stats(c,&s0));
         atomic_store(&short_at,0);atomic_store(&well_at,0);atomic_store(&low_at,0);atomic_store(&high_at,0);atomic_store(&first_short,0);
+        uint64_t now=available_now(fd),size=now>warning?now-warning+BALLAST/2:BALLAST/2;
+        MUST(size<=3*BALLAST);
         uint64_t t0=mono();
-        atomic_store(&shared->want,BALLAST);
-        while(!atomic_load(&low_at) || !atomic_load(&short_at))nap(MS/4);
+        atomic_store(&shared->want,size);
+        while((!atomic_load(&low_at) || !atomic_load(&short_at)) && mono()-t0<3000*MS)nap(MS/4);
+        if(!atomic_load(&low_at) || !atomic_load(&short_at)) {
+            /* No shortage came of it, because memory came back at the same time. Once more. */
+            uint64_t have_now=available_now(fd);MUST(have_now>=warning && ++again<=rounds);
+            atomic_store(&shared->want,0);WAIT(!atomic_load(&shared->held));i--;continue;
+        }
         take[i]=atomic_load(&short_at)-t0;
-        do {nap(MS);OK(aios_control_get_stats(c,&s1));} while(s1.reclaiming.count==s0.reclaiming.count);
+        WAIT(aios_control_get_stats(c,&s1)==AIOS_OK && s1.reclaiming.count!=s0.reclaiming.count);
         uint64_t seen=atomic_load(&short_at),sampled=atomic_load(&first_short),low=atomic_load(&low_at);
         observe[i]=sampled>seen?sampled-seen:0;decide[i]=s1.reaction.last_ns;all[i]=low>seen?low-seen:0;
         drain[i]=s1.draining.last_ns;reclaim[i]=s1.reclaiming.last_ns;
-        while(atomic_load(&shared->held)!=BALLAST)nap(MS);
+        WAIT(atomic_load(&shared->held)==size);
         nap(100*MS);
         atomic_store(&shared->want,0);
-        while(!atomic_load(&high_at) || !atomic_load(&well_at))nap(MS/4);
+        WAIT(atomic_load(&high_at) && atomic_load(&well_at));
         recover[i]=atomic_load(&high_at)-atomic_load(&well_at);
     }
     uint32_t n=(uint32_t)rounds;
@@ -170,6 +183,7 @@ int main(int argc,char **argv) {
     }
     atomic_store(&stop,1);MUST(!pthread_join(eye,NULL));
     aios_control_stats k;OK(aios_control_get_stats(c,&k));
+    metric("rounds","again",(double)again);
     metric("sampling","last_ns",(double)k.sampling.last_ns);metric("sampling","max_ns",(double)k.sampling.max_ns);
 #ifdef PACED
     aios_control_pace_stats q;OK(aios_control_get_pace_stats(c,&q));
