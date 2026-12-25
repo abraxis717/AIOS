@@ -54,6 +54,18 @@ int aios_context_retire(aios_authority *a,aios_drone d) {
     int u=aios_registry_end_retire(s.registry,d,rc==AIOS_OK);
     return rc==AIOS_OK?u:rc;
 }
+static int state(aios_authority *a,aios_drone d,void *const *set,void **get) {
+    if(!a)return AIOS_INVALID;
+    services s;
+    int rc=attached(a,&s);
+    return rc==AIOS_OK?aios_registry_state(s.registry,d,set,get):rc;
+}
+int aios_context_set_state(aios_authority *a,aios_drone d,void *p){return state(a,d,&p,NULL);}
+int aios_context_get_state(aios_authority *a,aios_drone d,void **out) {
+    if(!out)return AIOS_INVALID;
+    *out=NULL;
+    return state(a,d,NULL,out);
+}
 int aios_context_get_status(aios_authority *a,aios_drone d,aios_context_status *out) {
     if(out)memset(out,0,sizeof(*out));
     if(!a || !out)return AIOS_INVALID;

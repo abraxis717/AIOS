@@ -76,6 +76,22 @@ typedef struct {
 int aios_instance_open(const aios_profile *,aios_instance **);
 /* NULL: the defaults. */
 int aios_instance_open_tuned(const aios_profile *,const aios_tuning *,aios_instance **);
+/* The one runtime of this process, for programs whose parts do not know of each other.
+ * The first call opens it with its profile; every further one gets the same instance,
+ * whatever profile it brings (NULL: join only, AIOS_REFUSED if there is none).
+ *
+ * Instances opened with aios_instance_open know nothing of each other: each takes the
+ * processor time of the whole process for its own, and grants what the profile allows
+ * as if it were alone. The parts of a shared one are under one entitlement instead,
+ * with one arena, one ceiling of lanes and one queue. That holds for those who open it
+ * this way, through this copy of the library, and for nobody else.
+ *
+ * Whoever joins makes an aios_async of its own (parts.async belongs to nobody in
+ * particular), and before its aios_instance_close destroys that and retires its
+ * contexts. The last close ends the runtime; until then a close only counts, and the
+ * instance must no longer be used by whoever has closed it. AIOS_BUSY from here: it is
+ * just being ended; try again. */
+int aios_instance_open_shared(const aios_profile *,const aios_tuning *,aios_instance **);
 /* Until contexts may be admitted, which takes two measurements of the host.
  * AIOS_BUSY: not within the time; the host may be short of memory. */
 int aios_instance_wait(aios_instance *,uint64_t timeout_ns);

@@ -63,6 +63,14 @@ int aios_async_resume(aios_async *,aios_request);
  * already completed. The completion must be taken in every case. */
 int aios_async_cancel(aios_async *,aios_request);
 
+/* What one context still has in this service. AIOS_POOL_CANCEL: cancels its requests
+ * as aios_async_cancel does, each of them; AIOS_POOL_DRAIN: only counts. *left (may be
+ * NULL): those not completed or not taken yet. AIOS_OK: none, so that nothing here
+ * stands in the way of aios_context_retire. AIOS_BUSY: take their completions and
+ * call again. It does not keep others from submitting for the context meanwhile.
+ * Looks at every place of the service, so it is for the end of a context. */
+int aios_async_end_context(aios_async *,aios_drone,aios_pool_close_mode,uint32_t *left);
+
 typedef struct {
     aios_request request;
     aios_drone context;

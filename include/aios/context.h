@@ -32,6 +32,14 @@ typedef struct {
     uint32_t blocks,references;    /* references held and resources owned */
 } aios_context_status;
 int aios_context_get_status(aios_authority *,aios_drone,aios_context_status *);
+
+/* One pointer of the application's, kept with the context so that whoever has the
+ * handle, a callback for example, finds the state it stands for. NULL after
+ * admission. The runtime never follows it and does nothing with it at retirement:
+ * ask for it before, to free what is behind it afterwards. AIOS_STALE once the
+ * context is retired, so an old handle cannot reach the state of a new one. */
+int aios_context_set_state(aios_authority *,aios_drone,void *state);
+int aios_context_get_state(aios_authority *,aios_drone,void **state);
 #ifdef __cplusplus
 }
 #endif

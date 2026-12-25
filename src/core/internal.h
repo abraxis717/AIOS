@@ -24,7 +24,7 @@ void AIOS_FREE(void *pointer);
 
 /* pins: work and memory the application must finish itself. holds: what runtime
    services keep for the context and aios_context_retire gives back. */
-typedef struct {uint32_t generation,pins,holds;int resident,busy,retiring;} aios_registry_entry;
+typedef struct {uint32_t generation,pins,holds;int resident,busy,retiring;void *state;} aios_registry_entry;
 struct aios_registry {
     aios_platform platform;void *mutex;aios_registry_entry *entries;
     uint32_t capacity,count;uint64_t identity;
@@ -97,6 +97,8 @@ int aios_registry_hold(aios_registry *,aios_drone);
 void aios_registry_unhold(aios_registry *,aios_drone);
 /* The same answer, changing nothing. */
 int aios_registry_check(aios_registry *,aios_drone);
+/* The application's pointer: stores *set if given, reports what is there then. */
+int aios_registry_state(aios_registry *,aios_drone,void *const *set,void **get);
 /* AIOS_BUSY while pinned or busy. Afterwards nothing can pin or hold the drone
    until end_retire, which retires it (needs no holds left) or lets it stay. */
 int aios_registry_begin_retire(aios_registry *,aios_drone);

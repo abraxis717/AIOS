@@ -49,7 +49,7 @@ int aios_registry_insert_locked(aios_registry *r,uint32_t limit,aios_drone *out)
             entry *e=&r->entries[i];
             if(e->resident || e->generation>=AIOS_REGISTRY_GENERATION_LIMIT)continue;
             r->low=i+1;
-            e->generation++;e->resident=1;e->busy=0;r->count++;
+            e->generation++;e->resident=1;e->busy=0;e->state=NULL;r->count++;
             bump(&r->counters.admissions);
             *out=(aios_drone){i,e->generation,r->identity};
             return AIOS_OK;
@@ -147,6 +147,13 @@ int aios_registry_check(aios_registry *r,aios_drone d) {
     int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
     entry *e;
     return aios_registry_unlock(r,resolve(r,d,&e));
+}
+int aios_registry_state(aios_registry *r,aios_drone d,void *const *set,void **get) {
+    int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;
+    entry *e;rc=resolve(r,d,&e);
+    if(rc==AIOS_OK && set)e->state=*set;
+    if(rc==AIOS_OK && get)*get=e->state;
+    return aios_registry_unlock(r,rc);
 }
 int aios_registry_begin_retire(aios_registry *r,aios_drone d) {
     int rc=aios_registry_lock(r);if(rc!=AIOS_OK)return rc;

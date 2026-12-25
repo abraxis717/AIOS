@@ -32,7 +32,7 @@ repository is touched.
 On an Arch system, from the directory with the packages:
 
 ```sh
-sudo pacman -U aios-runtime-0.8.0-1-x86_64.pkg.tar.zst aios-tools-0.8.0-1-x86_64.pkg.tar.zst
+sudo pacman -U aios-runtime-0.9.0-1-x86_64.pkg.tar.zst aios-tools-0.9.0-1-x86_64.pkg.tar.zst
 aiosctl doctor
 sudo pacman -Rs aios-tools aios-runtime
 ```
@@ -55,7 +55,7 @@ the same in Rust, [`examples/python_consumer`](../examples/python_consumer/main.
 Python. [abi-contracts.md](abi-contracts.md) says what every caller may rely on.
 
 `libaios.so.1` exports the functions declared in `include/aios` and nothing else,
-under the version nodes `AIOS_1`, which never changes, and `AIOS_1.1` for what 0.8.0
+under the version nodes `AIOS_1` and `AIOS_1.1`, which never change, and `AIOS_1.2` for what 0.9.0
 added. The first number is `AIOS_ABI_VERSION`. A library with a
 larger second or third number runs programs built against a smaller one.
 

@@ -160,3 +160,13 @@ global:
     aios_resource_adopt;
     aios_tuning_defaults;
 } AIOS_1;
+/* Added in 0.9. */
+AIOS_1.2 {
+global:
+    aios_async_end_context;
+    aios_context_get_state;
+    aios_context_set_state;
+    aios_control_listen;
+    aios_control_unlisten;
+    aios_instance_open_shared;
+} AIOS_1.1;

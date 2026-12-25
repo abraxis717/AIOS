@@ -269,6 +269,29 @@ int aios_async_cancel(aios_async *s,aios_request q) {
     return rc==AIOS_STALE?AIOS_REFUSED:rc;
 }
 
+int aios_async_end_context(aios_async *s,aios_drone d,aios_pool_close_mode mode,uint32_t *left) {
+    if(left)*left=0;
+    if(mode!=AIOS_POOL_DRAIN && mode!=AIOS_POOL_CANCEL)return AIOS_INVALID;
+    int rc=enter(s);if(rc!=AIOS_OK)return rc;
+    uint32_t n=0;
+    /* First the cancellations, each with the lock released, then what is left. */
+    for(int counting=mode==AIOS_POOL_DRAIN;counting<2;counting++)
+        for(uint32_t i=0;i<s->config.capacity;i++) {
+            const record *q=&s->records[i];
+            if(q->state==FREE || q->context.slot!=d.slot || q->context.generation!=d.generation ||
+               q->context.registry_id!=d.registry_id)continue;
+            if(counting){n++;continue;}
+            if(q->state!=PENDING)continue;
+            aios_task_id task=q->task;
+            rc=unlock(s,AIOS_OK);if(rc!=AIOS_OK)return rc;
+            rc=aios_pool_cancel(s->pool,task);
+            if(rc==AIOS_INTERNAL)return rc;
+            rc=lock(s);if(rc!=AIOS_OK)return rc;
+        }
+    if(left)*left=n;
+    return unlock(s,n?AIOS_BUSY:AIOS_OK);
+}
+
 /* --- taking ---------------------------------------------------------------- */
 typedef struct {uint64_t timeout,start,left;int timed;} deadline;
 static int begin(aios_async *s,uint64_t timeout,deadline *d) {

@@ -1,6 +1,6 @@
 # The AIOS desktop. A project of its own: it neither builds nor links the runtime.
 cmake_minimum_required(VERSION 3.21)
-project(AIOS_Desktop VERSION 0.8.0 LANGUAGES CXX)
+project(AIOS_Desktop VERSION 0.9.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

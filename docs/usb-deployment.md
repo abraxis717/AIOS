@@ -16,7 +16,7 @@ repository:
 ```sh
 aios-usb-write --list                          # disks that could be written
 aios-usb-write --check /dev/sdX                # would it accept this one? writes nothing
-sudo aios-usb-write aios-0.8.0-x86_64.iso /dev/sdX
+sudo aios-usb-write aios-0.9.0-x86_64.iso /dev/sdX
 ```
 
 You name the device; it never chooses. It shows model, size and connection, asks you to type

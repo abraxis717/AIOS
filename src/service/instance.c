@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "aios/instance.h"
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -125,6 +126,20 @@ fail:
     (void)dismantle(i,1);
     return rc;
 }
+/* The instance of the process, how many have opened it, and whether its end has begun:
+   from the first attempt on it is closed for new work, so nobody may join. */
+static struct {pthread_mutex_t lock;aios_instance *instance;uint32_t users;int ending;} shared={PTHREAD_MUTEX_INITIALIZER,NULL,0,0};
+int aios_instance_open_shared(const aios_profile *c,const aios_tuning *t,aios_instance **out) {
+    if(out)*out=NULL;
+    if(!out || (t && t->size!=sizeof(*t)))return AIOS_INVALID;
+    int rc=AIOS_OK;
+    if(pthread_mutex_lock(&shared.lock)!=0)return AIOS_INTERNAL;
+    if(shared.ending)rc=AIOS_BUSY;
+    else if(!shared.instance)rc=c?aios_instance_open_tuned(c,t,&shared.instance):AIOS_REFUSED;
+    if(rc==AIOS_OK){shared.users++;*out=shared.instance;}
+    (void)pthread_mutex_unlock(&shared.lock);
+    return rc;
+}
 int aios_instance_wait(aios_instance *i,uint64_t timeout_ns) {
     if(!i)return AIOS_INVALID;
     const aios_platform *p=&i->platform;uint64_t start,now;
@@ -143,4 +158,16 @@ int aios_instance_get(aios_instance *i,aios_instance_parts *out) {
     if(!i || !out)return AIOS_INVALID;
     *out=i->part;return AIOS_OK;
 }
-int aios_instance_close(aios_instance *i,int cancel){return i?dismantle(i,cancel):AIOS_INVALID;}
+int aios_instance_close(aios_instance *i,int cancel) {
+    if(!i)return AIOS_INVALID;
+    if(pthread_mutex_lock(&shared.lock)!=0)return AIOS_INTERNAL;
+    int common=i==shared.instance,rc=AIOS_OK;
+    if(common && shared.users>1)shared.users--;
+    else if(common) {
+        shared.ending=1;
+        rc=dismantle(i,cancel);
+        if(rc==AIOS_OK){shared.instance=NULL;shared.users=0;shared.ending=0;}
+    }
+    (void)pthread_mutex_unlock(&shared.lock);
+    return common?rc:dismantle(i,cancel);
+}
