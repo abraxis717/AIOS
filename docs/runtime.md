@@ -51,6 +51,29 @@ the next publication or completion.
 - A task that always yields uses its lane for ever. That is the application's
   error; cancel ends it at its next yield.
 
+## Waiting for work
+
+| Policy | Set by | Cost |
+|--------|--------|------|
+| Sleep at once | default of a pool | a wake-up through the kernel, about 50 µs on the development host |
+| Look for work, then sleep | `aios_pool_set_spin(pool, max_ns)`, at most 1 ms; 20 µs in an instance | a processor for at most `max_ns` after a run |
+
+At most one worker of a pool looks, once after each run, without the pool's lock. If it
+looks in vain, the next chance is still taken, then every third, seventh, up to one in
+127, until work arrives in time again: work that comes too rarely to be waited for costs
+next to nothing. Nobody looks while no lane is open, so there is none of it at zero
+entitlement.
+
+The pool has one mutex, held for less than a microsecond at a time. `aios_pool_set_lock`
+says how it is taken: by the platform's `mutex_lock` (the default of a pool) or by
+`aios_posix_lock_briefly`, which tries for up to half a microsecond before it sleeps (what an
+instance uses).
+
+A worker that finishes a task and finds the next one waiting exchanges the ticket
+instead of retiring one and acquiring another: one visit to the authority, under the
+same checks and in the same order. Expiry, a lower ceiling or a drain refuse it, and the
+lane is given back as before.
+
 ## Shutdown
 
 `close(DRAIN)` keeps running accepted work while entitled; deferred tasks still

@@ -74,7 +74,18 @@ first refused.
 | First fit by address | 93.5 % | 90.5 % | 94.3 % | 127–220 ns |
 | Power-of-two classes | 74.5 % | 57.9 % | 97.8 % | 34–48 ns |
 
-Separate arenas per class or size were not added: nothing measured needs them.
+Small blocks that stay would, spread over the arena, leave no room for large ones. So
+blocks of up to 2 KiB go into *zones*, aligned ranges of 64 KiB with free lists of their
+own. A zone begins with the first block that needs it and is ordinary space again when
+its last block goes; the last one stays, so that a lone small block does not make and
+unmake it each time. Nothing is refused because of a zone: whoever finds no room
+elsewhere is served from one. Arenas below 1 MiB have none. A block never moves while it is allocated.
+
+What cannot be cured without moving blocks: whoever frees all but one small block of
+every 64 KiB leaves an arena nearly empty in which nothing large fits
+([the numbers](optimization/memory.md)). Give long-lived small blocks to one context,
+or allocate them first.
+
 Before refusing, the arena searches exhaustively, so a refusal always means that
 no free range fits (`test_memory.c` checks this against a model).
 
@@ -82,5 +93,21 @@ no free range fits (`test_memory.c` checks this against a model).
 
 It bounds memory obtained through the runtime. It does not see `malloc` in the
 application, thread stacks or mappings, and cannot limit the process or the
-host; use a cgroup for that. `aios_memory_trim` returns free pages to the host if
-the adapter can.
+host; use a cgroup for that.
+
+## Giving pages back
+
+Free extents keep their physical pages, because taking them again is then cheap.
+They go back to the host
+
+- when the application calls `aios_memory_trim`,
+- during a contraction for lack of memory, and
+- after the arena has been quiet: with `trim_after_ns` of `aios_control_set_pace` no
+  allocation for that long returns them (instances: `memory.trim_after_ms`, 5 s, from
+  1 MiB on).
+
+The core only knows an operation "discard this range". What it does is the adapter's
+matter: the POSIX one uses `madvise(MADV_DONTNEED)`, and asks for ordinary pages for
+arenas below 64 MiB, because with transparent huge pages ten small blocks can hold
+20 MiB. An adapter without the operation is fine; nothing goes back then. Nothing is
+ever written to disk or swap by the runtime.

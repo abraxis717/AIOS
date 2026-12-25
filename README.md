@@ -32,6 +32,7 @@ most programs. The library needs none of it.
 ```sh
 sudo make builder live-image      # in an isolated root; the result is one ISO file
 sudo make qemu-test               # boots it in virtual machines and uses it
+sudo make live-image PROFILE=core # the same without a desktop
 ```
 
 It starts from a CD or USB stick, with BIOS or UEFI, keeps changes in memory, and leaves the
@@ -42,7 +43,7 @@ disks of the computer alone. It has run in QEMU only, not on physical hardware.
 | [docs/deployment.md](docs/deployment.md) | parts, owners, boundaries |
 | [docs/arch-packages.md](docs/arch-packages.md) | packages: build, install, use the library |
 | [docs/live-image.md](docs/live-image.md), [docs/usb-deployment.md](docs/usb-deployment.md) | the image; USB sticks and persistence |
-| [docs/runtime-configuration.md](docs/runtime-configuration.md) | profiles, `aiosctl`, limits by the kernel |
+| [docs/profiles.md](docs/profiles.md), [docs/runtime-configuration.md](docs/runtime-configuration.md) | which settings for what; profiles, `aiosctl`, limits by the kernel |
 | [docs/desktop.md](docs/desktop.md) | the desktop: settings, logo, recovery |
 | [docs/relief-style.md](docs/relief-style.md), [docs/metro.md](docs/metro.md), [docs/chat.md](docs/chat.md) | its look, launcher, and chat window for a service of yours |
 
@@ -70,7 +71,11 @@ reserved and empty.
 
 Start with [`examples/minimal_runtime.c`](examples/minimal_runtime.c) or
 [`examples/services_runtime.c`](examples/services_runtime.c).
+[`examples/integration`](examples/integration) is a whole application of its own that uses the
+installed library, [`examples/rust_consumer`](examples/rust_consumer) and
+[`examples/python_consumer`](examples/python_consumer) are for other languages.
 [docs/abi.md](docs/abi.md) lists every call and the rules they share,
+[docs/abi-contracts.md](docs/abi-contracts.md) who owns what for how long,
 [docs/runtime.md](docs/runtime.md) explains the behaviour, and
 [docs/architecture.md](docs/architecture.md) the structure and limitations.
 
@@ -98,6 +103,9 @@ Start with [`examples/minimal_runtime.c`](examples/minimal_runtime.c) or
 for what was verified where. Not covered: parity with the historical unpublished
 sources, any external application, accelerators, macOS for the current sources, memory
 limits beyond the runtime's own, and the live system on physical computers.
+[docs/optimization](docs/optimization/README.md) says what S8 made smaller and faster, by how much,
+what was tried and rejected, and how it was measured. To test on a computer of yours:
+[docs/local-qualification.md](docs/local-qualification.md).
 
 ## Licensing
 

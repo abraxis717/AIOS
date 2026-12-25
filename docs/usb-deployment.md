@@ -28,7 +28,10 @@ Elsewhere any program that copies an image unchanged will do, for example Rufus 
 or `dd` on macOS. Programs that copy the files onto a filesystem of their own do not work.
 
 Then start the computer from the stick; the key for the boot menu is often F12, F10 or Esc.
-Secure Boot must be off, as the boot loader is not signed.
+The boot loader is not signed: a computer that enforces Secure Boot refuses it.
+
+To find out what works on this computer, and to report it: `aios-qualify --ask`
+([local-qualification.md](local-qualification.md#the-live-system-on-a-real-computer)).
 
 ## Keep something: persistence
 
