@@ -35,6 +35,7 @@ import os
 import sys
 import threading
 import time
+import traceback
 import weakref
 from ctypes import (CFUNCTYPE, POINTER, Structure, byref, c_char, c_char_p, c_int, c_int32, c_size_t,
                     c_ssize_t, c_ubyte, c_uint32, c_uint64, c_void_p, create_string_buffer)
@@ -950,6 +951,11 @@ _calls = {}                        # number -> Call
 def _report(function):
     """An exception that has nobody to go to; as Python does it for its own callbacks."""
     kind, value, trace = sys.exc_info()
+    if sys.unraisablehook is sys.__unraisablehook__:    # takes nothing but what the interpreter makes
+        if sys.stderr is not None:
+            print("Exception ignored in AIOS callback: %r" % (function,), file=sys.stderr)
+            traceback.print_exception(kind, value, trace)
+        return
     sys.unraisablehook(type("UnraisableHookArgs", (), dict(
         exc_type=kind, exc_value=value, exc_traceback=trace, err_msg="Exception ignored in AIOS callback",
         object=function)))

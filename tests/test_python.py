@@ -1,6 +1,7 @@
 """The Python binding against a real runtime: python3 test_python.py LIBAIOS NATIVE"""
 import ctypes
 import gc
+import io
 import mmap
 import os
 import subprocess
@@ -296,6 +297,13 @@ def governance():
             time.sleep(0.01)
         sys.unraisablehook = hook
         check(failures[0] is ZeroDivisionError and len(heard) == count)
+        said, sys.stderr = sys.stderr, io.StringIO()        # without a hook: in words
+        try:
+            1 // 0
+        except ZeroDivisionError:
+            aios._report(together)
+        said, sys.stderr = sys.stderr.getvalue(), said
+        check(said.startswith("Exception ignored in AIOS callback: <function together") and said.endswith("by zero\n"))
 
 
 def together():
