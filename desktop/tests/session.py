@@ -531,6 +531,8 @@ def recovery():
     # A session with factory settings from the beginning, and a notice for whoever uses it.
     s2 = Session('safe-session', files={'.config/aios/desktop.json': '{"taskbar": {"height": 50}}', 'run/aios-session/notice': 'Nothing is kept.\nReasons.'}, arguments=['--factory'])
     s2.check(s2.until(lambda: s2.window('Notice')), 'a notice for the session is shown')
+    s2.until(lambda: s2.window('Notice')['active'])
+    time.sleep(0.2)
     s2.look('notice')
     s2.check(not (s2.run_directory / 'aios-session/notice').exists(), 'once')
     s2.check(s2.state()['factory'] and s2.surface('taskbar')['at'][3] == 28, 'a safe session ignores the person\'s files')

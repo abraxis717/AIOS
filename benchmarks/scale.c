@@ -78,6 +78,12 @@ static uint64_t all_runs(uint32_t n) {
     for(uint32_t i=0;i<n;i++)sum+=((volatile context*)&all[i])->runs;
     return sum;
 }
+static void waited(uint32_t width,uint64_t *out) {
+    for(unsigned i=0;i<BUCKETS;i++) {
+        out[i]=0;
+        for(uint32_t k=0;k<width;k++)out[i]+=((volatile lane*)&lanes[k])->wait[i];
+    }
+}
 typedef struct {
     uint64_t runtime,idle,active,metadata,rss,pss;     /* bytes */
     double rate,share,least,use,cpu;
@@ -114,7 +120,9 @@ static result cell(uint32_t n,uint32_t width,uint64_t time,uint32_t greedy) {
     for(uint32_t i=0;i<n;i++)submit(&all[i]);
     pause_ns(time/8);
     uint64_t before[1024];uint32_t open=width<n?width:n;
-    /* From here on it counts. Histograms keep the start as well, which is worse, not better. */
+    /* From here on it counts, until the counters are read again; what comes after
+       that (no lanes for a while) is not part of the waits. */
+    static uint64_t waits[BUCKETS];waited(width,waits);
     for(uint32_t i=0;i<n;i++)before[i]=((volatile context*)&all[i])->runs;
     uint64_t busy=0,t=ns(),cpu=cpu_ns();
     for(uint32_t i=0;i<width;i++)busy-=((volatile lane*)&lanes[i])->busy;
@@ -124,6 +132,7 @@ static result cell(uint32_t n,uint32_t width,uint64_t time,uint32_t greedy) {
     r.threads=threads()-1;
     for(uint32_t i=0;i<width;i++)busy+=((volatile lane*)&lanes[i])->busy;
     uint64_t took=ns()-t;cpu=cpu_ns()-cpu;
+    static uint64_t at_end[BUCKETS];waited(width,at_end);
     double sum=0,squares=0,least=1e300;
     for(uint32_t i=0;i<n;i++) {
         double x=(double)(((volatile context*)&all[i])->runs-before[i]);
@@ -150,16 +159,17 @@ static result cell(uint32_t n,uint32_t width,uint64_t time,uint32_t greedy) {
     aios_pool_stats s=bench_stats(&b);
     MUST(s.accepted==s.completed && !s.failed && !s.cancelled && !s.refused && !s.unfinished);
     r.refused=s.claims_refused;
-    uint64_t total=0,at=0,runs=0;static uint64_t merged[BUCKETS];
-    for(uint32_t k=0;k<width;k++)for(unsigned i=0;i<BUCKETS;i++){merged[i]+=lanes[k].wait[i];total+=lanes[k].wait[i];}
+    uint64_t total=0,at=0,runs=0,every=0;
+    for(uint32_t k=0;k<width;k++)for(unsigned i=0;i<BUCKETS;i++)every+=lanes[k].wait[i];
+    for(unsigned i=0;i<BUCKETS;i++){waits[i]=at_end[i]-waits[i];total+=waits[i];}
     for(unsigned i=0;i<BUCKETS;i++) {
-        at+=merged[i];
+        at+=waits[i];
         if(!r.p50 && at*2>=total)r.p50=of_bucket(i);
         if(!r.p95 && at*100>=total*95)r.p95=of_bucket(i);
         if(!r.p99 && at*100>=total*99)r.p99=of_bucket(i);
     }
     for(uint32_t i=0;i<n;i++){runs+=all[i].runs;}
-    MUST(runs==total && total==s.completed && runs>still);
+    MUST(runs==every && every==s.completed && runs>still);
     r.rate=sum*1e9/(double)took;r.share=sum*sum/(n*squares);r.least=least*n/sum;
     r.others=n>1?(uint64_t)((sum-(double)r.first)/(n-1)):0;
     r.use=(double)busy/((double)took*open);r.cpu=(double)cpu/(double)took;

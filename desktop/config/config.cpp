@@ -318,7 +318,12 @@ bool Config::leavePreset(const QString &name, QStringList *own, QString *error) 
         QJsonObject mine;
         if (!o.contains(d)) continue;
         if (!read(userFile(d), &mine, error)) return false;
-        if (!mine.isEmpty() && !writeUser(d, without(mine, o[d].toObject(), d + '.'), error)) return false;
+        if (mine.isEmpty()) continue;
+        const QJsonObject rest = without(mine, o[d].toObject(), d + '.');
+        if (rest.isEmpty() ? !QFile::remove(userFile(d)) : !writeUser(d, rest, error)) {
+            if (rest.isEmpty()) *error = userFile(d) + " cannot be removed";
+            return false;
+        }
     }
     return true;
 }

@@ -89,7 +89,7 @@ int main(int argc, char **argv) {
     put(none + "/presets/wrong.json", R"({"desktop":{"taskbar":{"height":1}}})"); put(none + "/presets/strange.json", R"({"other":{}})");
     CHECK((Config::presets() == QStringList{"low-memory", "strange", "wrong"})); CHECK(!Config::describePreset("low-memory").isEmpty());
     CHECK(Config::usePreset("low-memory", &kept, &e)); CHECK(kept.isEmpty()); CHECK(at(Config::load("desktop").value, "display.acceleration") == false); CHECK(at(Config::load("chat").value, "transcript.max_messages") == 100);
-    QStringList own; CHECK(Config::leavePreset("low-memory", &own, &e)); CHECK(own.isEmpty()); CHECK(Config::load("desktop").value == Config::defaults("desktop") && Config::load("chat").value == Config::defaults("chat"));
+    QStringList own; CHECK(Config::leavePreset("low-memory", &own, &e)); CHECK(own.isEmpty()); CHECK(Config::load("desktop").value == Config::defaults("desktop") && Config::load("chat").value == Config::defaults("chat")); CHECK(contents(user) == "missing");
     CHECK(Config::setUser("desktop", "clock.hours", 12, &e)); CHECK(Config::usePreset("low-memory", &kept, &e)); CHECK(!kept.isEmpty()); CHECK(at(Config::load("desktop").value, "clock.hours") == 12);
     CHECK(Config::setUser("desktop", "telemetry.interval_ms", 7000, &e)); CHECK(Config::leavePreset("low-memory", &own, &e)); CHECK(own == QStringList{"desktop.telemetry.interval_ms"});
     CHECK(at(Config::load("desktop").value, "telemetry.interval_ms") == 7000 && at(Config::load("desktop").value, "display.acceleration") == true && at(Config::load("desktop").value, "clock.hours") == 12);

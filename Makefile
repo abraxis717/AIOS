@@ -6,15 +6,19 @@ export AIOS_OUT_DIR ?= $(AIOS_BUILD_DIR)/out
 export AIOS_CACHE_DIR ?= $(AIOS_BUILD_DIR)/cache
 
 PROFILE ?= desktop
+SECONDS ?= 600
+TIME ?= short
 suffix := $(if $(filter-out desktop,$(PROFILE)),-$(PROFILE))
 
-.PHONY: help builder snapshot packages packages-check packages-check-only desktop-check live-image live-image-check qemu-test qualify clean-build
+.PHONY: help builder snapshot packages packages-check packages-check-only desktop-check desktop-soak soak live-image live-image-check qemu-test qualify clean-build
 help:
 	@echo "make builder           isolated Arch root with all build tools (needs root, 6 GB)"
 	@echo "make packages          Arch packages of the committed source"
 	@echo "make packages-check    ... and install, use and remove them in another root"
 	@echo "make packages-check-only   ... for packages that are there"
 	@echo "make desktop-check     desktop tests and screenshots on a virtual display"
+	@echo "make desktop-soak      desktop and runtime in use together for SECONDS (default 600)"
+	@echo "make soak              the runtime alone; TIME=short|extended|8h|24h (no builder needed)"
 	@echo "make live-image        bootable image from the packages (8 GB more)"
 	@echo "                       PROFILE=core|desktop|extended, here and in the next two"
 	@echo "make live-image-check  examine the image without starting it"
@@ -32,6 +36,10 @@ packages-check-only:
 	$(scripts)/builder.sh run bash /aios/$(scripts)/package_check.sh
 desktop-check:
 	$(scripts)/desktop_check.sh
+desktop-soak:
+	$(scripts)/desktop_check.sh --soak $(SECONDS)
+soak:
+	benchmarks/soak.sh $(TIME)
 live-image:
 	$(scripts)/live_image.sh --profile $(PROFILE)
 live-image-check:

@@ -84,7 +84,7 @@ foreach(path IN LISTS tracked)
   string(APPEND manifest "${digest}  ${path}\n")
   # Unchanged by edits to documentation, the desktop and the distribution, which
   # cannot change what is built here.
-  if(NOT path MATCHES "^(docs/|README\\.md$|CLAUDE\\.md$|desktop/|distribution/|Makefile$|config/defaults/|config/schemas/(desktop|metro|chat)|\\.github/workflows/(desktop|image))")
+  if(NOT path MATCHES "^(docs/|README\\.md$|CLAUDE\\.md$|desktop/|distribution/|Makefile$|config/defaults/|config/presets/|config/schemas/(desktop|metro|chat)|\\.github/workflows/(desktop|image))")
     string(APPEND buildable "${digest}  ${path}\n")
   endif()
   string(APPEND hash_json "    \"${path}\": \"${digest}\",\n")
