@@ -20,6 +20,7 @@ footprint measure(void) {
 /* The documented place for a policy of the application: between host and FMS. */
 static int declare(void *source,aios_resource_sample *out) {
     host *h=source;uint64_t t=now_ns();
+    atomic_fetch_add(&h->samples,1);
     memset(out,0,sizeof(*out));
     out->timestamp_ns=t;out->valid_until_ns=t+30*SECOND;
     out->available_bytes=atomic_load(&h->available);out->capacity_cores=atomic_load(&h->declared);
@@ -52,7 +53,7 @@ void host_open(host *h,const host_options *o) {
     f.governor=(aios_governor_config){.memory_cap_bytes=cap,.host_reserve_bytes=64*MIB,
         .state_bytes_per_drone=o->private_bytes/n+1,.scratch_bytes_per_lane=o->scratch_bytes,.max_drones=n,
         .max_lanes=o->lanes,.recovery_samples=1,.cores_per_lane=1,.max_batch=8};
-    f.max_sample_age_ns=30*SECOND;
+    f.max_sample_age_ns=30*SECOND;f.warning_available_bytes=256*MIB;f.critical_available_bytes=128*MIB;
     OK(aios_fms_create(&f,h->authority,&h->fms));
     OK(aios_pool_create(&h->threads,&(aios_pool_config){.workers=o->lanes,.queue_capacity=o->requests,
         .deferrable_capacity=o->requests,.scratch_bytes=(size_t)o->scratch_bytes},h->authority,&h->pool));

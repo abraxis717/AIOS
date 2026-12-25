@@ -13,7 +13,8 @@ void report(const char *format,...) {
     va_list a;va_start(a,format);(void)vfprintf(out,format,a);va_end(a);
 }
 static const struct {const char *name;void (*run)(void);} stages[]={
-    {"resources",stage_resources},{"contexts",stage_contexts},{"dependencies",stage_dependencies}};
+    {"resources",stage_resources},{"contexts",stage_contexts},{"dependencies",stage_dependencies},
+    {"governance",stage_governance}};
 #define STAGES (sizeof(stages)/sizeof(*stages))
 int main(int n,char **a) {
     int chosen=0;

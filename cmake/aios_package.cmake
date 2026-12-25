@@ -92,10 +92,11 @@ if(BUILD_TESTING)
   # installed one (qualification/external/CMakeLists.txt).
   set(AIOS_FIXTURE qualification/external)
   add_executable(external_fixture ${AIOS_FIXTURE}/main.c ${AIOS_FIXTURE}/host.c ${AIOS_FIXTURE}/model.c
-    ${AIOS_FIXTURE}/resources.c ${AIOS_FIXTURE}/contexts.c ${AIOS_FIXTURE}/dependencies.c)
+    ${AIOS_FIXTURE}/resources.c ${AIOS_FIXTURE}/contexts.c ${AIOS_FIXTURE}/dependencies.c
+    ${AIOS_FIXTURE}/governance.c)
   target_link_libraries(external_fixture PRIVATE aios_shared Threads::Threads m)
   target_compile_options(external_fixture PRIVATE ${AIOS_WARNINGS})
-  foreach(stage resources contexts dependencies)
+  foreach(stage resources contexts dependencies governance)
     add_test(NAME external_${stage} COMMAND external_fixture ${stage})
     set_tests_properties(external_${stage} PROPERTIES TIMEOUT 300)
   endforeach()

@@ -62,6 +62,7 @@ typedef struct {
     host_options options;
     atomic_uint declared;                  /* processors, one per lane */
     _Atomic uint64_t available;            /* bytes the host has left */
+    atomic_uint samples;                   /* how often it was asked */
     atomic_uint lanes,changes,reclaims;    /* as the listener was told */
 } host;
 void host_open(host *,const host_options *);
@@ -104,6 +105,7 @@ void table_close(table *,host *);
 void stage_resources(void);
 void stage_contexts(void);
 void stage_dependencies(void);
+void stage_governance(void);
 /* Printed to the report if there is one. */
 void report(const char *format,...) __attribute__((format(printf,1,2)));
 #endif
