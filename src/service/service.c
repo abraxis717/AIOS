@@ -28,6 +28,7 @@
 #define NEVER UINT64_MAX
 #define MS UINT64_C(1000000)
 #define GREETING_NS (2000*MS)
+#define HELD_NS (10*MS)                    /* between two attempts to admit a peer that waits */
 #define IN_BYTES 4096u                     /* read at once; longer messages go straight to their place */
 #define TURNS 64                           /* frames of one connection before the others have theirs */
 typedef enum {VACANT=0,GREETING,OPEN,LEAVING} phase;
@@ -54,6 +55,7 @@ struct connection {
     uint32_t in_at,in_have;
     uint64_t last_id,deadline;             /* of the greeting, or the next attempt to retire */
     int stalled,more,stopping,parted,unwanted;
+    int held;                              /* introduced, but the runtime has no valid measurement */
     pthread_mutex_t lock;
     int fd,broken;                         /* -1: hung up; broken: a write has shown that the peer is gone */
     uint32_t ring_at,ring_used,unfinished;
@@ -62,7 +64,7 @@ struct connection {
 struct aios_service {
     aios_service_config config;
     aios_platform platform;
-    aios_authority *authority;aios_memory *memory;aios_async *async;
+    aios_authority *authority;aios_memory *memory;aios_fms *fms;aios_async *async;
     char name[WIRE_NAME],title[WIRE_TITLE];
     struct sockaddr_un address;
     int lock_file,listener,bell;
@@ -258,6 +260,17 @@ static void put_state(unsigned char *p,const aios_service_state *x) {
 static uint64_t buffers_of(const aios_service *s) {
     return IN_BYTES+s->ring_bytes+(uint64_t)s->config.calls*s->stride;
 }
+/* Whether the runtime cannot say at present if there is capacity, for lack of a measurement:
+   the process was stopped or the machine slept, and the last one is out of date. That is
+   over with the next ones. Pressure and too little memory are an answer. */
+static int undecided(const aios_service *s,uint64_t now) {
+    aios_entitlement e;aios_fms_status f;
+    if(aios_authority_snapshot(s->authority,&e,NULL,NULL)!=AIOS_OK || !e.generation)return 0;
+    if(!e.drain)return e.expires_ns<=now;
+    if(!s->fms || aios_fms_get_status(s->fms,&f)!=AIOS_OK)return 0;
+    return f.reason==AIOS_FMS_NO_SAMPLE || f.reason==AIOS_FMS_UNTRUSTED_SAMPLE || f.reason==AIOS_FMS_EXPIRED_SAMPLE ||
+           f.reason==AIOS_FMS_REPLAYED_SAMPLE || f.reason==AIOS_FMS_RECOVERING;
+}
 /* Admits a peer that has introduced itself, with everything it will ever need. */
 static void greet(aios_service *s,connection *c) {
     const wire_head h=wire_get_head(c->greeting);
@@ -274,7 +287,13 @@ static void greet(aios_service *s,connection *c) {
     aios_block block;void *memory=NULL;
     int rc=atomic_load(&s->closing)?AIOS_REFUSED:
         aios_context_admit(s->authority,&(aios_context_config){(buffers+63)/64*64+s->config.private_bytes},&c->context);
-    if(rc!=AIOS_OK){refuse(c->fd,AIOS_REFUSED,"no capacity for another connection at the moment");leave(s,c);return;}
+    if(rc!=AIOS_OK) {
+        const uint64_t now=clock_of(s);
+        c->held=!atomic_load(&s->closing) && now<c->deadline && undecided(s,now);
+        if(c->held)return;                 /* housekeeping comes back to it */
+        refuse(c->fd,AIOS_REFUSED,"no capacity for another connection at the moment");leave(s,c);return;
+    }
+    c->held=0;
     rc=aios_memory_allocate(s->memory,c->context,(size_t)buffers,0,&block,&memory);
     const char *why="no memory for another connection at the moment";
     if(rc==AIOS_OK && s->config.connected) {
@@ -454,7 +473,7 @@ static void welcome_new(aios_service *s,uint64_t now) {
         if(!c){ADD(refused,1);refuse(fd,AIOS_BUSY,"all connections of this service are taken");(void)close(fd);continue;}
         c->who=(aios_peer){who.uid,who.gid,who.pid,0,++s->next_connection};
         c->context=(aios_drone){0};c->filling=NULL;c->taken=c->skip=0;c->in_at=c->in_have=0;c->last_id=0;
-        c->stalled=c->more=c->stopping=c->parted=c->unwanted=0;c->deadline=now+GREETING_NS;
+        c->stalled=c->more=c->stopping=c->parted=c->unwanted=c->held=0;c->deadline=now+GREETING_NS;
         (void)pthread_mutex_lock(&c->lock);
         c->fd=fd;c->ring_at=c->ring_used=c->unfinished=0;c->writing=c->broken=0;
         (void)pthread_mutex_unlock(&c->lock);
@@ -476,7 +495,8 @@ static uint64_t housekeeping(aios_service *s,uint64_t now) {
     const int closing=atomic_load(&s->closing),cancel=atomic_load(&s->cancel);
     for(uint32_t i=0;i<s->config.connections;i++) {
         connection *c=&s->connections[i];
-        if(c->at==GREETING && (closing || now>=c->deadline))leave(s,c);
+        if(c->at==GREETING && c->held)greet(s,c);           /* also the one who says no in the end */
+        else if(c->at==GREETING && (closing || now>=c->deadline))leave(s,c);
         if(c->at==OPEN && (c->stalled || c->more))take_in(s,c);
         if(c->at==OPEN) {
             if(cancel && !c->stopping){c->stopping=1;stop_calls(s,c);}
@@ -488,6 +508,7 @@ static uint64_t housekeeping(aios_service *s,uint64_t now) {
         if(c->at==LEAVING && !c->taken && now>=c->deadline)conclude(s,c,now);
         if(c->at==OPEN && c->more)next=0;
         if((c->at==GREETING || (c->at==LEAVING && !c->taken)) && c->deadline<next)next=c->deadline;
+        if(c->at==GREETING && c->held && now+HELD_NS<next)next=now+HELD_NS;
     }
     if(now>=s->due)expire(s,now);
     return s->due<next?s->due:next;
@@ -514,7 +535,7 @@ static void *attend(void *argument) {
             open+=c->at!=VACANT;
             if(c->at!=GREETING && c->at!=OPEN)continue;
             (void)pthread_mutex_lock(&c->lock);
-            p[n]=(struct pollfd){c->fd,(short)((c->stalled?0:POLLIN)|(c->writing?POLLOUT:0)),0};
+            p[n]=(struct pollfd){c->fd,(short)((c->stalled || c->held?0:POLLIN)|(c->writing?POLLOUT:0)),0};
             (void)pthread_mutex_unlock(&c->lock);
             of[n++]=c;
         }
@@ -532,7 +553,8 @@ static void *attend(void *argument) {
         for(nfds_t i=first;i<n;i++) {
             connection *c=of[i];const short e=p[i].revents;
             if(!e)continue;
-            if(c->at==GREETING)take_greeting(s,c);
+            if(c->held)leave(s,c);         /* only the end of it is reported */
+            else if(c->at==GREETING)take_greeting(s,c);
             else {
                 if(e&POLLOUT)write_out(s,c);
                 if(c->at==OPEN && e&POLLIN)take_in(s,c);
@@ -623,7 +645,7 @@ int aios_service_create(const aios_instance_parts *p,const aios_service_config *
     int rc=pthread_cond_init(&s->finished,&monotonic);
     (void)pthread_condattr_destroy(&monotonic);
     if(rc!=0){(void)pthread_mutex_destroy(&s->lock);free(s);return AIOS_INTERNAL;}
-    s->config=settled;s->platform=*p->platform;s->authority=p->authority;s->memory=p->memory;
+    s->config=settled;s->platform=*p->platform;s->authority=p->authority;s->memory=p->memory;s->fms=p->fms;
     s->lock_file=s->listener=s->bell=-1;s->due=NEVER;
     strcpy(s->name,c->name);strcpy(s->title,c->title?c->title:c->name);
     s->config.name=s->name;s->config.title=s->title;s->config.directory=NULL;

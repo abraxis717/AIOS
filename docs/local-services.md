@@ -165,6 +165,7 @@ it wants to. Everything a peer can make the service store is allocated when it i
 |---|---|---|
 | The service is not running | `connect`: `AIOS_REFUSED` at once | |
 | It has no capacity for another context | `connect`: `AIOS_REFUSED`, "no capacity" | existing connections stay |
+| It stood still (stopped, or the machine slept), so that its last measurement is out of date | `connect` waits for the next one, at most two seconds | |
 | All connections are taken | `connect`: `AIOS_BUSY` | |
 | Entitlement falls to zero | calls wait; `STATE` says "waiting" | contexts, messages and queued answers stay; work goes on where it stopped |
 | The service is closed | accepted calls finish, new ones end as `REFUSED`, then `AIOS_REFUSED` | |

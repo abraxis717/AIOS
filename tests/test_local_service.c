@@ -112,7 +112,7 @@ static void open_runtime(uint32_t lanes) {
 }
 static aios_instance_parts parts(void) {
     aios_instance_parts p;memset(&p,0,sizeof(p));
-    p.platform=&g.platform;p.threads=&g.ops;p.authority=g.authority;p.memory=g.memory;p.pool=g.pool;
+    p.platform=&g.platform;p.threads=&g.ops;p.authority=g.authority;p.memory=g.memory;p.fms=g.fms;p.pool=g.pool;
     return p;
 }
 static aios_service_config usual(void) {
@@ -353,6 +353,53 @@ static void governed(void) {
     withdraw(0);
 }
 
+/* A measurement that is out of date, as after everything stood still, says nothing about
+   capacity: whoever comes then has a place with the next one, or a refusal in the end. */
+static void out_of_date(void){g.validity=1;rig_capacity(&g,2);}
+/* What the control service publishes once it has looked, and found nothing it can use. */
+static void nothing_to_go_by(void) {
+    uint64_t t;aios_entitlement e;
+    MUST(g.platform.monotonic_ns(g.platform.context,&t)==0 && aios_fms_tick(g.fms,NULL,NULL,t,&e)==AIOS_OK);
+    CHECK(e.drain && !e.permitted);
+}
+static void *measured_again(void *validity) {
+    (void)poll(NULL,0,60);
+    g.validity=*(const uint64_t*)validity;rig_capacity(&g,2);
+    return NULL;
+}
+static void outdated(void) {
+    uint64_t validity=g.validity;pthread_t other;char why[200];aios_client *k;
+    aios_service_config c=usual();offer(&c);
+    for(uint32_t looked=0;looked<2;looked++) {
+        out_of_date();
+        if(looked)nothing_to_go_by();
+        MUST(pthread_create(&other,NULL,measured_again,&validity)==0);
+        k=connect_to("test");
+        MUST(pthread_join(other,NULL)==0);
+        echo(k,100,MESSAGE);
+        CHECK(aios_client_close(k)==AIOS_OK);AWAIT(stats().closed==looked+1);
+    }
+    /* More of them than there are places give up meanwhile, and take none. */
+    out_of_date();
+    for(uint32_t i=0;i<2*c.connections;i++) {
+        CHECK(aios_client_connect(&(aios_client_config){.service="test",.directory=sockets,.timeout_ns=10000000},&k,why,sizeof(why))==AIOS_BUSY && strstr(why,"in time"));
+        AWAIT(stats().refused==i+1);
+    }
+    struct timespec from,to;MUST(clock_gettime(CLOCK_MONOTONIC,&from)==0);
+    CHECK(no_connection("test","no capacity")==AIOS_REFUSED);
+    MUST(clock_gettime(CLOCK_MONOTONIC,&to)==0);
+    const double took=(double)(to.tv_sec-from.tv_sec)+(double)(to.tv_nsec-from.tv_nsec)/1e9;
+    CHECK(took>1.5);
+    /* None at all is an answer at once. */
+    g.validity=validity;rig_capacity(&g,0);
+    CHECK(no_connection("test","no capacity")==AIOS_REFUSED);
+    MUST(clock_gettime(CLOCK_MONOTONIC,&from)==0);
+    CHECK((double)(from.tv_sec-to.tv_sec)+(double)(from.tv_nsec-to.tv_nsec)/1e9<1.0);
+    CHECK(stats().refused==2*c.connections+2 && atomic_load(&seen.connected)==2);
+    rig_capacity(&g,g.lanes);
+    withdraw(0);
+}
+
 /* --- peers that speak it by hand --------------------------------------------------- */
 static int dial(void) {
     struct sockaddr_un a;memset(&a,0,sizeof(a));a.sun_family=AF_UNIX;
@@ -583,7 +630,7 @@ int main(void) {
     (void)snprintf(sockets,sizeof(sockets),"%s/services",home);
     processes();                           /* first: it forks */
     open_runtime(4);
-    ordinary();slow();limits();governed();by_hand();bad_services();many();idle();
+    ordinary();slow();limits();governed();outdated();by_hand();bad_services();many();idle();
     rig_finish(&g);rig_shut(&g);
     char path[300];(void)snprintf(path,sizeof(path),"%s/test.lock",sockets);
     CHECK(unlink(path)==0 && rmdir(sockets)==0 && rmdir(home)==0);
