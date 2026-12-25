@@ -6,7 +6,7 @@
 Needs the installed desktop, fvwm3, Xvfb and xdotool. Every scenario has a display, a
 home and a runtime directory of its own. Screenshots and measurements go to OUTPUT.
 """
-import argparse, concurrent.futures, json, math, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, time, traceback
+import argparse, concurrent.futures, json, math, os, pathlib, re, shutil, signal, socket, subprocess, sys, tempfile, time, traceback
 
 LIGHT, HIGHLIGHT, SHADOW, DARK, SURFACE, TEAL = (255,) * 3, (223,) * 3, (128,) * 3, (64,) * 3, (192,) * 3, (0, 128, 128)
 
@@ -660,6 +660,17 @@ def all_inside(rs, o):
     return all(r[0] >= o[0] and r[1] >= o[1] and r[0] + r[2] <= o[0] + o[2] + 1 and r[1] + r[3] <= o[1] + o[3] + 1 for r in rs)
 
 
+def ask(s, line):
+    """As aios-shellctl, without starting a program, so that only the desktop is timed."""
+    with socket.socket(socket.AF_UNIX) as c:
+        c.connect(str(s.run_directory / 'aios-shell.sock'))
+        c.sendall(line.encode() + b'\n')
+        data = b''
+        while more := c.recv(65536):
+            data += more
+    return data.rsplit(b'\n.\n', 1)[0].decode()
+
+
 def idle():
     """What the desktop costs while nothing happens, and while Metro measures."""
     s = Session('idle', config={'clock': {'format': ''}})
@@ -679,6 +690,13 @@ def idle():
     for _ in range(5):
         s.run('aios-shellctl', 'reload')
     s.metrics['config_reload_ms'] = round(1000 * (time.monotonic() - began) / 5, 1)
+    for _ in range(200):
+        ask(s, 'state')
+    rss, _ = s.usage('aios-shell')
+    for _ in range(3000):
+        ask(s, 'state')
+    kept = s.usage('aios-shell')[0] - rss
+    s.check(kept < 256 << 10, f'3000 requests leave nothing behind: {kept} bytes')
     s.end()
     return s
 

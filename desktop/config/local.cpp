@@ -61,7 +61,7 @@ class Wait : public QObject {
 public:
     Wait(int fd, QSocketNotifier::Type t, int ms, QObject *parent) : QObject(parent), fd_(fd), notifier_(fd, t) {
         connect(&notifier_, &QSocketNotifier::activated, this, [this] { if (!over_) ready(); });
-        QTimer::singleShot(ms, this, [this] { if (!over_) late(); });
+        limit_.setSingleShot(true); limit_.callOnTimeout(this, [this] { if (!over_) late(); }); limit_.start(ms);
     }
     ~Wait() override { notifier_.setEnabled(false); ::close(fd_); }
     std::function<void()> ready, late;
@@ -70,6 +70,7 @@ public:
 private:
     bool over_ = false;
     QSocketNotifier notifier_;
+    QTimer limit_;                           // goes with it; singleShot() would stay until its time
 };
 template <class F> void soon(QObject *context, F f) { QTimer::singleShot(0, context, f); }
 bool numeric(const QString &host, int port, sockaddr_storage *a, socklen_t *size) {

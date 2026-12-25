@@ -14,9 +14,10 @@ to these files before, by up to a fifth. Therefore the installed files are dropp
 the page cache first, as if the computer had just started, and "start_ms" is a cold
 start. "start_again_ms" is that of a second session.
 """
-import argparse, json, os, pathlib, re, socket, subprocess, sys, time
+import argparse, json, os, pathlib, re, subprocess, sys, time
 
 import session
+from session import ask
 
 
 def processes(s):
@@ -53,17 +54,6 @@ def quiet(s, seconds):
 def spread(v):
     v = sorted(v)
     return {'n': len(v), 'p50': round(v[len(v) // 2], 1), 'p95': round(v[len(v) * 95 // 100], 1), 'p99': round(v[len(v) * 99 // 100], 1), 'max': round(v[-1], 1)}
-
-
-def ask(s, line):
-    """As aios-shellctl, without starting a program, so that only the desktop is timed."""
-    with socket.socket(socket.AF_UNIX) as c:
-        c.connect(str(s.run_directory / 'aios-shell.sock'))
-        c.sendall(line.encode() + b'\n')
-        data = b''
-        while more := c.recv(65536):
-            data += more
-    return data.rsplit(b'\n.\n', 1)[0].decode()
 
 
 def windows(s):
