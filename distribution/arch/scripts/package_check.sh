@@ -51,8 +51,9 @@ cp /aios/distribution/arch/tests/idle.c "$root/tmp/"
 in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror idle.c $(pkg-config --cflags --libs aios) -o idle && ./idle /usr/share/aios/profiles/live.json 10' | tee /out/packages/runtime-idle.json
 ok "the cost of an idle runtime is measured"
 in_root "$root" aiosctl version; in_root "$root" aiosctl doctor | tail -1 | grep -q 'works here'; ok "aiosctl doctor"
-in_root "$root" aiosctl config list | grep -q '^live '; ok "profiles are found where they are installed"
-in_root "$root" aios-qualify --soak 5 --output /tmp/qualify | grep -q '^RUNTIME_SOAK=PASS$'; ok "aios-qualify finds the soak, which passes"
+in_root "$root" aiosctl config list >/tmp/said; grep -q '^live ' /tmp/said; ok "profiles are found where they are installed"
+# Not into grep -q, which stops reading at the first match and so breaks the pipe.
+in_root "$root" aios-qualify --soak 5 --output /tmp/qualify >/tmp/said; grep -q '^RUNTIME_SOAK=PASS$' /tmp/said; ok "aios-qualify finds the soak, which passes"
 
 if [ -n "$(one aios-desktop)" ]; then
     manager=$(one aios-fvwm3 '[0-9]*')

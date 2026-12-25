@@ -4,7 +4,7 @@ new_root() {   # DIRECTORY PACKAGE...
     case "$root" in /build/*/*) ;; *) echo "refusing root $root" >&2; return 1;; esac
     leave_root "$root"
     if [ -d "$root" ]; then
-        ! mount | grep -q " on $root" || { echo "$root is still mounted" >&2; return 1; }
+        ! grep -q " $root" /proc/self/mounts || { echo "$root is still mounted" >&2; return 1; }
         rm -rf --one-file-system -- "${root:?}"
     fi
     mkdir -p "$root/var/lib/pacman" "$root/etc/pacman.d"

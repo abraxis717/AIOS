@@ -21,7 +21,7 @@ from footprint import ask, processes, spread
 PROGRAMS = (('aios-properties.desktop', 'System Properties', 'aios-properties'), ('aios-settings.desktop', 'Settings', 'aios-settings'), ('aios-chat.desktop', 'Chat', 'aios-chat'))
 MIB = 1 << 20
 # What a process may have gained between the first and the last third of the time.
-GROWTH = {'aios-shell': 2 * MIB, 'fvwm3': MIB, 'Xvfb': 4 * MIB, 'aios-session': MIB // 4}
+GROWTH = {'aios-shell': 2 * MIB, 'fvwm3': MIB, 'Xvfb': 4 * MIB, 'bash': MIB // 4}      # bash: aios-session
 
 
 class Soak:
@@ -210,7 +210,7 @@ class Soak:
         grown = self.growth()
         if len(self.memory) >= 9:
             for n, limit in GROWTH.items():
-                s.check(grown[n] <= limit, f'{n} keeps {grown[n]} bytes')
+                s.check(n in grown and grown[n] <= limit, f'{n} keeps {grown.get(n)} bytes')
         r.update(self.done, seed=a.seed, latency_ms={k: spread(v) for k, v in self.took.items() if v}, private_growth_bytes=grown, measurements=len(self.memory), first=self.memory[0], last=self.memory[-1])
         s.end()
         r['checks'], r['failures'] = s.checks, s.failures

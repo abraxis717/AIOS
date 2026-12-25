@@ -6,7 +6,7 @@ suffix=; [ "$kind" = desktop ] || suffix=-$kind
 out=/out/image$suffix
 declare -A source; while read -r k v; do source[$k]=$v; done </out/source/revision
 export SOURCE_DATE_EPOCH=${source[epoch]} AIOS_VERSION=$version AIOS_IMAGE=aios$suffix
-! mount | grep -q " on $work/" || { echo "something is still mounted below $work" >&2; exit 1; }
+! grep -q " $work/" /proc/self/mounts || { echo "something is still mounted below $work" >&2; exit 1; }
 rm -rf --one-file-system -- "${work:?}"
 mkdir -p "$work/repo" "$out"
 for name in aios-{runtime,runtime-devel,python,tools,desktop,live-profile,live-desktop,fvwm3}; do
