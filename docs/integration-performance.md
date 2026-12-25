@@ -12,20 +12,20 @@ they take about 0.15 ms to have something to interrupt.
 
 | | p50 | p95 | p99 |
 |---|---:|---:|---:|
-| A call that looks something up by its handle | 33 ns | 44 ns | 49 ns |
-| Taking and giving back a reference to shared data | 26 ns | 28 ns | 34 ns |
-| Registering memory of the application (`aios_resource_adopt`) | 37 ns | 51 ns | 56 ns |
-| Withdrawing it | 28 ns | 45 ns | 47 ns |
-| Submitting a request while others follow | 524 ns | 985 ns | 1.4 µs |
-| — until its callback begins | 1.2 µs | 1.9 µs | 2.6 µs |
-| — from the end of the callback until the application has the completion | 1.1 µs | 1.4 µs | 2.7 µs |
-| — all of it | 2.4 µs | 3.1 µs | 7.3 µs |
-| Submitting 64 requests in a group | 16.1 µs | 25.7 µs | 44.9 µs |
-| A request every 0.3 ms: submission | 14.9 µs | 25.1 µs | 39.8 µs |
-| — until its callback begins | 77.2 µs | 153.5 µs | 208.4 µs |
-| — all of it | 125.1 µs | 215.4 µs | 293.6 µs |
-| Capacity withdrawn → the last callback has ended | 181.0 µs | 329.8 µs | 381.1 µs |
-| Capacity granted → the first callback has ended | 477.1 µs | 681.2 µs | 890.6 µs |
+| A call that looks something up by its handle | 29 ns | 30 ns | 33 ns |
+| Taking and giving back a reference to shared data | 22 ns | 23 ns | 35 ns |
+| Registering memory of the application (`aios_resource_adopt`) | 32 ns | 33 ns | 42 ns |
+| Withdrawing it | 24 ns | 25 ns | 26 ns |
+| Submitting a request while others follow | 458 ns | 621 ns | 777 ns |
+| — until its callback begins | 1.0 µs | 1.3 µs | 1.8 µs |
+| — from the end of the callback until the application has the completion | 952 ns | 1.3 µs | 1.5 µs |
+| — all of it | 2.0 µs | 2.5 µs | 4.7 µs |
+| Submitting 64 requests in a group | 15.3 µs | 20.8 µs | 36.3 µs |
+| A request every 0.3 ms: submission | 14.0 µs | 25.7 µs | 40.9 µs |
+| — until its callback begins | 84.1 µs | 152.4 µs | 192.0 µs |
+| — all of it | 130.5 µs | 241.9 µs | 308.5 µs |
+| Capacity withdrawn → the last callback has ended | 162.6 µs | 279.9 µs | 628.7 µs |
+| Capacity granted → the first callback has ended | 440.3 µs | 643.9 µs | 888.1 µs |
 
 * *Now and then* is the price of sleeping: the operating system wakes a worker and then the application, 40 to 80 µs each
   here. Nobody looks for work that comes so rarely ([runtime.md](runtime.md#waiting-for-work)).
@@ -40,13 +40,13 @@ combination. A step takes 3 µs, and every context always has one to do. Steps p
 
 | Contexts | 1 lane | 2 lanes | 4 lanes | 8 lanes | Fairness, worst | Resident with 8 lanes |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 148,198 | 143,346 | 130,644 | 135,194 | 1.0000 | 3,914 KiB |
-| 8 | 230,415 | 295,008 | 189,128 | 106,220 | 0.9570 | 3,938 KiB |
-| 32 | 272,676 | 244,177 | 266,413 | 214,942 | 0.9987 | 3,950 KiB |
-| 128 | 224,953 | 220,834 | 278,357 | 326,751 | 0.9998 | 3,994 KiB |
-| 256 | 259,135 | 242,580 | 277,352 | 371,481 | 0.9999 | 4,070 KiB |
-| 512 | 229,963 | 259,469 | 287,294 | 365,193 | 0.9999 | 4,926 KiB |
-| 1,024 | 219,864 | 281,551 | 285,854 | 366,600 | 0.9995 | 6,634 KiB |
+| 1 | 175,423 | 163,334 | 159,066 | 165,225 | 1.0000 | 3,828 KiB |
+| 8 | 267,823 | 257,137 | 202,858 | 126,918 | 0.9483 | 3,852 KiB |
+| 32 | 268,677 | 243,608 | 279,039 | 238,349 | 0.9989 | 3,864 KiB |
+| 128 | 241,191 | 260,769 | 320,522 | 354,972 | 0.9998 | 3,900 KiB |
+| 256 | 279,148 | 221,275 | 316,679 | 371,886 | 0.9999 | 3,976 KiB |
+| 512 | 257,596 | 286,513 | 279,796 | 406,984 | 0.9999 | 4,832 KiB |
+| 1,024 | 270,086 | 289,539 | 292,983 | 409,464 | 0.9997 | 6,556 KiB |
 
 On one lane the steps themselves are the limit. With more lanes it is the one thread of the application, which takes
 every completion, compares it and submits the next step; longer steps, or completions taken by several threads, use the lanes
@@ -60,13 +60,13 @@ One table of 16 MiB, registered once, read by all:
 
 | Contexts | Resident, whole process | Private states, together | Growth per admitted context |
 |---:|---:|---:|---:|
-| 1 | 17,390 KiB | 208 B | 12,288 B |
-| 8 | 17,544 KiB | 1,664 B | 512 B |
-| 32 | 17,576 KiB | 6,656 B | 256 B |
-| 128 | 17,912 KiB | 26,624 B | 256 B |
-| 256 | 18,244 KiB | 53,248 B | 352 B |
-| 512 | 19,116 KiB | 106,496 B | 360 B |
-| 1,024 | 20,876 KiB | 212,992 B | 340 B |
+| 1 | 17,272 KiB | 208 B | 12,288 B |
+| 8 | 17,426 KiB | 1,664 B | 512 B |
+| 32 | 17,458 KiB | 6,656 B | 256 B |
+| 128 | 17,790 KiB | 26,624 B | 256 B |
+| 256 | 18,126 KiB | 53,248 B | 352 B |
+| 512 | 18,998 KiB | 106,496 B | 360 B |
+| 1,024 | 20,762 KiB | 212,992 B | 340 B |
 
 Pages are 4 KiB, so the figures for few contexts say little. *Growth* is what admission, state and reference added to the resident memory of a runtime opened for that many.
 Its reserves for them (tables, places for requests and completions) come before, about 3 KiB for each. A second copy of the table
@@ -78,15 +78,15 @@ The same fixture as service in another process, over a Unix socket. There and ba
 
 | | p50 | p95 | p99 |
 |---|---:|---:|---:|
-| 64 B | 32.9 µs | 99.6 µs | 206.3 µs |
-| 4 KiB | 36.9 µs | 113.3 µs | 266.3 µs |
-| 64 KiB | 83.8 µs | 175.9 µs | 330.8 µs |
+| 64 B | 28.6 µs | 46.6 µs | 87.5 µs |
+| 4 KiB | 32.1 µs | 58.6 µs | 148.0 µs |
+| 64 KiB | 79.0 µs | 122.8 µs | 217.6 µs |
 
 | Eight calls at once | Calls per second | Each way |
 |---|---:|---:|
-| 64 B | 30,568 | 2 MB/s |
-| 4 KiB | 23,102 | 95 MB/s |
-| 64 KiB | 16,628 | 1,090 MB/s |
+| 64 B | 36,608 | 2 MB/s |
+| 4 KiB | 25,511 | 104 MB/s |
+| 64 KiB | 20,864 | 1,367 MB/s |
 
 Most of a small call is two processes waking each other. Copying 64 KiB four times (into the socket and out of it, twice)
 adds about 50 µs. Memory shared between the processes would save that part and none of the other. No application here
@@ -120,14 +120,14 @@ S8. Measured by the fixture on the library of S9, off and on:
 
 | | Off | On |
 |---|---:|---:|
-| Steps per second through one lane, one application thread | 90,000 | 224,953 |
-| End of a callback until the application has the completion | 13 µs | 1.1 µs |
+| Steps per second through one lane, one application thread | 90,000 | 241,191 |
+| End of a callback until the application has the completion | 13 µs | 952 ns |
 
 It is off unless asked for. An instance sets it from `execution.spin_us`, like that of its workers; 0 turns both off.
 
 ## For a long time
 
-41 seconds of [`soak`](integration-qualification.md#stages): 28 rounds with a stop after each, 1,896,440 steps of the
-runtime that lives on, 106,600 of its requests cancelled, 3,368 contexts replaced. In all runs of the receipt together
-8,022,010 requests were accepted: 7,797,640 completed, 392 failed as they were meant to, 223,978 were cancelled, none is
+303 seconds of [`soak`](integration-qualification.md#stages): 216 rounds with a stop after each, 15,398,773 steps of the
+runtime that lives on, 874,379 of its requests cancelled, 27,788 contexts replaced. In all runs of the receipt together
+49,975,629 requests were accepted: 48,980,859 completed, 1,911 failed as they were meant to, 992,859 were cancelled, none is
 missing and none came twice. Resident memory grew by 0 KiB from the 12th round to the last.

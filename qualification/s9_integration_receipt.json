@@ -1,0 +1,1827 @@
+{
+ "format": 1,
+ "phase": "AIOS_S9_EXTERNAL_INTEGRATION",
+ "status": "PASS",
+ "source_head": "1564db21302077365571c7fdffc34dba6f4593ec",
+ "source_digest": "45c10a6639c54ee604ee0348eb3baacd800933559c99d02a73a83dafaf335a97",
+ "library": {
+  "version": "1.9.0",
+  "sha256": "9e38aa8802508f6f9051b58c2852a8763a89f306c9616ee59ce8102e630ffb15"
+ },
+ "fixture": {
+  "sha256": "0484ac69510cd8520ce293fc79277d40b3c84c692b6b5cf9cf98e389cdddbda7",
+  "aios_headers": [
+   "aios/async.h",
+   "aios/client.h",
+   "aios/context.h",
+   "aios/control.h",
+   "aios/exchange.h",
+   "aios/host.h",
+   "aios/instance.h",
+   "aios/memory.h",
+   "aios/resource.h",
+   "aios/service.h",
+   "aios/version.h"
+  ],
+  "own_headers": [
+   "fixture.h"
+  ],
+  "symbols_of_aios": [
+   "aios_abi_version",
+   "aios_async_cancel",
+   "aios_async_close",
+   "aios_async_create",
+   "aios_async_destroy",
+   "aios_async_end_context",
+   "aios_async_get_stats",
+   "aios_async_resume",
+   "aios_async_set_spin",
+   "aios_async_submit",
+   "aios_async_submit_group",
+   "aios_async_take",
+   "aios_async_wait",
+   "aios_authority_close",
+   "aios_authority_create_lanes",
+   "aios_authority_destroy",
+   "aios_authority_lanes",
+   "aios_authority_snapshot",
+   "aios_call_answer",
+   "aios_call_describe",
+   "aios_call_set_state",
+   "aios_channel_create",
+   "aios_channel_receive",
+   "aios_channel_send",
+   "aios_client_ask",
+   "aios_client_call",
+   "aios_client_cancel",
+   "aios_client_close",
+   "aios_client_connect",
+   "aios_client_describe",
+   "aios_client_next",
+   "aios_context_admit",
+   "aios_context_get_state",
+   "aios_context_get_status",
+   "aios_context_retire",
+   "aios_context_set_state",
+   "aios_control_create",
+   "aios_control_destroy",
+   "aios_control_get_stats",
+   "aios_control_listen",
+   "aios_control_poke",
+   "aios_control_unlisten",
+   "aios_directory_create",
+   "aios_directory_destroy",
+   "aios_directory_get_external_stats",
+   "aios_directory_limit_external",
+   "aios_exchange_create",
+   "aios_exchange_destroy",
+   "aios_exchange_get_stats",
+   "aios_fms_create",
+   "aios_fms_destroy",
+   "aios_fms_get_status",
+   "aios_host_platform",
+   "aios_instance_close",
+   "aios_instance_get",
+   "aios_instance_open",
+   "aios_instance_open_shared",
+   "aios_instance_wait",
+   "aios_lane_cancel_requested",
+   "aios_ledger_bind",
+   "aios_ledger_create",
+   "aios_ledger_destroy",
+   "aios_ledger_get_usage",
+   "aios_memory_allocate",
+   "aios_memory_create",
+   "aios_memory_destroy",
+   "aios_memory_get_stats",
+   "aios_pool_close",
+   "aios_pool_create",
+   "aios_pool_destroy",
+   "aios_pool_get_stats",
+   "aios_pool_set_lock",
+   "aios_pool_set_spin",
+   "aios_posix_lock_briefly",
+   "aios_posix_memory",
+   "aios_posix_threads",
+   "aios_profile_defaults",
+   "aios_publication_acquire",
+   "aios_publication_create",
+   "aios_publication_publish",
+   "aios_reference_data",
+   "aios_reference_pin",
+   "aios_reference_release",
+   "aios_reference_share",
+   "aios_reference_transfer",
+   "aios_reference_unpin",
+   "aios_registry_bind",
+   "aios_registry_count",
+   "aios_registry_create",
+   "aios_registry_destroy",
+   "aios_resource_acquire",
+   "aios_resource_adopt",
+   "aios_resource_create",
+   "aios_resource_describe",
+   "aios_resource_retire",
+   "aios_resource_seal",
+   "aios_service_close",
+   "aios_service_create",
+   "aios_version"
+  ]
+ },
+ "capacity": "declared by the fixture, except for two runtimes in one process, which measure the host",
+ "platform": {
+  "system": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+  "processors": 4,
+  "compiler": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0"
+ },
+ "requests": {
+  "accepted": 49975629,
+  "completed": 48980859,
+  "failed": 1911,
+  "cancelled": 992859,
+  "duplicates": 0
+ },
+ "assertions": 4066684,
+ "runs": [
+  {
+   "runtime": "0.9.0",
+   "abi": 1,
+   "processors": 4,
+   "resources": {
+    "sharing": [
+     {
+      "contexts": 1,
+      "shared_bytes": 16777216,
+      "private_bytes": 208,
+      "pss": 17727488,
+      "rss": 19337216,
+      "growth": 12288,
+      "per_context": 12288
+     },
+     {
+      "contexts": 8,
+      "shared_bytes": 16777216,
+      "private_bytes": 1664,
+      "pss": 17885184,
+      "rss": 19554304,
+      "growth": 4096,
+      "per_context": 512
+     },
+     {
+      "contexts": 32,
+      "shared_bytes": 16777216,
+      "private_bytes": 6656,
+      "pss": 17917952,
+      "rss": 19587072,
+      "growth": 8192,
+      "per_context": 256
+     },
+     {
+      "contexts": 128,
+      "shared_bytes": 16777216,
+      "private_bytes": 26624,
+      "pss": 18257920,
+      "rss": 19927040,
+      "growth": 32768,
+      "per_context": 256
+     },
+     {
+      "contexts": 256,
+      "shared_bytes": 16777216,
+      "private_bytes": 53248,
+      "pss": 18601984,
+      "rss": 20271104,
+      "growth": 90112,
+      "per_context": 352
+     },
+     {
+      "contexts": 512,
+      "shared_bytes": 16777216,
+      "private_bytes": 106496,
+      "pss": 19494912,
+      "rss": 21164032,
+      "growth": 184320,
+      "per_context": 360
+     },
+     {
+      "contexts": 1024,
+      "shared_bytes": 16777216,
+      "private_bytes": 212992,
+      "pss": 21297152,
+      "rss": 22966272,
+      "growth": 348160,
+      "per_context": 340
+     }
+    ],
+    "assertions": 2101,
+    "seconds": 0.2
+   },
+   "contexts": {
+    "assertions": 116,
+    "seconds": 0.1
+   },
+   "dependencies": {
+    "graphs": [
+     {
+      "way": "each when it is ready",
+      "steps": 14498,
+      "callbacks": 14498
+     },
+     {
+      "way": "with up to four to wait for",
+      "steps": 14498,
+      "callbacks": 14498
+     },
+     {
+      "way": "ready ones in groups",
+      "steps": 14498,
+      "callbacks": 14498
+     },
+     {
+      "way": "ready ones in one callback",
+      "steps": 14498,
+      "callbacks": 13111
+     }
+    ],
+    "requests": 89791,
+    "completed": 89740,
+    "changes_of_entitlement": 176,
+    "assertions": 93131,
+    "seconds": 0.9
+   },
+   "governance": {
+    "recovery_ms": 4.5,
+    "question_ns": 19,
+    "separate_lanes": [
+     4,
+     4
+    ],
+    "shared_lanes": 4,
+    "assertions": 102,
+    "seconds": 1.8
+   },
+   "service": {
+    "assertions": 345,
+    "seconds": 0.1
+   },
+   "matrix": {
+    "matrix": [
+     {
+      "contexts": 1,
+      "lanes": 1,
+      "runs_per_s": 188345,
+      "fairness": 1.0,
+      "least": 18835,
+      "most": 18835,
+      "callback_ns": 2773,
+      "busy_lanes": 0.52,
+      "pss": 3858432
+     },
+     {
+      "contexts": 1,
+      "lanes": 2,
+      "runs_per_s": 165153,
+      "fairness": 1.0,
+      "least": 16516,
+      "most": 16516,
+      "callback_ns": 3055,
+      "busy_lanes": 0.5,
+      "pss": 3858432
+     },
+     {
+      "contexts": 1,
+      "lanes": 4,
+      "runs_per_s": 159066,
+      "fairness": 1.0,
+      "least": 15907,
+      "most": 15907,
+      "callback_ns": 3138,
+      "busy_lanes": 0.5,
+      "pss": 3866624
+     },
+     {
+      "contexts": 1,
+      "lanes": 8,
+      "runs_per_s": 153213,
+      "fairness": 1.0,
+      "least": 15322,
+      "most": 15322,
+      "callback_ns": 3254,
+      "busy_lanes": 0.5,
+      "pss": 3899392
+     },
+     {
+      "contexts": 8,
+      "lanes": 1,
+      "runs_per_s": 274467,
+      "fairness": 1.0,
+      "least": 3430,
+      "most": 3431,
+      "callback_ns": 2786,
+      "busy_lanes": 0.76,
+      "pss": 3858432
+     },
+     {
+      "contexts": 8,
+      "lanes": 2,
+      "runs_per_s": 321611,
+      "fairness": 1.0,
+      "least": 4005,
+      "most": 4036,
+      "callback_ns": 3784,
+      "busy_lanes": 1.22,
+      "pss": 3862528
+     },
+     {
+      "contexts": 8,
+      "lanes": 4,
+      "runs_per_s": 202858,
+      "fairness": 0.9983,
+      "least": 2362,
+      "most": 2678,
+      "callback_ns": 4087,
+      "busy_lanes": 0.83,
+      "pss": 3878912
+     },
+     {
+      "contexts": 8,
+      "lanes": 8,
+      "runs_per_s": 132856,
+      "fairness": 0.9483,
+      "least": 1155,
+      "most": 2430,
+      "callback_ns": 4268,
+      "busy_lanes": 0.57,
+      "pss": 3923968
+     },
+     {
+      "contexts": 32,
+      "lanes": 1,
+      "runs_per_s": 268677,
+      "fairness": 1.0,
+      "least": 839,
+      "most": 840,
+      "callback_ns": 2830,
+      "busy_lanes": 0.76,
+      "pss": 3866624
+     },
+     {
+      "contexts": 32,
+      "lanes": 2,
+      "runs_per_s": 228931,
+      "fairness": 1.0,
+      "least": 713,
+      "most": 718,
+      "callback_ns": 4424,
+      "busy_lanes": 1.01,
+      "pss": 3870720
+     },
+     {
+      "contexts": 32,
+      "lanes": 4,
+      "runs_per_s": 270834,
+      "fairness": 0.9996,
+      "least": 813,
+      "most": 885,
+      "callback_ns": 4548,
+      "busy_lanes": 1.23,
+      "pss": 3887104
+     },
+     {
+      "contexts": 32,
+      "lanes": 8,
+      "runs_per_s": 245006,
+      "fairness": 0.9978,
+      "least": 683,
+      "most": 837,
+      "callback_ns": 4549,
+      "busy_lanes": 1.11,
+      "pss": 3936256
+     },
+     {
+      "contexts": 128,
+      "lanes": 1,
+      "runs_per_s": 241938,
+      "fairness": 1.0,
+      "least": 189,
+      "most": 190,
+      "callback_ns": 2837,
+      "busy_lanes": 0.69,
+      "pss": 3903488
+     },
+     {
+      "contexts": 128,
+      "lanes": 2,
+      "runs_per_s": 251476,
+      "fairness": 1.0,
+      "least": 196,
+      "most": 197,
+      "callback_ns": 4170,
+      "busy_lanes": 1.05,
+      "pss": 3907584
+     },
+     {
+      "contexts": 128,
+      "lanes": 4,
+      "runs_per_s": 320522,
+      "fairness": 0.9999,
+      "least": 245,
+      "most": 253,
+      "callback_ns": 3989,
+      "busy_lanes": 1.28,
+      "pss": 3923968
+     },
+     {
+      "contexts": 128,
+      "lanes": 8,
+      "runs_per_s": 354972,
+      "fairness": 0.9997,
+      "least": 262,
+      "most": 287,
+      "callback_ns": 5241,
+      "busy_lanes": 1.86,
+      "pss": 3973120
+     },
+     {
+      "contexts": 256,
+      "lanes": 1,
+      "runs_per_s": 282578,
+      "fairness": 1.0,
+      "least": 110,
+      "most": 111,
+      "callback_ns": 2763,
+      "busy_lanes": 0.78,
+      "pss": 3977216
+     },
+     {
+      "contexts": 256,
+      "lanes": 2,
+      "runs_per_s": 251154,
+      "fairness": 1.0,
+      "least": 97,
+      "most": 99,
+      "callback_ns": 4281,
+      "busy_lanes": 1.08,
+      "pss": 3981312
+     },
+     {
+      "contexts": 256,
+      "lanes": 4,
+      "runs_per_s": 339508,
+      "fairness": 1.0,
+      "least": 129,
+      "most": 134,
+      "callback_ns": 4149,
+      "busy_lanes": 1.41,
+      "pss": 3997696
+     },
+     {
+      "contexts": 256,
+      "lanes": 8,
+      "runs_per_s": 365511,
+      "fairness": 0.9999,
+      "least": 138,
+      "most": 146,
+      "callback_ns": 4651,
+      "busy_lanes": 1.7,
+      "pss": 4046848
+     },
+     {
+      "contexts": 512,
+      "lanes": 1,
+      "runs_per_s": 247427,
+      "fairness": 0.9999,
+      "least": 48,
+      "most": 49,
+      "callback_ns": 2870,
+      "busy_lanes": 0.71,
+      "pss": 5013504
+     },
+     {
+      "contexts": 512,
+      "lanes": 2,
+      "runs_per_s": 300909,
+      "fairness": 0.9999,
+      "least": 58,
+      "most": 59,
+      "callback_ns": 3956,
+      "busy_lanes": 1.19,
+      "pss": 4857856
+     },
+     {
+      "contexts": 512,
+      "lanes": 4,
+      "runs_per_s": 273385,
+      "fairness": 0.9999,
+      "least": 52,
+      "most": 54,
+      "callback_ns": 4651,
+      "busy_lanes": 1.27,
+      "pss": 4874240
+     },
+     {
+      "contexts": 512,
+      "lanes": 8,
+      "runs_per_s": 406984,
+      "fairness": 0.9999,
+      "least": 78,
+      "most": 81,
+      "callback_ns": 4773,
+      "busy_lanes": 1.94,
+      "pss": 4923392
+     },
+     {
+      "contexts": 1024,
+      "lanes": 1,
+      "runs_per_s": 274166,
+      "fairness": 0.9998,
+      "least": 26,
+      "most": 27,
+      "callback_ns": 2858,
+      "busy_lanes": 0.78,
+      "pss": 6610944
+     },
+     {
+      "contexts": 1024,
+      "lanes": 2,
+      "runs_per_s": 335514,
+      "fairness": 0.9998,
+      "least": 32,
+      "most": 33,
+      "callback_ns": 3779,
+      "busy_lanes": 1.27,
+      "pss": 6610944
+     },
+     {
+      "contexts": 1024,
+      "lanes": 4,
+      "runs_per_s": 321837,
+      "fairness": 0.9997,
+      "least": 30,
+      "most": 32,
+      "callback_ns": 4416,
+      "busy_lanes": 1.42,
+      "pss": 6627328
+     },
+     {
+      "contexts": 1024,
+      "lanes": 8,
+      "runs_per_s": 409464,
+      "fairness": 0.9999,
+      "least": 38,
+      "most": 41,
+      "callback_ns": 5084,
+      "busy_lanes": 2.08,
+      "pss": 6676480
+     }
+    ],
+    "assertions": 8096,
+    "seconds": 4.9
+   },
+   "latency": {
+    "a call": [
+     33,
+     33,
+     33
+    ],
+    "a reference": [
+     26,
+     27,
+     35
+    ],
+    "registration": [
+     37,
+     37,
+     48
+    ],
+    "withdrawal": [
+     27,
+     29,
+     29
+    ],
+    "submission, busy": [
+     485,
+     604,
+     766
+    ],
+    "until the callback, busy": [
+     1170,
+     1382,
+     1799
+    ],
+    "callback to application, busy": [
+     1226,
+     1429,
+     1843
+    ],
+    "there and back, busy": [
+     2381,
+     2739,
+     5677
+    ],
+    "submission, now and then": [
+     14758,
+     25726,
+     44172
+    ],
+    "until the callback, now and then": [
+     89263,
+     152363,
+     192033
+    ],
+    "callback to application, now and then": [
+     41528,
+     120253,
+     171931
+    ],
+    "there and back, now and then": [
+     137979,
+     241895,
+     308454
+    ],
+    "submission of 64 together": [
+     15269,
+     20779,
+     29248
+    ],
+    "withdrawn, last callback over": [
+     161099,
+     266751,
+     360329
+    ],
+    "granted, first callback over": [
+     476974,
+     643865,
+     741354
+    ],
+    "another process, 64 bytes": [
+     28566,
+     47133,
+     86508
+    ],
+    "another process, 4096 bytes": [
+     31806,
+     57084,
+     148040
+    ],
+    "another process, 65536 bytes": [
+     79008,
+     165853,
+     245614
+    ],
+    "another process, 8 at once, 64 bytes": {
+     "calls_per_s": 36608,
+     "mb_per_s": 2.3
+    },
+    "another process, 8 at once, 4096 bytes": {
+     "calls_per_s": 25636,
+     "mb_per_s": 105.0
+    },
+    "another process, 8 at once, 65536 bytes": {
+     "calls_per_s": 21212,
+     "mb_per_s": 1390.2
+    },
+    "clock_ns": 25,
+    "assertions": 8,
+    "seconds": 4.0
+   },
+   "requests": {
+    "accepted": 1047271,
+    "completed": 1008226,
+    "failed": 49,
+    "cancelled": 38996,
+    "duplicates": 0
+   },
+   "peak_rss": 22712320
+  },
+  {
+   "runtime": "0.9.0",
+   "abi": 1,
+   "processors": 4,
+   "resources": {
+    "sharing": [
+     {
+      "contexts": 1,
+      "shared_bytes": 16777216,
+      "private_bytes": 208,
+      "pss": 17686528,
+      "rss": 19345408,
+      "growth": 12288,
+      "per_context": 12288
+     },
+     {
+      "contexts": 8,
+      "shared_bytes": 16777216,
+      "private_bytes": 1664,
+      "pss": 17844224,
+      "rss": 19562496,
+      "growth": 4096,
+      "per_context": 512
+     },
+     {
+      "contexts": 32,
+      "shared_bytes": 16777216,
+      "private_bytes": 6656,
+      "pss": 17876992,
+      "rss": 19595264,
+      "growth": 8192,
+      "per_context": 256
+     },
+     {
+      "contexts": 128,
+      "shared_bytes": 16777216,
+      "private_bytes": 26624,
+      "pss": 18212864,
+      "rss": 19931136,
+      "growth": 32768,
+      "per_context": 256
+     },
+     {
+      "contexts": 256,
+      "shared_bytes": 16777216,
+      "private_bytes": 53248,
+      "pss": 18561024,
+      "rss": 20279296,
+      "growth": 90112,
+      "per_context": 352
+     },
+     {
+      "contexts": 512,
+      "shared_bytes": 16777216,
+      "private_bytes": 106496,
+      "pss": 19453952,
+      "rss": 21172224,
+      "growth": 184320,
+      "per_context": 360
+     },
+     {
+      "contexts": 1024,
+      "shared_bytes": 16777216,
+      "private_bytes": 212992,
+      "pss": 21256192,
+      "rss": 22974464,
+      "growth": 348160,
+      "per_context": 340
+     }
+    ],
+    "assertions": 2101,
+    "seconds": 0.2
+   },
+   "contexts": {
+    "assertions": 116,
+    "seconds": 0.1
+   },
+   "dependencies": {
+    "graphs": [
+     {
+      "way": "each when it is ready",
+      "steps": 14498,
+      "callbacks": 14498
+     },
+     {
+      "way": "with up to four to wait for",
+      "steps": 14498,
+      "callbacks": 14498
+     },
+     {
+      "way": "ready ones in groups",
+      "steps": 14498,
+      "callbacks": 14498
+     },
+     {
+      "way": "ready ones in one callback",
+      "steps": 14498,
+      "callbacks": 13109
+     }
+    ],
+    "requests": 89757,
+    "completed": 89706,
+    "changes_of_entitlement": 176,
+    "assertions": 93131,
+    "seconds": 0.9
+   },
+   "governance": {
+    "recovery_ms": 4.0,
+    "question_ns": 18,
+    "separate_lanes": [
+     4,
+     4
+    ],
+    "shared_lanes": 4,
+    "assertions": 102,
+    "seconds": 1.8
+   },
+   "service": {
+    "assertions": 345,
+    "seconds": 0.1
+   },
+   "matrix": {
+    "matrix": [
+     {
+      "contexts": 1,
+      "lanes": 1,
+      "runs_per_s": 175423,
+      "fairness": 1.0,
+      "least": 17543,
+      "most": 17543,
+      "callback_ns": 2807,
+      "busy_lanes": 0.49,
+      "pss": 3887104
+     },
+     {
+      "contexts": 1,
+      "lanes": 2,
+      "runs_per_s": 152554,
+      "fairness": 1.0,
+      "least": 15273,
+      "most": 15273,
+      "callback_ns": 3347,
+      "busy_lanes": 0.51,
+      "pss": 3887104
+     },
+     {
+      "contexts": 1,
+      "lanes": 4,
+      "runs_per_s": 175943,
+      "fairness": 1.0,
+      "least": 17595,
+      "most": 17595,
+      "callback_ns": 2858,
+      "busy_lanes": 0.5,
+      "pss": 3895296
+     },
+     {
+      "contexts": 1,
+      "lanes": 8,
+      "runs_per_s": 166169,
+      "fairness": 1.0,
+      "least": 16617,
+      "most": 16617,
+      "callback_ns": 3032,
+      "busy_lanes": 0.5,
+      "pss": 3928064
+     },
+     {
+      "contexts": 8,
+      "lanes": 1,
+      "runs_per_s": 267823,
+      "fairness": 1.0,
+      "least": 3347,
+      "most": 3348,
+      "callback_ns": 2783,
+      "busy_lanes": 0.75,
+      "pss": 3887104
+     },
+     {
+      "contexts": 8,
+      "lanes": 2,
+      "runs_per_s": 257137,
+      "fairness": 1.0,
+      "least": 3195,
+      "most": 3230,
+      "callback_ns": 4134,
+      "busy_lanes": 1.06,
+      "pss": 3891200
+     },
+     {
+      "contexts": 8,
+      "lanes": 4,
+      "runs_per_s": 195013,
+      "fairness": 0.9977,
+      "least": 2293,
+      "most": 2631,
+      "callback_ns": 4251,
+      "busy_lanes": 0.83,
+      "pss": 3907584
+     },
+     {
+      "contexts": 8,
+      "lanes": 8,
+      "runs_per_s": 122521,
+      "fairness": 0.9829,
+      "least": 1093,
+      "most": 1745,
+      "callback_ns": 4435,
+      "busy_lanes": 0.54,
+      "pss": 3952640
+     },
+     {
+      "contexts": 32,
+      "lanes": 1,
+      "runs_per_s": 271293,
+      "fairness": 1.0,
+      "least": 847,
+      "most": 848,
+      "callback_ns": 2830,
+      "busy_lanes": 0.77,
+      "pss": 3895296
+     },
+     {
+      "contexts": 32,
+      "lanes": 2,
+      "runs_per_s": 243608,
+      "fairness": 1.0,
+      "least": 759,
+      "most": 765,
+      "callback_ns": 4298,
+      "busy_lanes": 1.05,
+      "pss": 3899392
+     },
+     {
+      "contexts": 32,
+      "lanes": 4,
+      "runs_per_s": 279039,
+      "fairness": 0.9998,
+      "least": 847,
+      "most": 891,
+      "callback_ns": 4684,
+      "busy_lanes": 1.31,
+      "pss": 3915776
+     },
+     {
+      "contexts": 32,
+      "lanes": 8,
+      "runs_per_s": 233649,
+      "fairness": 0.9991,
+      "least": 690,
+      "most": 779,
+      "callback_ns": 4623,
+      "busy_lanes": 1.08,
+      "pss": 3964928
+     },
+     {
+      "contexts": 128,
+      "lanes": 1,
+      "runs_per_s": 224649,
+      "fairness": 1.0,
+      "least": 175,
+      "most": 176,
+      "callback_ns": 3016,
+      "busy_lanes": 0.68,
+      "pss": 3944448
+     },
+     {
+      "contexts": 128,
+      "lanes": 2,
+      "runs_per_s": 264339,
+      "fairness": 1.0,
+      "least": 206,
+      "most": 207,
+      "callback_ns": 4173,
+      "busy_lanes": 1.1,
+      "pss": 3948544
+     },
+     {
+      "contexts": 128,
+      "lanes": 4,
+      "runs_per_s": 325589,
+      "fairness": 1.0,
+      "least": 247,
+      "most": 257,
+      "callback_ns": 3941,
+      "busy_lanes": 1.28,
+      "pss": 3964928
+     },
+     {
+      "contexts": 128,
+      "lanes": 8,
+      "runs_per_s": 349064,
+      "fairness": 0.9998,
+      "least": 258,
+      "most": 280,
+      "callback_ns": 5577,
+      "busy_lanes": 1.95,
+      "pss": 4014080
+     },
+     {
+      "contexts": 256,
+      "lanes": 1,
+      "runs_per_s": 279148,
+      "fairness": 1.0,
+      "least": 109,
+      "most": 110,
+      "callback_ns": 2833,
+      "busy_lanes": 0.79,
+      "pss": 4018176
+     },
+     {
+      "contexts": 256,
+      "lanes": 2,
+      "runs_per_s": 221275,
+      "fairness": 1.0,
+      "least": 86,
+      "most": 87,
+      "callback_ns": 4305,
+      "busy_lanes": 0.95,
+      "pss": 4022272
+     },
+     {
+      "contexts": 256,
+      "lanes": 4,
+      "runs_per_s": 299034,
+      "fairness": 1.0,
+      "least": 112,
+      "most": 118,
+      "callback_ns": 4265,
+      "busy_lanes": 1.28,
+      "pss": 4038656
+     },
+     {
+      "contexts": 256,
+      "lanes": 8,
+      "runs_per_s": 371886,
+      "fairness": 0.9998,
+      "least": 138,
+      "most": 149,
+      "callback_ns": 4495,
+      "busy_lanes": 1.67,
+      "pss": 4087808
+     },
+     {
+      "contexts": 512,
+      "lanes": 1,
+      "runs_per_s": 257596,
+      "fairness": 0.9999,
+      "least": 50,
+      "most": 51,
+      "callback_ns": 2830,
+      "busy_lanes": 0.73,
+      "pss": 5054464
+     },
+     {
+      "contexts": 512,
+      "lanes": 2,
+      "runs_per_s": 271356,
+      "fairness": 1.0,
+      "least": 52,
+      "most": 54,
+      "callback_ns": 4177,
+      "busy_lanes": 1.13,
+      "pss": 4898816
+     },
+     {
+      "contexts": 512,
+      "lanes": 4,
+      "runs_per_s": 305121,
+      "fairness": 0.9999,
+      "least": 59,
+      "most": 60,
+      "callback_ns": 4349,
+      "busy_lanes": 1.33,
+      "pss": 4915200
+     },
+     {
+      "contexts": 512,
+      "lanes": 8,
+      "runs_per_s": 410189,
+      "fairness": 0.9999,
+      "least": 78,
+      "most": 82,
+      "callback_ns": 4748,
+      "busy_lanes": 1.95,
+      "pss": 4964352
+     },
+     {
+      "contexts": 1024,
+      "lanes": 1,
+      "runs_per_s": 262660,
+      "fairness": 0.9997,
+      "least": 25,
+      "most": 26,
+      "callback_ns": 3017,
+      "busy_lanes": 0.79,
+      "pss": 6647808
+     },
+     {
+      "contexts": 1024,
+      "lanes": 2,
+      "runs_per_s": 269313,
+      "fairness": 0.9997,
+      "least": 26,
+      "most": 27,
+      "callback_ns": 4234,
+      "busy_lanes": 1.14,
+      "pss": 6651904
+     },
+     {
+      "contexts": 1024,
+      "lanes": 4,
+      "runs_per_s": 292810,
+      "fairness": 0.9997,
+      "least": 27,
+      "most": 29,
+      "callback_ns": 4513,
+      "busy_lanes": 1.32,
+      "pss": 6668288
+     },
+     {
+      "contexts": 1024,
+      "lanes": 8,
+      "runs_per_s": 434931,
+      "fairness": 0.9998,
+      "least": 41,
+      "most": 43,
+      "callback_ns": 4586,
+      "busy_lanes": 1.99,
+      "pss": 6717440
+     }
+    ],
+    "assertions": 8096,
+    "seconds": 4.8
+   },
+   "latency": {
+    "a call": [
+     29,
+     30,
+     37
+    ],
+    "a reference": [
+     22,
+     23,
+     36
+    ],
+    "registration": [
+     32,
+     33,
+     42
+    ],
+    "withdrawal": [
+     24,
+     25,
+     26
+    ],
+    "submission, busy": [
+     433,
+     645,
+     838
+    ],
+    "until the callback, busy": [
+     984,
+     1319,
+     1793
+    ],
+    "callback to application, busy": [
+     952,
+     1129,
+     1397
+    ],
+    "there and back, busy": [
+     1952,
+     2413,
+     4679
+    ],
+    "submission, now and then": [
+     13983,
+     25917,
+     40856
+    ],
+    "until the callback, now and then": [
+     84098,
+     152665,
+     194524
+    ],
+    "callback to application, now and then": [
+     40449,
+     118593,
+     173870
+    ],
+    "there and back, now and then": [
+     130466,
+     243032,
+     310394
+    ],
+    "submission of 64 together": [
+     15262,
+     19240,
+     36342
+    ],
+    "withdrawn, last callback over": [
+     166092,
+     288158,
+     664142
+    ],
+    "granted, first callback over": [
+     430064,
+     637885,
+     888058
+    ],
+    "another process, 64 bytes": [
+     28722,
+     46591,
+     87550
+    ],
+    "another process, 4096 bytes": [
+     32706,
+     58643,
+     97256
+    ],
+    "another process, 65536 bytes": [
+     81724,
+     113974,
+     204871
+    ],
+    "another process, 8 at once, 64 bytes": {
+     "calls_per_s": 36509,
+     "mb_per_s": 2.3
+    },
+    "another process, 8 at once, 4096 bytes": {
+     "calls_per_s": 25511,
+     "mb_per_s": 104.5
+    },
+    "another process, 8 at once, 65536 bytes": {
+     "calls_per_s": 20864,
+     "mb_per_s": 1367.4
+    },
+    "clock_ns": 23,
+    "assertions": 8,
+    "seconds": 3.9
+   },
+   "requests": {
+    "accepted": 1026245,
+    "completed": 987194,
+    "failed": 49,
+    "cancelled": 39002,
+    "duplicates": 0
+   },
+   "peak_rss": 22720512
+  },
+  {
+   "runtime": "0.9.0",
+   "abi": 1,
+   "processors": 4,
+   "resources": {
+    "sharing": [
+     {
+      "contexts": 1,
+      "shared_bytes": 16777216,
+      "private_bytes": 208,
+      "pss": 17661952,
+      "rss": 19320832,
+      "growth": 12288,
+      "per_context": 12288
+     },
+     {
+      "contexts": 8,
+      "shared_bytes": 16777216,
+      "private_bytes": 1664,
+      "pss": 17836032,
+      "rss": 19554304,
+      "growth": 4096,
+      "per_context": 512
+     },
+     {
+      "contexts": 32,
+      "shared_bytes": 16777216,
+      "private_bytes": 6656,
+      "pss": 17868800,
+      "rss": 19587072,
+      "growth": 8192,
+      "per_context": 256
+     },
+     {
+      "contexts": 128,
+      "shared_bytes": 16777216,
+      "private_bytes": 26624,
+      "pss": 18216960,
+      "rss": 19935232,
+      "growth": 32768,
+      "per_context": 256
+     },
+     {
+      "contexts": 256,
+      "shared_bytes": 16777216,
+      "private_bytes": 53248,
+      "pss": 18561024,
+      "rss": 20279296,
+      "growth": 98304,
+      "per_context": 384
+     },
+     {
+      "contexts": 512,
+      "shared_bytes": 16777216,
+      "private_bytes": 106496,
+      "pss": 19441664,
+      "rss": 21159936,
+      "growth": 176128,
+      "per_context": 344
+     },
+     {
+      "contexts": 1024,
+      "shared_bytes": 16777216,
+      "private_bytes": 212992,
+      "pss": 21260288,
+      "rss": 22978560,
+      "growth": 356352,
+      "per_context": 348
+     }
+    ],
+    "assertions": 2101,
+    "seconds": 0.2
+   },
+   "contexts": {
+    "assertions": 116,
+    "seconds": 0.1
+   },
+   "dependencies": {
+    "graphs": [
+     {
+      "way": "each when it is ready",
+      "steps": 14498,
+      "callbacks": 14498
+     },
+     {
+      "way": "with up to four to wait for",
+      "steps": 14498,
+      "callbacks": 14498
+     },
+     {
+      "way": "ready ones in groups",
+      "steps": 14498,
+      "callbacks": 14498
+     },
+     {
+      "way": "ready ones in one callback",
+      "steps": 14498,
+      "callbacks": 13073
+     }
+    ],
+    "requests": 89711,
+    "completed": 89660,
+    "changes_of_entitlement": 170,
+    "assertions": 93131,
+    "seconds": 0.9
+   },
+   "governance": {
+    "recovery_ms": 4.6,
+    "question_ns": 18,
+    "separate_lanes": [
+     3,
+     4
+    ],
+    "shared_lanes": 4,
+    "assertions": 102,
+    "seconds": 4.1
+   },
+   "service": {
+    "assertions": 345,
+    "seconds": 0.1
+   },
+   "matrix": {
+    "matrix": [
+     {
+      "contexts": 1,
+      "lanes": 1,
+      "runs_per_s": 172354,
+      "fairness": 1.0,
+      "least": 17236,
+      "most": 17236,
+      "callback_ns": 3056,
+      "busy_lanes": 0.53,
+      "pss": 3878912
+     },
+     {
+      "contexts": 1,
+      "lanes": 2,
+      "runs_per_s": 163334,
+      "fairness": 1.0,
+      "least": 16334,
+      "most": 16334,
+      "callback_ns": 3188,
+      "busy_lanes": 0.52,
+      "pss": 3878912
+     },
+     {
+      "contexts": 1,
+      "lanes": 4,
+      "runs_per_s": 158298,
+      "fairness": 1.0,
+      "least": 15830,
+      "most": 15830,
+      "callback_ns": 3169,
+      "busy_lanes": 0.5,
+      "pss": 3887104
+     },
+     {
+      "contexts": 1,
+      "lanes": 8,
+      "runs_per_s": 165225,
+      "fairness": 1.0,
+      "least": 16523,
+      "most": 16523,
+      "callback_ns": 3145,
+      "busy_lanes": 0.52,
+      "pss": 3919872
+     },
+     {
+      "contexts": 8,
+      "lanes": 1,
+      "runs_per_s": 266411,
+      "fairness": 1.0,
+      "least": 3330,
+      "most": 3331,
+      "callback_ns": 2767,
+      "busy_lanes": 0.74,
+      "pss": 3878912
+     },
+     {
+      "contexts": 8,
+      "lanes": 2,
+      "runs_per_s": 257133,
+      "fairness": 1.0,
+      "least": 3197,
+      "most": 3232,
+      "callback_ns": 4210,
+      "busy_lanes": 1.08,
+      "pss": 3883008
+     },
+     {
+      "contexts": 8,
+      "lanes": 4,
+      "runs_per_s": 209106,
+      "fairness": 0.9961,
+      "least": 2357,
+      "most": 2826,
+      "callback_ns": 3920,
+      "busy_lanes": 0.82,
+      "pss": 3899392
+     },
+     {
+      "contexts": 8,
+      "lanes": 8,
+      "runs_per_s": 126918,
+      "fairness": 0.9353,
+      "least": 856,
+      "most": 1962,
+      "callback_ns": 4307,
+      "busy_lanes": 0.55,
+      "pss": 3944448
+     },
+     {
+      "contexts": 32,
+      "lanes": 1,
+      "runs_per_s": 268280,
+      "fairness": 1.0,
+      "least": 838,
+      "most": 839,
+      "callback_ns": 2842,
+      "busy_lanes": 0.76,
+      "pss": 3887104
+     },
+     {
+      "contexts": 32,
+      "lanes": 2,
+      "runs_per_s": 265516,
+      "fairness": 1.0,
+      "least": 826,
+      "most": 833,
+      "callback_ns": 4141,
+      "busy_lanes": 1.1,
+      "pss": 3891200
+     },
+     {
+      "contexts": 32,
+      "lanes": 4,
+      "runs_per_s": 297803,
+      "fairness": 0.9997,
+      "least": 903,
+      "most": 954,
+      "callback_ns": 4259,
+      "busy_lanes": 1.27,
+      "pss": 3907584
+     },
+     {
+      "contexts": 32,
+      "lanes": 8,
+      "runs_per_s": 238349,
+      "fairness": 0.9989,
+      "least": 688,
+      "most": 816,
+      "callback_ns": 4748,
+      "busy_lanes": 1.13,
+      "pss": 3956736
+     },
+     {
+      "contexts": 128,
+      "lanes": 1,
+      "runs_per_s": 241191,
+      "fairness": 1.0,
+      "least": 188,
+      "most": 189,
+      "callback_ns": 2847,
+      "busy_lanes": 0.69,
+      "pss": 3923968
+     },
+     {
+      "contexts": 128,
+      "lanes": 2,
+      "runs_per_s": 260769,
+      "fairness": 1.0,
+      "least": 203,
+      "most": 204,
+      "callback_ns": 4363,
+      "busy_lanes": 1.14,
+      "pss": 3928064
+     },
+     {
+      "contexts": 128,
+      "lanes": 4,
+      "runs_per_s": 285168,
+      "fairness": 0.9999,
+      "least": 216,
+      "most": 225,
+      "callback_ns": 4181,
+      "busy_lanes": 1.19,
+      "pss": 3944448
+     },
+     {
+      "contexts": 128,
+      "lanes": 8,
+      "runs_per_s": 357906,
+      "fairness": 0.9998,
+      "least": 269,
+      "most": 287,
+      "callback_ns": 5558,
+      "busy_lanes": 1.99,
+      "pss": 3993600
+     },
+     {
+      "contexts": 256,
+      "lanes": 1,
+      "runs_per_s": 260006,
+      "fairness": 1.0,
+      "least": 101,
+      "most": 102,
+      "callback_ns": 2897,
+      "busy_lanes": 0.75,
+      "pss": 4001792
+     },
+     {
+      "contexts": 256,
+      "lanes": 2,
+      "runs_per_s": 215398,
+      "fairness": 1.0,
+      "least": 84,
+      "most": 85,
+      "callback_ns": 4448,
+      "busy_lanes": 0.96,
+      "pss": 4005888
+     },
+     {
+      "contexts": 256,
+      "lanes": 4,
+      "runs_per_s": 316679,
+      "fairness": 1.0,
+      "least": 122,
+      "most": 125,
+      "callback_ns": 4337,
+      "busy_lanes": 1.37,
+      "pss": 4022272
+     },
+     {
+      "contexts": 256,
+      "lanes": 8,
+      "runs_per_s": 405370,
+      "fairness": 0.9999,
+      "least": 151,
+      "most": 162,
+      "callback_ns": 4705,
+      "busy_lanes": 1.91,
+      "pss": 4071424
+     },
+     {
+      "contexts": 512,
+      "lanes": 1,
+      "runs_per_s": 263346,
+      "fairness": 0.9999,
+      "least": 51,
+      "most": 52,
+      "callback_ns": 2791,
+      "busy_lanes": 0.74,
+      "pss": 5038080
+     },
+     {
+      "contexts": 512,
+      "lanes": 2,
+      "runs_per_s": 286513,
+      "fairness": 1.0,
+      "least": 55,
+      "most": 56,
+      "callback_ns": 3976,
+      "busy_lanes": 1.14,
+      "pss": 4882432
+     },
+     {
+      "contexts": 512,
+      "lanes": 4,
+      "runs_per_s": 279796,
+      "fairness": 0.9999,
+      "least": 53,
+      "most": 55,
+      "callback_ns": 4697,
+      "busy_lanes": 1.31,
+      "pss": 4898816
+     },
+     {
+      "contexts": 512,
+      "lanes": 8,
+      "runs_per_s": 401996,
+      "fairness": 0.9999,
+      "least": 76,
+      "most": 80,
+      "callback_ns": 4472,
+      "busy_lanes": 1.8,
+      "pss": 4947968
+     },
+     {
+      "contexts": 1024,
+      "lanes": 1,
+      "runs_per_s": 270086,
+      "fairness": 0.9997,
+      "least": 26,
+      "most": 27,
+      "callback_ns": 2858,
+      "busy_lanes": 0.77,
+      "pss": 6643712
+     },
+     {
+      "contexts": 1024,
+      "lanes": 2,
+      "runs_per_s": 289539,
+      "fairness": 0.9998,
+      "least": 28,
+      "most": 29,
+      "callback_ns": 4079,
+      "busy_lanes": 1.18,
+      "pss": 6647808
+     },
+     {
+      "contexts": 1024,
+      "lanes": 4,
+      "runs_per_s": 292983,
+      "fairness": 0.9997,
+      "least": 27,
+      "most": 29,
+      "callback_ns": 4286,
+      "busy_lanes": 1.26,
+      "pss": 6664192
+     },
+     {
+      "contexts": 1024,
+      "lanes": 8,
+      "runs_per_s": 389918,
+      "fairness": 0.9999,
+      "least": 37,
+      "most": 39,
+      "callback_ns": 4767,
+      "busy_lanes": 1.86,
+      "pss": 6713344
+     }
+    ],
+    "assertions": 8096,
+    "seconds": 4.8
+   },
+   "latency": {
+    "a call": [
+     29,
+     29,
+     29
+    ],
+    "a reference": [
+     22,
+     23,
+     27
+    ],
+    "registration": [
+     32,
+     33,
+     34
+    ],
+    "withdrawal": [
+     24,
+     25,
+     25
+    ],
+    "submission, busy": [
+     458,
+     621,
+     777
+    ],
+    "until the callback, busy": [
+     1028,
+     1292,
+     1695
+    ],
+    "callback to application, busy": [
+     927,
+     1274,
+     1525
+    ],
+    "there and back, busy": [
+     1997,
+     2455,
+     3398
+    ],
+    "submission, now and then": [
+     13263,
+     25178,
+     36505
+    ],
+    "until the callback, now and then": [
+     67638,
+     131925,
+     169263
+    ],
+    "callback to application, now and then": [
+     37541,
+     115159,
+     161007
+    ],
+    "there and back, now and then": [
+     109513,
+     220479,
+     272800
+    ],
+    "submission of 64 together": [
+     15298,
+     20753,
+     36820
+    ],
+    "withdrawn, last callback over": [
+     162585,
+     279943,
+     628703
+    ],
+    "granted, first callback over": [
+     440260,
+     670148,
+     1252095
+    ],
+    "another process, 64 bytes": [
+     28404,
+     45780,
+     122257
+    ],
+    "another process, 4096 bytes": [
+     32118,
+     67585,
+     165573
+    ],
+    "another process, 65536 bytes": [
+     74168,
+     122773,
+     217624
+    ],
+    "another process, 8 at once, 64 bytes": {
+     "calls_per_s": 36743,
+     "mb_per_s": 2.4
+    },
+    "another process, 8 at once, 4096 bytes": {
+     "calls_per_s": 24766,
+     "mb_per_s": 101.4
+    },
+    "another process, 8 at once, 65536 bytes": {
+     "calls_per_s": 20744,
+     "mb_per_s": 1359.5
+    },
+    "clock_ns": 23,
+    "assertions": 8,
+    "seconds": 3.9
+   },
+   "requests": {
+    "accepted": 1028821,
+    "completed": 989766,
+    "failed": 49,
+    "cancelled": 39006,
+    "duplicates": 0
+   },
+   "peak_rss": 22650880
+  }
+ ],
+ "soak": {
+  "runtime": "0.9.0",
+  "abi": 1,
+  "processors": 4,
+  "soak": {
+   "rounds": 216,
+   "steps": 15398773,
+   "cancelled": 874379,
+   "renewed": 27788,
+   "pss_growth": 0,
+   "pss": 4284416,
+   "assertions": 3754987,
+   "seconds": 303.2
+  },
+  "requests": {
+   "accepted": 46873292,
+   "completed": 45995673,
+   "failed": 1764,
+   "cancelled": 875855,
+   "duplicates": 0
+  },
+  "peak_rss": 25456640
+ },
+ "real_external_application": false,
+ "physical_hardware": "NOT_TESTED",
+ "darwin": "DEFERRED_LOCAL_HOST",
+ "production_qualified": false
+}

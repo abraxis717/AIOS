@@ -271,7 +271,7 @@ them. **No real external application has been connected.**
 | S9G native integration | PASS | `example_*`, `packages`: C, Rust, Python against the installed library |
 | — another process (optional) | PASS | `local_service`, `external_service`, `example_local_service` |
 | S9H local services in the desktop | PASS | `desktop_chat`, `service` in `desktop_session` |
-| S9I integration qualification | open: the receipt of the final source | `external_matrix`, `external_fixture latency`, `external_soak` |
+| S9I integration qualification | PASS | `external_matrix`, `external_fixture latency`, `external_soak` |
 | S9J consolidation | open: images and virtual machines | packages, images, virtual machines; [the guide](external-integration.md) |
 
 Added to the suites of S8:
@@ -285,6 +285,28 @@ Added to the suites of S8:
 | `example_graph`, `example_revocation`, `example_local_service` | the programs of the documentation, the last one across processes and languages |
 | `service` of `desktop_session` | the chat with a service on a runtime of its own: absent, crashing, hanging, coming back |
 
+### Results for commit `1564db2`
+
+* **Runtime**: 62 of 62 suites with GCC and Clang, release and debug, with GCC's address, undefined and thread sanitizers, and
+  37 programs under Valgrind: `s9_runtime_receipt.json`. It says `PARTIAL` because the development host has no Clang sanitizers;
+  GitHub has them and passed all of it on Ubuntu 24.04 and Arch with the same source digest (`45c10a66…`).
+* **External fixture**: every stage three times, then 300 s of soak, in `s9_integration_receipt.json`. 49,975,629 requests, none
+  missing, none twice.
+* **Soak** of 600 s: the runtime plain and under both sanitizers, and the fixture. All passed.
+* **Compared with S8**: no slowdown established, a faster start ([figures](integration-performance.md#compared-with-s8)).
+
+What the qualification itself found, and what was done:
+
+| Found | By | Now |
+|---|---|---|
+| After the process was stopped or the machine slept, a local service turned everybody away for half a second | the session test of the chat | a greeting waits for the next measurement |
+| A test of the fixture continued a step that could already have passed by itself | CI, once | the step says when it waits; the order that failed, forced, passes |
+| Packages built side by side destroyed each other's downloads when the cache was empty | CI, once | one downloads at a time; three builds of three with an empty cache |
+
+One soak of the fixture, before the second of these corrections, ended after about 280 of 300 s with a call that had failed, and the
+script lost which one. The same error is likely, because the soak runs that stage in every round, but it is not proven.
+Since the correction the soak has run for 43 minutes in all, 1,327 rounds, without a failure, and the script
+keeps what was said.
 
 | Not covered | Why |
 |---|---|
