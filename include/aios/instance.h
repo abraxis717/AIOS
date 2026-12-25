@@ -8,6 +8,7 @@
 #include "aios/device.h"
 #include "aios/diagnostics.h"
 #include "aios/host.h"
+#include "aios/topology.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -55,6 +56,20 @@ int aios_profile_parse_tuned(const char *text,size_t length,aios_profile *,aios_
                              char *error,size_t error_size);
 int aios_profile_load_tuned(const char *path,aios_profile *,aios_tuning *,char *error,size_t error_size);
 
+/* Everything that a file can say, and the only one of these that grows: at its end, and
+ * size says how much of it there is. */
+typedef struct {
+    uint32_t size;                     /* sizeof(aios_setup); set by the defaults */
+    uint32_t shared;                   /* 1: as aios_instance_open_shared; not in the file */
+    aios_profile profile;
+    aios_tuning tuning;
+    aios_placement_config placement;   /* of the lanes, and of the arena */
+} aios_setup;
+/* size: sizeof(aios_setup). AIOS_INVALID: the library is older than the header, and nothing is set. */
+int aios_setup_defaults(aios_setup *,uint32_t size);
+int aios_setup_parse(const char *text,size_t length,aios_setup *,char *error,size_t error_size);
+int aios_setup_load(const char *path,aios_setup *,char *error,size_t error_size);
+
 typedef struct aios_instance aios_instance;
 typedef struct {
     const aios_platform *platform;     /* these two live as long as the instance */
@@ -77,6 +92,10 @@ typedef struct {
 int aios_instance_open(const aios_profile *,aios_instance **);
 /* NULL: the defaults. */
 int aios_instance_open_tuned(const aios_profile *,const aios_tuning *,aios_instance **);
+/* With all of it. A placement that this system does not offer is no reason not to open;
+ * aios_instance_get_placement tells what became of it. */
+int aios_instance_open_setup(const aios_setup *,aios_instance **);
+int aios_instance_get_placement(aios_instance *,aios_placement_info *);
 /* The one runtime of this process, for programs whose parts do not know of each other.
  * The first call opens it with its profile; every further one gets the same instance,
  * whatever profile it brings (NULL: join only, AIOS_REFUSED if there is none).

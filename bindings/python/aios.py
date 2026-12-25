@@ -266,15 +266,14 @@ _SERVE = CFUNCTYPE(c_int, c_void_p, c_void_p, POINTER(_Lane))
 _CONNECTED = CFUNCTYPE(c_int, c_void_p, POINTER(_Peer), _Drone)
 _ENDED = CFUNCTYPE(None, c_void_p, POINTER(_CallInfo), c_uint32)
 _DISCONNECTED = CFUNCTYPE(None, c_void_p, POINTER(_Peer), _Drone)
+_SETUP_BYTES = 232              # aios_setup: its size, whether shared, and what only the library reads
 _SIGNATURES = {
     "aios_version": (c_char_p,),
     "aios_abi_version": (c_uint32,),
-    "aios_profile_defaults": (None, c_void_p),
-    "aios_tuning_defaults": (None, c_void_p),
-    "aios_profile_parse_tuned": (c_int, c_char_p, c_size_t, c_void_p, c_void_p, c_char_p, c_size_t),
-    "aios_profile_load_tuned": (c_int, c_char_p, c_void_p, c_void_p, c_char_p, c_size_t),
-    "aios_instance_open_tuned": (c_int, c_void_p, c_void_p, POINTER(c_void_p)),
-    "aios_instance_open_shared": (c_int, c_void_p, c_void_p, POINTER(c_void_p)),
+    "aios_setup_defaults": (c_int, c_void_p, c_uint32),
+    "aios_setup_parse": (c_int, c_char_p, c_size_t, c_void_p, c_char_p, c_size_t),
+    "aios_setup_load": (c_int, c_char_p, c_void_p, c_char_p, c_size_t),
+    "aios_instance_open_setup": (c_int, c_void_p, POINTER(c_void_p)),
     "aios_instance_wait": (c_int, c_void_p, c_uint64),
     "aios_instance_get": (c_int, c_void_p, POINTER(_Parts)),
     "aios_instance_close": (c_int, c_void_p, c_int),
@@ -779,28 +778,25 @@ class Runtime:
 
     def __init__(self, profile=None, *, library=None, timeout=30, shared=False):
         lib = _load(library)
-        settings, tuning, why = (create_string_buffer(1024), create_string_buffer(256), create_string_buffer(256))
-        lib.aios_profile_defaults(settings)
-        lib.aios_tuning_defaults(tuning)
+        settings, why = (c_uint64 * (_SETUP_BYTES // 8))(), create_string_buffer(256)
+        _need(lib.aios_setup_defaults(settings, _SETUP_BYTES), "defaults")
+        ctypes.cast(settings, POINTER(c_uint32))[1] = int(bool(shared))
         if isinstance(profile, dict):
             text = json.dumps(dict({"format": 1}, **profile)).encode()
-            status = lib.aios_profile_parse_tuned(text, len(text), settings, tuning, why, len(why))
+            status = lib.aios_setup_parse(text, len(text), settings, why, len(why))
         elif profile is not None:
-            status = lib.aios_profile_load_tuned(os.fsencode(profile), settings, tuning, why, len(why))
+            status = lib.aios_setup_load(os.fsencode(profile), settings, why, len(why))
         else:
             status = _OK
         if status != _OK:
             raise _ERRORS.get(status, Error)("profile: " + why.value.decode("utf-8", "replace"), status)
         instance, parts = c_void_p(), _Parts()
-        if shared:
-            while True:
-                status = lib.aios_instance_open_shared(settings, tuning, byref(instance))
-                if status != _BUSY:             # the one before is just being ended
-                    break
-                time.sleep(0.001)
-            _need(status, "open")
-        else:
-            _need(lib.aios_instance_open_tuned(settings, tuning, byref(instance)), "open")
+        while True:
+            status = lib.aios_instance_open_setup(settings, byref(instance))
+            if status != _BUSY or not shared:   # the one before is just being ended
+                break
+            time.sleep(0.001)
+        _need(status, "open")
         self._state = _State(lib, instance, parts)
         self._state.joined = bool(shared)
         self._end = weakref.finalize(self, _abandon, self._state)

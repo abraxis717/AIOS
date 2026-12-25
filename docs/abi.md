@@ -56,7 +56,8 @@ memory of others, devices, and the use from Rust and Python.
 | `exchange.h` | Ports | `aios_exchange_` create, get_stats, destroy; `aios_port_` close, destroy, describe |
 | | Messages, versions | `aios_channel_` create, send, receive; `aios_publication_` create, publish, acquire, acquire_version |
 | `host.h` | Live measurements | `aios_host_platform`; `aios_host_sampler_` create, sample, watch, destroy; `aios_host_source`, `aios_host_look`; `aios_host_notifier_` create, status, destroy |
-| `instance.h` | Everything from one profile (libaios) | `aios_profile_` defaults, parse, load, parse_tuned, load_tuned; `aios_tuning_defaults`; `aios_instance_` open, open_tuned, open_shared, wait, get, close |
+| `instance.h` | Everything from one profile (libaios) | `aios_profile_` defaults, parse, load, parse_tuned, load_tuned; `aios_tuning_defaults`; `aios_setup_` defaults, parse, load; `aios_instance_` open, open_tuned, open_shared, open_setup, wait, get, get_placement, close |
+| `topology.h` | The system's processors and memory nodes; where lanes may run (libaios, aios_host) | `aios_topology_` create, describe, processor, get_node, get_class, device, destroy; `aios_placement_` defaults, create, threads, memory, describe, lane, destroy |
 | `diagnostics.h` | Snapshots for other processes (libaios) | `aios_diagnostics_` create, snapshot, destroy |
 | `service.h` | Operations for other processes of the user (libaios, Linux) | `aios_service_` create, resume, get_state, get_stats, close; `aios_call_` describe, answer, piece_bytes, set_state |
 | `client.h` | Using such a service, without a runtime (libaios, Linux) | `aios_client_` connect, describe, call, cancel, ask, next, descriptor, close |
@@ -90,7 +91,7 @@ the calls added in 0.8: a program that uses one of them is refused by an older l
 when it starts, and every other program runs with either. `AIOS_1.2` does the same for the
 24 calls added in 0.9: `aios_context_set_state` and `get_state`, `aios_async_end_context` and `set_spin`,
 `aios_control_listen` and `unlisten`, `aios_instance_open_shared`, and all of `service.h` and `client.h`.
-`AIOS_1.3` has what 0.10 added: `device.h`, `simulated.h`, `aios_instance_devices`, `aios_pool_finish` and
+`AIOS_1.3` has what 0.10 added: `device.h`, `simulated.h`, `topology.h`, the `aios_setup` calls, `aios_instance_devices`, `aios_pool_finish` and
 `aios_pool_get_external_stats`. Programs that embed the sources can still take the separate static libraries
 `aios_core`, `aios_posix` and `aios_host`, and `-DAIOS_PACKAGE=OFF` leaves the
 combined ones out. [arch-packages.md](arch-packages.md) covers installation,

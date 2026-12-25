@@ -23,6 +23,8 @@ order ([`aios/instance.h`](../include/aios/instance.h)).
 | `memory.scratch_kib`, `.context_kib` | 64, 64 | per lane; expected per context |
 | `memory.warning_available_mib`, `.critical_available_mib` | off | below: fewer lanes; none |
 | `cpu.reserved_cores`, `.cores_per_lane` | 0, 0.25 | processors left alone; needed per lane |
+| `cpu.placement` | `system` | which processors lanes may run on: `system`, `processors`, `cores`, `node`; see [topology.md](topology.md) |
+| `cpu.reserved_processors` | 0 | logical processors that no lane uses; not with `system` |
 | `sampling.interval_ms`, `.validity_ms`, `.recovery_samples` | 500, 2000, 2 | measuring the host |
 | `execution.spin_us` | 20 | how long a worker without work, or an application waiting for completions, looks for more before it sleeps, at most; 0: not at all |
 | `sampling.idle_interval_ms` | 1000 | measuring interval while nothing runs, at most half the validity; 0: as usual |
@@ -49,6 +51,7 @@ the counters.
 |---------|-------|
 | `aiosctl status` | instances of your applications: what they may do and why |
 | `aiosctl contexts`, `lanes`, `memory` | one aspect of them |
+| `aiosctl processors` | cores, kinds of core and memory nodes, as far as the system reports them |
 | `aiosctl resources` | the host, the limits of your session, each instance's share |
 | `aiosctl snapshot NAME` | the JSON |
 | `aiosctl doctor` | whether the runtime can work on this machine |
@@ -66,4 +69,5 @@ aios-run --memory 2G --cpus 4 --processes 200 -- my-application
 puts the command into a control group of its own through your systemd user manager.
 No privileges are needed and nothing remains afterwards. The kernel enforces these
 limits on everything the command does, while a profile limits only what the runtime
-gives out. Set the profile's `memory.cap_mib` below `--memory`.
+gives out. Set the profile's `memory.cap_mib` below `--memory`. `--processors 2-5`
+restricts the command to these processors, also where there is no systemd.

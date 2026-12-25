@@ -77,8 +77,8 @@ def layout(native):
             seen.add(kind)
             mine = getattr(names[kind], {"async": "async_"}.get(field, field)).offset if field \
                 else ctypes.sizeof(names[kind])
-        else:                   # opaque buffers: large enough is all it takes
-            mine = table[i].value if table[i].value <= {"aios_profile": 1024, "aios_tuning": 256}[kind] else -1
+        else:                   # a buffer that only the library reads, but for one word
+            mine = {"": aios._SETUP_BYTES, "shared": 4}[field]
         check(mine == table[i].value, "%s.%s: %d, not %d" % (kind, field, mine, table[i].value))
     check(seen == set(names))
 

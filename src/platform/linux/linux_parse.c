@@ -109,3 +109,38 @@ int aios_linux_parse_cgroup_path(const char *text,char *out,size_t size) {
     }
     return -1;
 }
+int aios_linux_parse_list(const char *text,unsigned char *set,uint32_t size,uint32_t *count) {
+    const char *p=text;
+    *count=0;
+    memset(set,0,size);
+    while(*p==' ' || *p=='\t')p++;
+    if(!*p || *p=='\n')return 0;
+    for(;;) {
+        uint64_t from,to;
+        if(*p<'0' || *p>'9' || number(&p,&from)!=0)return -1;
+        to=from;
+        if(*p=='-'){p++;if(*p<'0' || *p>'9' || number(&p,&to)!=0 || to<from)return -1;}
+        if(to>UINT32_MAX/2)return -1;
+        *count+=(uint32_t)(to-from+1);
+        for(uint64_t i=from;i<=to && i<size;i++)set[i]=1;
+        if(ends_token(*p))return 0;
+        if(*p++!=',')return -1;
+    }
+}
+int aios_linux_parse_text(const char *text,const char *key,char *out,size_t size) {
+    const size_t n=strlen(key);
+    for(const char *line=text;line && *line;line=strchr(line,'\n'),line=line?line+1:NULL) {
+        if(strncmp(line,key,n)!=0)continue;
+        const char *p=line+n;
+        while(*p==' ' || *p=='\t')p++;
+        if(*p++!=':')continue;
+        while(*p==' ' || *p=='\t')p++;
+        size_t length=strcspn(p,"\n");
+        while(length && (p[length-1]==' ' || p[length-1]=='\t'))length--;
+        const int cut=length>=size;
+        if(cut)length=size-1;
+        memcpy(out,p,length);out[length]=0;
+        return cut;
+    }
+    return -1;
+}

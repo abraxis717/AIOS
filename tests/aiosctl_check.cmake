@@ -39,7 +39,10 @@ expect(0 "live\\.json: valid" config validate "${ROOT}/config/profiles/live.json
   "${ROOT}/config/profiles/balanced.json" "${ROOT}/config/profiles/high-throughput.json" "${ROOT}/config/profiles/low-latency.json" "${ROOT}/config/profiles/conservative.json")
 file(WRITE "${WORK}/bad.json" "{\n  \"lanes\": 0\n}\n")
 expect(1 "bad\\.json: line 2: lanes: must be a whole number from 1 to 64" config validate "${WORK}/bad.json")
-expect(0 "Profile workstation\n.*Lanes +8" config show workstation)
+expect(0 "Profile workstation\n.*Lanes +8.*Lanes run +where the system puts them" config show workstation)
+file(WRITE "${WORK}/placed.json" "{\"name\": \"placed\", \"cpu\": {\"placement\": \"processors\", \"reserved_processors\": 1}}\n")
+expect(0 "Lanes run +on all allowed processors, but 1" config show "${WORK}/placed.json")
+expect(0 "Logical processors +[0-9]+ online of [0-9]+, [0-9]+ for this process\n +Cores .*Memory node.*Processor time" processors)
 expect(1 "no profile \"none\"" config show none)
 expect(0 "Instance \"demo\" in this process.*closed cleanly" demo --profile live --seconds 0.3)
 # An instance in another process, seen from here.

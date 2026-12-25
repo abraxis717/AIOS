@@ -22,4 +22,10 @@ int aios_linux_parse_limit(const char *text,uint64_t *bytes,int *unlimited);
 int aios_linux_parse_cpu_max(const char *text,double *cores,int *unlimited);
 /* The unified-hierarchy path from /proc/self/cgroup ("0::/a/b"). */
 int aios_linux_parse_cgroup_path(const char *text,char *out,size_t size);
+/* A list of numbers as "0-3,8,10-11": sets the bytes of those below size, and counts them
+   all. An empty list is valid. */
+int aios_linux_parse_list(const char *text,unsigned char *set,uint32_t size,uint32_t *count);
+/* The text after a whole key at the start of a line, "Key: value", without the blanks
+   around it. 1: cut to size. */
+int aios_linux_parse_text(const char *text,const char *key,char *out,size_t size);
 #endif

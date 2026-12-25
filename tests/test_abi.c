@@ -10,6 +10,7 @@
 #include "aios/exchange.h"
 #include "aios/fms.h"
 #include "aios/host.h"
+#include "aios/instance.h"
 #include "aios/ledger.h"
 #include "aios/memory.h"
 #include "aios/pool.h"
@@ -91,6 +92,10 @@ AT(aios_device_status,sample,80);AT(aios_device_status,begun,200);AT(aios_domain
 AT(aios_allocation_spec,device,72);AT(aios_operation_spec,uses,56);AT(aios_operation_spec,lane,96);
 AT(aios_operation_spec,done,120);AT(aios_operation_result,code,36);AT(aios_transfer,bytes,64);
 AT(aios_devices_stats,outstanding,232);AT(aios_simulated_device,operation_ns,328);
+SIZE(aios_topology_config,24);SIZE(aios_topology_info,120);AT(aios_topology_info,known,64);
+AT(aios_topology_info,quota_cores,104);SIZE(aios_processor,24);SIZE(aios_topology_node,32);
+SIZE(aios_processor_class,28);SIZE(aios_placement_config,16);SIZE(aios_placement_info,32);
+SIZE(aios_setup,232);AT(aios_setup,profile,8);AT(aios_setup,tuning,176);AT(aios_setup,placement,216);
 #endif
 _Static_assert(AIOS_ABI_VERSION==1u,"ABI version");
 _Static_assert(AIOS_OK==0 && AIOS_REFUSED==1 && AIOS_BUSY==2 && AIOS_INVALID==-1 &&
@@ -113,6 +118,9 @@ _Static_assert(AIOS_MEMORY_DEVICE==5 && AIOS_TASK_SUBMITTED==3 && AIOS_TASK_STAT
                AIOS_ALLOCATION_PRIVATE==1 && AIOS_ALLOCATION_SHARED==2 && AIOS_ALLOCATION_SCRATCH==3 &&
                AIOS_TRANSFER_TO_DEVICE==1 && AIOS_TRANSFER_WITHIN==4 && AIOS_DEVICE_AVAILABLE==1 &&
                AIOS_DEVICE_GONE==3,"device values");
+_Static_assert(AIOS_TOPOLOGY_CORES==1u && AIOS_TOPOLOGY_PACKAGES==2u && AIOS_TOPOLOGY_MEMORY==4u && AIOS_TOPOLOGY_KINDS==8u &&
+               AIOS_TOPOLOGY_ALLOWED==16u && AIOS_TOPOLOGY_LISTED==32u && AIOS_PLACE_SYSTEM==0 && AIOS_PLACE_PROCESSORS==1 &&
+               AIOS_PLACE_CORES==2 && AIOS_PLACE_NODE==3,"topology values");
 _Static_assert(AIOS_SERVICE_PROTOCOL==1u && AIOS_CLIENT_PIECE==1 && AIOS_CLIENT_END==2 && AIOS_CLIENT_STATE==3 &&
                AIOS_CALL_DONE==0 && AIOS_CALL_FAILED==1 && AIOS_CALL_CANCELLED==2 && AIOS_CALL_EXPIRED==3 &&
                AIOS_CALL_REFUSED==4 && AIOS_CALL_LOST==5 && AIOS_SERVICE_READY==1 && AIOS_SERVICE_WAITING==2 &&

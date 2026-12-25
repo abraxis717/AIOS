@@ -56,6 +56,7 @@ disks of the computer alone. It has run in QEMU only, not on physical hardware.
 | [docs/deployment.md](docs/deployment.md) | parts, owners, boundaries |
 | [docs/arch-packages.md](docs/arch-packages.md) | packages: build, install, use the library |
 | [docs/live-image.md](docs/live-image.md), [docs/usb-deployment.md](docs/usb-deployment.md) | the image; USB sticks and persistence |
+| [docs/heterogeneous-architecture.md](docs/heterogeneous-architecture.md), [docs/devices.md](docs/devices.md), [docs/topology.md](docs/topology.md) | accelerators: who decides what, memory, queues, fences; processors and placement |
 | [docs/profiles.md](docs/profiles.md), [docs/runtime-configuration.md](docs/runtime-configuration.md) | which settings for what; profiles, `aiosctl`, limits by the kernel |
 | [docs/desktop.md](docs/desktop.md) | the desktop: settings, logo, recovery |
 | [docs/relief-style.md](docs/relief-style.md), [docs/metro.md](docs/metro.md), [docs/chat.md](docs/chat.md) | its look, launcher, and chat window for a service of yours |

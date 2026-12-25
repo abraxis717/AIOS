@@ -152,6 +152,21 @@
      "minimum": 0.05,
      "maximum": 64,
      "description": "What one lane needs to be free"
+    },
+    "placement": {
+     "enum": [
+      "system",
+      "processors",
+      "cores",
+      "node"
+     ],
+     "description": "Which processors lanes may run on. system: the operating system decides"
+    },
+    "reserved_processors": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4095,
+     "description": "With another placement than system: logical processors that no lane uses, in whole cores"
     }
    }
   },

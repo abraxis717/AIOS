@@ -44,7 +44,7 @@ static const entry layout[]={
     {F(aios_service_config,connected)},{F(aios_service_config,ended)},{F(aios_service_config,disconnected)},
     {F(aios_service_config,user)},
     {S(aios_service_stats)},{F(aios_service_stats,calls)},{F(aios_service_stats,pieces)},{F(aios_service_stats,violations)},
-    {S(aios_profile)},{S(aios_tuning)},{NULL,0}
+    {S(aios_setup)},{F(aios_setup,shared)},{NULL,0}
 };
 const entry *native_layout(void);
 int native_sum(void *,aios_lane_view *);

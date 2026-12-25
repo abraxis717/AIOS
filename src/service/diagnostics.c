@@ -2,10 +2,12 @@
 #include "aios/diagnostics.h"
 #include "aios/version.h"
 #include "../core/internal.h"
+#include "parts.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,7 +25,9 @@ struct aios_diagnostics {
     int listener,wake[2];
     uint64_t started_ns;
     pthread_t thread;
+    _Atomic(const aios_placement *) placement;
 };
+void aios_diagnostics_show_placement(aios_diagnostics *d,const aios_placement *p){atomic_store(&d->placement,p);}
 typedef struct {char *at;size_t left;int full;} text;
 static void add(text *t,const char *format,...) {
     va_list v;va_start(v,format);
@@ -202,6 +206,16 @@ int aios_diagnostics_snapshot(aios_diagnostics *d,char *buffer,size_t capacity,s
         U("versions_published",x.versions_published);U("versions_retained",x.versions_retained);
         CLOSE();
     } else ABSENT("messages");
+    static const char *const policies[]={"system","processors","cores","node"};
+    const aios_placement *where=atomic_load(&d->placement);aios_placement_info w;
+    if(where && aios_placement_describe(where,&w)==AIOS_OK) {
+        OPEN("placement");
+        add(&t,"\"policy\":\"%s\"",NAMED(policies,w.policy));sep=",";
+        U("processors",w.processors);U("reserved",w.reserved_processors);U("placed",w.placed);U("not_placed",w.refused);
+        if(w.node!=AIOS_TOPOLOGY_NONE)U("node",w.node);
+        U("memory_bound",w.bound);
+        CLOSE();
+    } else ABSENT("placement");
     if(devices(&t,c->authority)!=AIOS_OK)return AIOS_INTERNAL;
     aios_control_stats g;
     if(c->control && aios_control_get_stats(c->control,&g)==AIOS_OK) {
