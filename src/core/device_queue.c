@@ -549,6 +549,10 @@ static int plan(const aios_devices *d,const aios_operation_spec *s,aios_transfer
             direction==AIOS_TRANSFER_WITHIN?x==1 && y==1 && a==here && b==here:
             x==1 && y==1 && a!=b && (a==here || b==here);
         if(!ok || (k && direction==AIOS_TRANSFER_BETWEEN_DEVICES && (a!=*from || b!=*to)))return AIOS_INVALID;
+        /* Onto itself: the interfaces leave open what comes out. */
+        if(!copy[k].from.host && !copy[k].to.host && copy[k].from.device==copy[k].to.device && copy[k].from.domain==copy[k].to.domain &&
+           copy[k].from.memory.word[0]==copy[k].to.memory.word[0] && copy[k].from.memory.word[1]==copy[k].to.memory.word[1] &&
+           copy[k].from.offset<copy[k].to.offset+copy[k].bytes && copy[k].to.offset<copy[k].from.offset+copy[k].bytes)return AIOS_INVALID;
         *from=a;*to=b;
     }
     return AIOS_OK;

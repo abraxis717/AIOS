@@ -341,6 +341,8 @@ static void test_transfers(void) {
     bad=t;bad.to.allocation=b;CHECK(aios_operation_transfer(r.d,&s,AIOS_TRANSFER_TO_DEVICE,&bad,1,&id)==AIOS_INVALID);
     bad=t;bad.from.allocation=a2;CHECK(aios_operation_transfer(r.d,&s,AIOS_TRANSFER_TO_DEVICE,&bad,1,&id)==AIOS_INVALID);
     bad=t;bad.from.address=NULL;CHECK(aios_operation_transfer(r.d,&s,AIOS_TRANSFER_TO_DEVICE,&bad,1,&id)==AIOS_INVALID);
+    bad=(aios_transfer){{.allocation=a},{.allocation=a,.offset=100},101};CHECK(aios_operation_transfer(r.d,&s,AIOS_TRANSFER_WITHIN,&bad,1,&id)==AIOS_INVALID);
+    bad=(aios_transfer){{.allocation=a,.offset=100},{.allocation=a},101};CHECK(aios_operation_transfer(r.d,&s,AIOS_TRANSFER_WITHIN,&bad,1,&id)==AIOS_INVALID);
     CHECK(rig_simulation(&r).copies==0 && !l.n);
     /* To the device, within it, to another one, and back. */
 #define NOW(direction,which) do { \

@@ -347,7 +347,7 @@ typedef enum {
 #define AIOS_TRANSFERS 8
 /* Begins an operation, has the adapter copy, and reports it as submitted. The direction is
  * stated so that no copy happens where none was meant: AIOS_INVALID if it is not that of
- * every transfer. The memory of the ends is held in addition to spec.uses, which may be
+ * every transfer, or if the two ends overlap. The memory of the ends is held in addition to spec.uses, which may be
  * empty; that of the host is the caller's to keep, or named in spec.references and
  * spec.blocks. kind and transfer_bytes are filled in here. Answers as begin, or what the
  * adapter said; then nothing was copied, and neither done nor the fence hears of it. */
