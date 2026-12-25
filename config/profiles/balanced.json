@@ -1,0 +1,22 @@
+{
+  "$schema": "../schemas/runtime.schema.json",
+  "format": 1,
+  "name": "balanced",
+  "description": "For most applications on a computer that somebody is using: half of a small machine, and gone from the processor when there is nothing to do.",
+  "lanes": 4,
+  "contexts": 128,
+  "queue": {"ready": 1024, "deferrable": 256, "completions": 1024},
+  "objects": {"resources": 256, "references": 1024, "ports": 128},
+  "memory": {
+    "arena_mib": 64, "cap_mib": 192, "host_reserve_mib": 512,
+    "scratch_kib": 256, "context_kib": 256,
+    "warning_available_mib": 768, "critical_available_mib": 384, "trim_after_ms": 5000
+  },
+  "cpu": {"reserved_cores": 1, "cores_per_lane": 0.5},
+  "execution": {"spin_us": 20},
+  "sampling": {
+    "interval_ms": 250, "validity_ms": 1000, "recovery_samples": 2,
+    "idle_interval_ms": 500, "watch_ms": 5, "pressure_events": true
+  },
+  "diagnostics": true
+}

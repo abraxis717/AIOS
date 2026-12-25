@@ -10,6 +10,8 @@ foreach(name desktop metro chat)
   install(FILES ${repository}/config/defaults/${name}.json DESTINATION ${CMAKE_INSTALL_DATADIR}/aios/defaults)
   install(FILES ${repository}/config/schemas/${name}.schema.json DESTINATION ${CMAKE_INSTALL_DATADIR}/aios/schemas)
 endforeach()
+install(DIRECTORY ${repository}/config/presets DESTINATION ${CMAKE_INSTALL_DATADIR}/aios FILES_MATCHING PATTERN "*.json")
+install(FILES session/aios-unaccelerated.conf DESTINATION ${CMAKE_INSTALL_FULL_SYSCONFDIR}/X11)
 # The icons are painted, not stored.
 add_custom_command(OUTPUT icons.stamp
   COMMAND aios-theme icons ${CMAKE_CURRENT_BINARY_DIR}/icons

@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# Qualifies one computer: what it is, how AIOS runs on it, and what a person saw.
+# Writes a receipt to send back, and logs that stay here.
+#
+# It reads, runs the runtime within fixed limits, and writes only below its output
+# directory. It mounts, installs, configures and loads nothing and needs no privileges.
+# The receipt names models and drivers, but no serial numbers, addresses, network names,
+# host names or users; the logs may, so look at them before giving them away.
+set -euo pipefail
+root=${AIOS_QUALIFY_ROOT:-}             # a made-up machine, for the tests
+soak=${AIOS_SOAK:-$(dirname "$(realpath "$0")")/../lib/aios/aios-soak}
+points=(BOOT_MENU PICTURE KEYBOARD_AND_POINTER SOUND WIRED_NETWORK WIRELESS_NETWORK USB_STORAGE SECOND_DISPLAY DESKTOP SAFE_MODE CONSOLE_MODE PERSISTENCE RESTART SHUTDOWN)
+questions=(
+    "The boot menu appeared and could be used"
+    "The picture has the right size, colours and no faults"
+    "Keyboard and pointer work"
+    "Sound was heard (try: speaker-test -c 2 -l 1)"
+    "The wired network works"
+    "Wi-Fi was found, joined and used"
+    "Another USB stick was recognized and read"
+    "A second display was used"
+    "Desktop, Start menu, Metro and Chat could be used"
+    "The entry 'safe mode' was started before, and worked"
+    "The entry for the text console was started before, and worked"
+    "With persistence: a setting was there again after a restart"
+    "The computer restarted when told to"
+    "The computer switched itself off when told to")
+usage() { cat <<U
+usage: aios-qualify [--soak short|extended|8h|24h|SECONDS|none] [--ask]
+                    [--answer POINT=PASS|FAIL]... [--output DIRECTORY]
+
+  --soak     how long the runtime is used without a pause: 60 s (short, the default),
+             30 minutes, 8 or 24 hours. Ctrl+C ends it early; the receipt then says so.
+  --ask      asks about what only a person can see. Enter leaves a point NOT_TESTED.
+  --answer   the same without asking. Points: ${points[*]}
+  --output   default: ~/Diagnostics/qualify-DATE, or ~/qualify-DATE
+
+Exit status: 0 nothing failed, 1 something failed, 2 wrong usage.
+U
+}
+die() { echo "aios-qualify: $*" >&2; exit 2; }
+seconds=60 ask=0 out= ; declare -A answer
+while [ $# -gt 0 ]; do case "$1" in
+    --soak) case "${2:-}" in short) seconds=60;; extended) seconds=1800;; 8h) seconds=28800;; 24h) seconds=86400;; none) seconds=0;;
+        ''|*[!0-9]*) die "--soak short, extended, 8h, 24h, none or seconds";; *) seconds=$2;; esac
+        [ ${#seconds} -le 6 ] && [ "$seconds" -le 604800 ] || die "at most 7 days (604800 s)"; shift 2;;
+    --ask) ask=1; shift;;
+    --answer) case " ${points[*]} " in *" ${2%%=*} "*) ;; *) die "unknown point: ${2:-}";; esac
+        case "$2" in *=PASS|*=FAIL) answer[${2%%=*}]=${2#*=};; *) die "PASS or FAIL: $2";; esac; shift 2;;
+    --output) out=${2:?}; shift 2;;
+    -h|--help) usage; exit 0;;
+    *) usage >&2; exit 2;; esac; done
+if [ -z "$out" ]; then out=$HOME; [ ! -d "$HOME/Diagnostics" ] || out=$HOME/Diagnostics; out=$out/qualify-$(date -u +%Y%m%dT%H%M%SZ); fi
+mkdir -p "$out"; [ -z "$(ls -A "$out")" ] || die "$out is not empty"
+receipt=$out/receipt.txt; failed=0; blocked=
+say() { printf '%s=%s\n' "$1" "$2" | tee -a "$receipt"; [ "$2" != FAIL ] || failed=1; }
+first() { head -n1 -- "$1" 2>/dev/null | tr -d '\0' || true; }
+have() { command -v "$1" >/dev/null 2>&1; }
+join() { local IFS=,; echo "${*:-none}"; }
+each() { sort | uniq -c | awk '{n=$1; $1=""; sub(/^ /,""); printf "%s%s%s", s, $0, (n>1 ? " x" n : ""); s=","} END {print (s=="" ? "none" : "")}'; }
+driver() { local d; d=$(readlink "$1/driver" 2>/dev/null) && basename "$d" || echo "no driver"; }
+
+began=$(date -u +%FT%TZ)
+say PHASE AIOS_PHYSICAL_HOST
+say TOOLS "$(aiosctl version 2>/dev/null | head -1 || true)"
+say SYSTEM "$(. "$root/etc/os-release" 2>/dev/null; echo "${PRETTY_NAME:-unknown}"), Linux $(uname -r) $(uname -m)"
+
+# --- what kind of computer, and started how ----------------------------------
+virtual=unknown; if [ -n "$root" ]; then virtual=$(first "$root/virtual"); elif have systemd-detect-virt; then virtual=$(systemd-detect-virt || true); fi
+case "$virtual" in none) machine=PHYSICAL;; unknown) machine=UNKNOWN;; *) machine="VIRTUAL ($virtual)";; esac
+say MACHINE "$machine"
+say MODEL "$(first "$root/sys/class/dmi/id/sys_vendor") $(first "$root/sys/class/dmi/id/product_name")"
+if [ -d "$root/sys/firmware/efi" ]; then
+    say FIRMWARE UEFI
+    v=$(od -An -tu1 -j4 -N1 "$root"/sys/firmware/efi/efivars/SecureBoot-* 2>/dev/null | tr -d ' ' || true)
+    case "$v" in 1) say SECURE_BOOT ENABLED;; 0) say SECURE_BOOT DISABLED;; *) say SECURE_BOOT UNKNOWN;; esac
+else say FIRMWARE BIOS; say SECURE_BOOT NOT_AVAILABLE; fi
+live=0 medium=none
+if [ -d "$root/run/archiso" ]; then
+    live=1; medium=other
+    source=$(awk '$5=="/run/archiso/bootmnt" {for (i=6; i<=NF; i++) if ($i=="-") print $(i+2)}' "$root/proc/self/mountinfo" | tail -1)
+    [ -z "$source" ] || case "$(realpath "$root/sys/class/block/$(basename "$source")" 2>/dev/null)" in */usb*) medium=USB;; esac
+fi
+say LIVE_SYSTEM "$([ $live = 1 ] && echo "true, started from $medium" || echo false)"
+if [ "$machine" = PHYSICAL ] && [ $live = 1 ] && [ $medium = USB ]; then say PHYSICAL_USB_BOOT PASS; else say PHYSICAL_USB_BOOT NOT_TESTED; fi
+say PROCESSOR "$(sed -n 's/^model name[[:space:]]*: //p' "$root/proc/cpuinfo" | head -1), $(grep -c ^processor "$root/proc/cpuinfo") logical"
+say MEMORY_BYTES "$(awk '/^MemTotal/ {printf "%.0f", $2*1024}' "$root/proc/meminfo")"
+
+# --- devices and who drives them ------------------------------------------------
+say GRAPHICS "$(for c in "$root"/sys/class/drm/card*; do case "${c##*/}" in *-*|*'*') ;; *) echo "$(first "$c/device/vendor"):$(first "$c/device/device") $(driver "$c/device")";; esac; done | each)"
+say DISPLAYS "$(for s in "$root"/sys/class/drm/card*-*/status; do [ "$(first "$s")" != connected ] || { d=${s%/status}; echo "${d##*/card?-} $(first "$d/modes")"; }; done | each)"
+wired=() wireless=()
+for i in "$root"/sys/class/net/*; do
+    [ -e "$i/device" ] || continue
+    link="$(driver "$i/device") $([ "$(first "$i/operstate")" = up ] && echo connected || echo "not connected")"
+    if [ -d "$i/wireless" ] || [ -d "$i/phy80211" ]; then wireless+=("$link"); else wired+=("$link"); fi
+done
+say WIRED "$(join "${wired[@]}")"
+say WIRELESS "$(join "${wireless[@]}")"
+say SOUND "$(for c in "$root"/sys/class/sound/card*; do [ ! -e "$c/device" ] || driver "$c/device"; done | each)"
+say INPUT "$(sed -n 's/^H: Handlers=//p' "$root/proc/bus/input/devices" 2>/dev/null | awk '/kbd/ && /leds/ {k++} /mouse/ {m++} END {printf "%d keyboards,%d pointers", k, m}')"
+say USB "$(for d in "$root"/sys/bus/usb/devices/*:*; do [ ! -e "$d" ] || driver "$d"; done | each)"
+
+# --- the disks inside: nobody should have written to them -------------------------
+inside=0 mounted=0 written=0
+for b in "$root"/sys/class/block/*; do
+    [ -e "$b/device" ] && [ ! -e "$b/partition" ] || continue
+    case "$(basename "$b")" in sr*|loop*|ram*|zram*|fd*) continue;; esac
+    case "$(realpath "$b")" in */usb*) continue;; esac
+    inside=$((inside + 1)); name=$(basename "$b")
+    written=$((written + $(awk '{print $7}' "$b/stat")))
+    for p in "$b" "$b/$name"*; do [ ! -e "$p" ] || ! grep -q " - [^ ]* /dev/$(basename "$p") " "$root/proc/self/mountinfo" || mounted=$((mounted + 1)); done
+done
+say INTERNAL_DISKS "$inside"
+say INTERNAL_DISKS_MOUNTED "$mounted"
+say INTERNAL_SECTORS_WRITTEN_SINCE_START "$written"
+if [ $live = 1 ] && [ $inside -gt 0 ]; then say INTERNAL_DISK_CONSERVATION "$([ $written = 0 ] && [ $mounted = 0 ] && echo PASS || echo FAIL)"; else say INTERNAL_DISK_CONSERVATION NOT_TESTED; fi
+
+# --- how the system is ---------------------------------------------------------------
+if [ -z "$root" ] && have systemctl && systemctl list-units >/dev/null 2>&1; then
+    systemctl --failed --no-legend --plain >"$out/failed-units.log" 2>&1 || true
+    say FAILED_UNITS "$(grep -c . "$out/failed-units.log" || true)"
+    systemd-analyze >"$out/start.log" 2>&1 && say START "$(sed -n 's/^Startup finished in //p' "$out/start.log")" || true
+    journalctl -k -b -p err --no-pager -q >"$out/kernel-errors.log" 2>/dev/null || true
+    say KERNEL_ERRORS "$(grep -c . "$out/kernel-errors.log" || true)"
+else say FAILED_UNITS NOT_AVAILABLE; fi
+if have aios-shellctl && aios-shellctl state >"$out/desktop.json" 2>/dev/null; then say DESKTOP_SESSION RUNNING; else rm -f "$out/desktop.json"; say DESKTOP_SESSION NOT_RUNNING; fi
+
+# --- the runtime ------------------------------------------------------------------------
+if have aiosctl; then
+    aiosctl doctor >"$out/doctor.log" 2>&1 && say RUNTIME_DOCTOR PASS || say RUNTIME_DOCTOR FAIL
+    aiosctl resources >"$out/resources.log" 2>&1 || true
+else say RUNTIME_DOCTOR NOT_TESTED; blocked+=" aiosctl-missing"; fi
+if [ "$seconds" = 0 ]; then say RUNTIME_SOAK NOT_TESTED
+elif [ ! -x "$soak" ]; then say RUNTIME_SOAK NOT_TESTED; blocked+=" aios-soak-missing"
+else
+    echo "The runtime is now in use for $seconds s ..." >&2
+    child=; interrupted=0
+    trap 'interrupted=1; [ -z "$child" ] || kill "$child" 2>/dev/null || true' INT TERM    # it ends in order
+    start=$(date +%s)
+    timeout --kill-after=30 $((seconds + 600)) nice -n 5 "$soak" seconds "$seconds" operations 100000000000 contexts 256 \
+        lanes "$(awk -v n="$(nproc)" 'BEGIN {print n<8?n:8}')" report "$out/soak.json" >"$out/soak.log" 2>&1 & child=$!
+    wait $child && rc=0 || rc=$?
+    [ $interrupted = 0 ] || { wait $child && rc=0 || rc=$?; }       # the first wait ended with the signal
+    child=; trap - INT TERM
+    if [ $rc != 0 ]; then say RUNTIME_SOAK FAIL; tail -3 "$out/soak.log" >&2; elif [ $interrupted = 1 ]; then say RUNTIME_SOAK INTERRUPTED; else say RUNTIME_SOAK PASS; fi
+    say RUNTIME_SOAK_SECONDS "$(($(date +%s) - start)) of $seconds"
+    [ ! -s "$out/soak.json" ] || for k in operations duplicates zero_entitlement_checks rss_growth_bytes checks; do
+        say "RUNTIME_SOAK_$(echo $k | tr a-z A-Z)" "$(grep -o "\"$k\": [-0-9]*" "$out/soak.json" | head -1 | cut -d' ' -f2)"; done
+fi
+
+# --- what only a person can tell ----------------------------------------------------------
+[ $ask = 0 ] || echo "Please answer y (yes), n (no), or Enter (not tried)." >&2
+for i in "${!points[@]}"; do
+    p=${points[$i]}
+    if [ $ask = 1 ] && [ -z "${answer[$p]:-}" ]; then
+        read -r -p "${questions[$i]}? " a || a=
+        case "$a" in y|Y|yes) answer[$p]=PASS;; n|N|no) answer[$p]=FAIL;; esac
+    fi
+    say "SEEN_$p" "${answer[$p]:-NOT_TESTED}"
+done
+say BEGAN "$began"
+say ENDED "$(date -u +%FT%TZ)"
+say BLOCKERS "$(join $blocked)"
+say LOGS_SHA256 "$(cd "$out" && find . -type f ! -name receipt.txt -print0 | sort -z | xargs -0r sha256sum | sha256sum | cut -d' ' -f1)"
+case "$machine" in PHYSICAL) ;; *) say NOTE "not a physical computer: this does not count as hardware qualification";; esac
+say STATUS "$([ $failed = 0 ] && echo NOTHING_FAILED || echo FAILURES)"
+say PRODUCTION_QUALIFIED false
+(cd "$out" && sha256sum receipt.txt >receipt.txt.sha256)
+echo "Send back: $receipt   (and nothing else, unless you have read it)" >&2
+exit $failed

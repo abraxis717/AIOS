@@ -3,7 +3,7 @@
  *   soak [seconds N] [operations N] [contexts N] [lanes N] [drivers N] [seed N] [report FILE]
  *
  * It ends when the time is over or that many requests have been accepted, whichever
- * comes first; both limits are always there. Driver threads own some contexts each and
+ * comes first; both limits are always there. SIGINT and SIGTERM end it early, in order. Driver threads own some contexts each and
  * do at random what an application may do: ordered and free requests that finish, fail,
  * yield, defer and are cancelled, direct execution, private memory, shared resources,
  * adopted memory, messages with and without references, publications, and the end of a
@@ -16,6 +16,7 @@
 #include "aios/control.h"
 #include <dirent.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 
 #define CONTEXTS_MAX 1024
@@ -487,6 +488,8 @@ static uint64_t middle(const uint64_t *v,size_t n){uint64_t s[4096];memcpy(s,v,n
 #endif
 
 static void *nothing(void *u){return u;}
+static volatile sig_atomic_t told;           /* to stop: in order, with everything counted */
+static void stop(int s){(void)s;told=1;}
 
 int main(int argc,char **argv) {
     for(int i=1;i+1<argc;i+=2) {
@@ -502,12 +505,13 @@ int main(int argc,char **argv) {
     }
     pthread_t first;MUST(pthread_create(&first,NULL,nothing,NULL)==0 && pthread_join(first,NULL)==0);   /* tools add theirs now */
     strangers=threads()-1;
+    (void)signal(SIGINT,stop);(void)signal(SIGTERM,stop);
     static uint64_t rss[4096];size_t n=0;uint64_t began=ns(),end=began+o.seconds*1000000000u,cpu=cpu_ns();uint64_t every=1;
     static const struct {int weather;uint32_t ms;int zero;} day[]={
         {PLENTY,150,0},{WARNING,40,0},{PLENTY,60,0},{CRITICAL,10,1},{PLENTY,120,0},{LOST,10,1},{PLENTY,60,0}};
-    for(uint64_t round=0;ns()<end && accepted()<o.operations;round++) {
+    for(uint64_t round=0;!told && ns()<end && accepted()<o.operations;round++) {
         open_runtime(round);
-        for(int stop=0;stop<ROUNDS && ns()<end && accepted()<o.operations;stop++) {
+        for(int stop=0;stop<ROUNDS && !told && ns()<end && accepted()<o.operations;stop++) {
             for(size_t i=0;i<sizeof(day)/sizeof(day[0]);i++) {
                 atomic_store(&weather,day[i].weather);pause_ns(day[i].ms*UINT64_C(1000000));
                 if(day[i].zero)nothing_runs();
@@ -526,10 +530,10 @@ int main(int argc,char **argv) {
     int64_t growth=0;size_t from=n/10+1;
     if(n>=from+6){size_t third=(n-from)/3;growth=(int64_t)middle(rss+n-third,third)-(int64_t)middle(rss+from,third);if(!WATCHED)CHECK(growth<=(int64_t)MIB);}
     CHECK(total.accepted==total.completed+total.failed+total.cancelled && atomic_load(&task_done)==total.tasks);
-    CHECK(messages[0]==messages[1]+messages[2]+messages[3] && versions[0]==versions[1] && owned[1]==owned[2] && zero_checks>0);
+    CHECK(messages[0]==messages[1]+messages[2]+messages[3] && versions[0]==versions[1] && owned[1]==owned[2] && (told || zero_checks>0));
     FILE *f=o.report?fopen(o.report,"w"):stdout;MUST(f);
-    fprintf(f,"{\"seconds\": %.1f, \"cpu_seconds\": %.1f, \"limit_seconds\": %"PRIu64", \"limit_operations\": %"PRIu64", \"contexts\": %u, \"lanes\": %u, \"drivers\": %u, \"seed\": %"PRIu64", \"sanitized\": %s,\n",
-        took,(double)cpu/1e9,o.seconds,o.operations,o.contexts,o.lanes,o.drivers,o.seed,WATCHED?"true":"false");
+    fprintf(f,"{\"seconds\": %.1f, \"cpu_seconds\": %.1f, \"limit_seconds\": %"PRIu64", \"limit_operations\": %"PRIu64", \"contexts\": %u, \"lanes\": %u, \"drivers\": %u, \"seed\": %"PRIu64", \"sanitized\": %s, \"interrupted\": %s,\n",
+        took,(double)cpu/1e9,o.seconds,o.operations,o.contexts,o.lanes,o.drivers,o.seed,WATCHED?"true":"false",told?"true":"false");
     fprintf(f," \"operations\": %"PRIu64", \"requests_accepted\": %"PRIu64", \"requests_completed\": %"PRIu64", \"requests_failed\": %"PRIu64", \"requests_cancelled\": %"PRIu64", \"requests_refused\": %"PRIu64", \"duplicates\": 0,\n",
         accepted(),total.accepted,total.completed,total.failed,total.cancelled,total.refused);
     fprintf(f," \"tasks\": %"PRIu64", \"direct\": %"PRIu64", \"direct_refused\": %"PRIu64", \"runs\": %"PRIu64", \"ordered_runs\": %"PRIu64", \"tickets\": %"PRIu64",\n",

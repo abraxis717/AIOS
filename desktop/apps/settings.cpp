@@ -80,7 +80,7 @@ public:
         b->button(QDialogButtonBox::Apply)->setObjectName("apply");
 
         form("appearance", "Appearance", "desktop", {"theme"});
-        form("taskbar", "Taskbar", "desktop", {"taskbar", "start", "clock", "telemetry"});
+        form("taskbar", "Taskbar", "desktop", {"taskbar", "start", "clock", "telemetry", "display"});
         icons();
         metro();
         form("chat", "Chat", "chat", {"service", "input", "labels", "shortcuts", "window", "transcript"});

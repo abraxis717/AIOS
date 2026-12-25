@@ -257,8 +257,21 @@
    },
    "required": ["interval_ms"],
    "x-order": ["interval_ms"]
+  },
+  "display": {
+   "type": "object",
+   "description": "The X server",
+   "additionalProperties": false,
+   "properties": {
+    "acceleration": {
+     "type": "boolean",
+     "description": "Draw with the graphics processor and offer OpenGL; off needs less memory (from the next session)"
+    }
+   },
+   "required": ["acceleration"],
+   "x-order": ["acceleration"]
   }
  },
- "required": ["format", "theme", "desktop", "taskbar", "start", "clock", "telemetry"],
- "x-order": ["theme", "desktop", "taskbar", "start", "clock", "telemetry"]
+ "required": ["format", "theme", "desktop", "taskbar", "start", "clock", "telemetry", "display"],
+ "x-order": ["theme", "desktop", "taskbar", "start", "clock", "telemetry", "display"]
 }

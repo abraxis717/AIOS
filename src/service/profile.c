@@ -125,7 +125,7 @@ int aios_profile_parse_tuned(const char *text,size_t length,aios_profile *out,ai
             else {uint32_t b=v->type==JSON_TRUE;memcpy(at,&b,sizeof(b));}
             continue;
         }
-        (void)snprintf(range,sizeof(range),"must be a%s number from %g to %g",f->kind==REAL?"":" whole",f->low,f->high);
+        (void)snprintf(range,sizeof(range),"must be a%s number from %.15g to %.15g",f->kind==REAL?"":" whole",f->low,f->high);
         if(v->type!=JSON_NUMBER || !(v->number>=f->low && v->number<=f->high) ||
            (f->kind!=REAL && floor(v->number)<v->number)){rc=complain(error,size,v->line,f->path,range);continue;}
         double d=v->number*f->unit;

@@ -20,7 +20,7 @@ static size_t spread(unsigned low,unsigned high) {
 }
 typedef struct {aios_block id;uint64_t until;int live;} item;
 static item items[BLOCKS];static uint32_t count;
-static uint64_t refused_space,refused_scattered,attempts,first_payload;
+static uint64_t refused_scattered,attempts,first_payload;
 static double external,probes;static uint64_t fit[3];
 static const size_t probe_size[3]={65536,262144,1048576};
 static aios_memory_stats stats(void){aios_memory_stats s;OK(aios_memory_get_stats(b.memory,&s));return s;}
@@ -33,7 +33,7 @@ static int take(size_t bytes,uint64_t until) {
     MUST(rc==AIOS_REFUSED);
     aios_memory_stats s=stats();
     if(!first_payload)first_payload=s.allocated_bytes*1000/s.capacity_bytes;
-    refused_space++;refused_scattered+=s.free_bytes>=bytes;
+    refused_scattered+=s.free_bytes>=bytes;
     return 0;
 }
 static void drop(uint32_t i){OK(aios_memory_free(b.memory,me,items[i].id));items[i]=items[--count];}
@@ -45,7 +45,7 @@ static void observe(void) {
 }
 static void begin(void) {
     while(count)drop(count-1);
-    seed=88172645463325252u;refused_space=refused_scattered=attempts=first_payload=0;
+    seed=88172645463325252u;refused_scattered=attempts=first_payload=0;
     external=probes=0;memset(fit,0,sizeof(fit));
     MUST(stats().largest_free_bytes==ARENA);
 }
@@ -102,7 +102,7 @@ static void generations(const char *name) {
 static void adversarial(const char *name,size_t small,unsigned keep) {
     begin();
     while(count<BLOCKS-1 && take(small,count%keep?1:2));
-    refused_space=refused_scattered=first_payload=0;
+    refused_scattered=first_payload=0;
     for(uint32_t k=0;k<count;)if(items[k].until==1)drop(k);else k++;
     observe();
     for(int i=0;i<64;i++)(void)take(65536,3);
@@ -111,8 +111,8 @@ static void adversarial(const char *name,size_t small,unsigned keep) {
 /* The same, but the blocks that stay were allocated among larger ones. */
 static void scattered(const char *name) {
     begin();
-    for(int i=0;take(8192,1);i++)(void)take(64,2);
-    refused_space=refused_scattered=first_payload=0;
+    while(take(8192,1))(void)take(64,2);
+    refused_scattered=first_payload=0;
     for(uint32_t k=0;k<count;)if(items[k].until==1)drop(k);else k++;
     observe();
     for(int i=0;i<200;i++)(void)take(65536,3);

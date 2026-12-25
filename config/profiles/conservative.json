@@ -1,0 +1,22 @@
+{
+  "$schema": "../schemas/runtime.schema.json",
+  "format": 1,
+  "name": "conservative",
+  "description": "In the background and unnoticed: one lane, no looking for work, rare measurements, memory given back after a second.",
+  "lanes": 1,
+  "contexts": 32,
+  "queue": {"ready": 128, "deferrable": 32, "completions": 64},
+  "objects": {"resources": 64, "references": 256, "ports": 32},
+  "memory": {
+    "arena_mib": 16, "cap_mib": 64, "host_reserve_mib": 512,
+    "scratch_kib": 64, "context_kib": 64,
+    "warning_available_mib": 1024, "critical_available_mib": 512, "trim_after_ms": 1000
+  },
+  "cpu": {"reserved_cores": 1, "cores_per_lane": 0.5},
+  "execution": {"spin_us": 0},
+  "sampling": {
+    "interval_ms": 1000, "validity_ms": 4000, "recovery_samples": 3,
+    "idle_interval_ms": 2000, "watch_ms": 20, "pressure_events": true
+  },
+  "diagnostics": true
+}

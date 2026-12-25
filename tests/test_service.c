@@ -64,8 +64,8 @@ static void profiles(void) {
     n.size=8;CHECK(aios_profile_parse_tuned(all,strlen(all),&p,&n,e,sizeof(e))==AIOS_INVALID);
     aios_instance *none=(aios_instance*)1;
     CHECK(aios_instance_open_tuned(&p,&n,&none)==AIOS_INVALID && !none);
-    static const char *const shipped[]={"live","workstation"};
-    for(int i=0;i<2;i++) {
+    static const char *const shipped[]={"live","workstation","balanced","high-throughput","low-latency","conservative"};
+    for(int i=0;i<6;i++) {
         char path[400];(void)snprintf(path,sizeof(path),"%s/config/profiles/%s.json",AIOS_SOURCE_DIR,shipped[i]);
         aios_profile_defaults(&p);CHECK(aios_profile_load(path,&p,e,sizeof(e))==AIOS_OK && !strcmp(p.name,shipped[i]));
     }

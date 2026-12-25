@@ -22,20 +22,23 @@ esac
 [ "$total" -ge 15 ] && [ "$total" -le 604800 ] || { echo "between 15 seconds and 7 days" >&2; exit 2; }
 build=${AIOS_SOAK_BUILD:-$root/build-soak}; out=${2:-$build/results}
 mkdir -p "$out"; rm -f "$out"/{release,asan,tsan}.{json,log} "$out/summary.json"
-child=; trap '[ -z "$child" ] || kill "$child" 2>/dev/null || true' EXIT
-trap 'exit 130' INT TERM
+child=; stopped=0
+trap 'stopped=1; [ -z "$child" ] || kill "$child" 2>/dev/null || true' INT TERM      # it ends in order
 common=(-S "$root" -DBUILD_TESTING=ON)
 cmake "${common[@]}" -B "$build/release" -DCMAKE_BUILD_TYPE=Release >"$out/build.log"
 cmake "${common[@]}" -B "$build/asan" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all" >>"$out/build.log"
 cmake "${common[@]}" -B "$build/tsan" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-O1 -g -fsanitize=thread" >>"$out/build.log"
-for arm in release asan tsan; do cmake --build "$build/$arm" --target aios_soak --parallel >>"$out/build.log" 2>&1 || { tail -20 "$out/build.log" >&2; exit 1; }; done
+for arm in release asan tsan; do [ $stopped = 0 ] || exit 130; cmake --build "$build/$arm" --target aios_soak --parallel >>"$out/build.log" 2>&1 || { tail -20 "$out/build.log" >&2; exit 1; }; done
 status=0; began=$(date -u +%FT%TZ)
 for arm in release asan tsan; do
     seconds=$((total / 5)); [ $arm != release ] || seconds=$((total * 3 / 5))
     timeout --kill-after=30 $((seconds + 600)) "$build/$arm/aios_soak" seconds $seconds operations 100000000000 \
         contexts 256 seed "${AIOS_SOAK_SEED:-1}" report "$out/$arm.json" >"$out/$arm.log" 2>&1 & child=$!
-    wait $child && result=PASS || { result=FAIL; status=1; }
+    wait $child && result=PASS || result=FAIL
+    if [ $stopped = 1 ]; then wait $child && result=INTERRUPTED || result=FAIL; fi     # the first wait ended with the signal
+    [ $result = PASS ] || status=1
     child=; echo "$arm $result $(tail -1 "$out/$arm.log")" | tee -a "$out/arms"
+    [ $stopped = 0 ] || break
 done
 {
     printf '{"began": "%s", "ended": "%s", "planned_seconds": %s,\n' "$began" "$(date -u +%FT%TZ)" "$total"

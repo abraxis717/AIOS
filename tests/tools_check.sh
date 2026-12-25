@@ -111,6 +111,40 @@ if [ "$(id -u)" = 0 ]; then
     expect 0 'Deleted' "$p" forget documents <<<"documents"
     [ ! -e "$work/persist/documents/letter" ] && [ -d "$work/persist/documents" ] && [ -e "$work/persist/aios-persist/settings.on" ]; n=$((n+1))
 fi
+# --- a computer to qualify: the made-up machine, started from the stick
+q=$tools/aios-qualify
+mkdir -p "$m"/{etc,run/archiso,proc/bus/input} "$m"/sys/firmware/efi/efivars "$m"/sys/class/dmi/id "$m"/sys/class/net/{eth0,wlan0}/device "$m"/sys/class/net/wlan0/wireless "$m"/sys/class/drm/{card0/device,card0-HDMI-A-1,card0-DP-1}
+echo none >"$m/virtual"; echo 'PRETTY_NAME="Made-up Linux"' >"$m/etc/os-release"
+printf '\6\0\0\0\0' >"$m/sys/firmware/efi/efivars/SecureBoot-x"; echo Maker >"$m/sys/class/dmi/id/sys_vendor"; echo Secret-Serial >"$m/sys/class/dmi/id/product_serial"
+printf 'processor\t: 0\nmodel name\t: Some Processor\nprocessor\t: 1\nmodel name\t: Some Processor\n' >"$m/proc/cpuinfo"; echo 'MemTotal: 1024 kB' >"$m/proc/meminfo"
+echo 0x8086 >"$m/sys/class/drm/card0/device/vendor"; echo 0x1234 >"$m/sys/class/drm/card0/device/device"; mkdir -p "$m/drivers/i915" "$m/drivers/iwlwifi"
+ln -s "$m/drivers/i915" "$m/sys/class/drm/card0/device/driver"; ln -s "$m/drivers/iwlwifi" "$m/sys/class/net/wlan0/device/driver"; echo up >"$m/sys/class/net/wlan0/operstate"; echo 00:11:22:33:44:55 >"$m/sys/class/net/wlan0/address"
+echo connected >"$m/sys/class/drm/card0-HDMI-A-1/status"; echo 1920x1080 >"$m/sys/class/drm/card0-HDMI-A-1/modes"; echo disconnected >"$m/sys/class/drm/card0-DP-1/status"
+for b in sda sdi; do echo '9 0 99 1 0 0 0 0 0 0 0' >"$m/sys/class/block/$b/stat"; done
+echo '22 21 8:17 / /run/archiso/bootmnt ro - iso9660 /dev/sdb1 ro' >"$m/proc/self/mountinfo"
+export AIOS_QUALIFY_ROOT=$m
+printf '#!/bin/sh\ntrap "echo interrupted; exit 0" TERM\n[ "$2" != 99 ] || { sleep 20 & wait; }\nwhile [ $# -gt 1 ]; do [ "$1" != report ] || echo "{\\"operations\\": 5, \\"checks\\": 7}" >"$2"; shift; done\n' >"$work/soak"; chmod +x "$work/soak"; export AIOS_SOAK=$work/soak
+expect 0 '^STATUS=NOTHING_FAILED' "$q" --soak 1 --answer SOUND=PASS --output "$work/q1"
+receipt() { expect 0 "^$1\$" cat "$work/$2/receipt.txt"; }
+for l in 'MACHINE=PHYSICAL' 'FIRMWARE=UEFI' 'SECURE_BOOT=DISABLED' 'LIVE_SYSTEM=true, started from USB' 'PHYSICAL_USB_BOOT=PASS' 'PROCESSOR=Some Processor, 2 logical' 'MEMORY_BYTES=1048576' \
+    'GRAPHICS=0x8086:0x1234 i915' 'DISPLAYS=HDMI-A-1 1920x1080' 'WIRED=no driver not connected' 'WIRELESS=iwlwifi connected' 'INTERNAL_DISKS=2' 'INTERNAL_SECTORS_WRITTEN_SINCE_START=0' \
+    'INTERNAL_DISK_CONSERVATION=PASS' 'RUNTIME_SOAK=PASS' 'RUNTIME_SOAK_OPERATIONS=5' 'SEEN_SOUND=PASS' 'SEEN_PICTURE=NOT_TESTED' 'PRODUCTION_QUALIFIED=false'; do receipt "$l" q1; done
+! grep -E "Secret|00:11:22|$(hostname 2>/dev/null || uname -n)" "$work/q1/receipt.txt"; n=$((n+1))      # nothing that tells one computer from another
+expect 2 'not empty' "$q" --soak none --output "$work/q1"
+# Something was written to an internal disk; a person saw no picture; it was no real computer.
+echo '9 0 99 1 0 0 8 0 0 0 0' >"$m/sys/class/block/sda/stat"; echo kvm >"$m/virtual"
+printf 'y\nn\n' >"$work/answers"
+expect 1 '^STATUS=FAILURES' "$q" --soak none --ask --output "$work/q2" <"$work/answers"
+for l in 'MACHINE=VIRTUAL \(kvm\)' 'PHYSICAL_USB_BOOT=NOT_TESTED' 'INTERNAL_DISK_CONSERVATION=FAIL' 'RUNTIME_SOAK=NOT_TESTED' 'SEEN_BOOT_MENU=PASS' 'SEEN_PICTURE=FAIL' 'SEEN_SOUND=NOT_TESTED' 'NOTE=not a physical.*'; do receipt "$l" q2; done
+expect 2 'unknown point' "$q" --answer LUCK=PASS
+expect 2 'PASS or FAIL' "$q" --answer SOUND=MAYBE
+expect 2 'at most 7 days' "$q" --soak 700000
+cp "$m/sys/class/block/sdi/stat" "$m/sys/class/block/sda/stat"
+"$q" --soak 99 --output "$work/q3" >/dev/null 2>&1 & job=$!
+for _ in $(seq 100); do [ ! -e "$work/q3/soak.log" ] || break; sleep 0.1; done; sleep 0.5
+kill "$job"; wait "$job"; receipt 'RUNTIME_SOAK=INTERRUPTED' q3
+expect 0 'interrupted' cat "$work/q3/soak.log"
+unset AIOS_QUALIFY_ROOT AIOS_SOAK
 # --- limits
 r=$tools/aios-run
 expect 0 'MemoryMax=512M -p MemorySwapMax=0 -p CPUQuota=150% -p TasksMax=20 -- ls -l' "$r" --show --memory 512M --cpus 1.5 --processes 20 ls -l

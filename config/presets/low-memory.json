@@ -1,0 +1,10 @@
+{
+  "description": "For computers with little memory: the X server draws without OpenGL, measurements are rarer, the chat keeps less.",
+  "desktop": {
+    "display": {"acceleration": false},
+    "telemetry": {"interval_ms": 5000}
+  },
+  "chat": {
+    "transcript": {"max_messages": 100}
+  }
+}

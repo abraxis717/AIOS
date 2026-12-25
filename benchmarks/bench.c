@@ -211,13 +211,13 @@ static void throughput(uint32_t lanes,uint64_t length,const char *name) {
 /* A producer and the workers at the same time. */
 static void stream(uint32_t lanes,uint64_t spin,const char *name) {
     execute_open(lanes,1024,0);OK(aios_pool_set_spin(b.pool,spin));
-    aios_task_id id;uint64_t full=0;
+    aios_task_id id;
     enum {TASKS=400000};
     uint64_t c=cpu_ns(),t=ns();
     for(uint32_t i=0;i<TASKS;) {
         aios_task k=task(i,nothing);
         int rc=aios_pool_submit(b.pool,&k,&id);
-        if(rc==AIOS_BUSY){full++;sched_yield();continue;}
+        if(rc==AIOS_BUSY){sched_yield();continue;}
         OK(rc);i++;
     }
     OK(aios_pool_wait_idle(b.pool,AIOS_WAIT_FOREVER));

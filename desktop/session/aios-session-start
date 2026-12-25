@@ -9,5 +9,8 @@ factory=(); [ "${1:-}" != --factory ] || { factory=(--factory); shift; }
 if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
     echo "XDG_RUNTIME_DIR is not set: log in through systemd-logind." >&2; exit 1
 fi
+if [ ${#factory[@]} = 0 ] && [ "$(aios-config show desktop display.acceleration 2>/dev/null)" = false ]; then
+    set -- -config aios-unaccelerated.conf "$@"      # looked for in /etc/X11
+fi
 terminal=${XDG_VTNR:-$(fgconsole 2>/dev/null || echo 1)}
 exec xinit /usr/bin/aios-session "${factory[@]}" -- /usr/bin/X ":$((terminal - 1))" "vt$terminal" -keeptty -nolisten tcp "$@"
