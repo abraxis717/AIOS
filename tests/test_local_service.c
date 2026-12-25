@@ -459,7 +459,7 @@ static void by_hand(void) {
     /* Byte by byte. */
     fd=greeted();wire_put_head(m,&(wire_head){4,WIRE_CALL,1,ECHO,0});
     for(int i=0;i<WIRE_HEAD;i++){put(fd,m+i,1);if(i%5==0)rig_nap();}
-    for(int i=0;i<4;i++){put(fd,"wxyz"+i,1);rig_nap();}
+    for(int i=0;i<4;i++){put(fd,&"wxyz"[i],1);rig_nap();}
     CHECK(get(fd,&h,d)==WIRE_PIECE && h.bytes==4 && !memcmp(d,"wxyz",4) && get(fd,&h,d)==WIRE_END);
     /* Gone within a message. */
     wire_put_head(m,&(wire_head){100,WIRE_CALL,2,ECHO,0});put(fd,m,sizeof(m));put(fd,"half",4);(void)close(fd);
