@@ -42,7 +42,7 @@ int aios_profile_load(const char *path,aios_profile *,char *error,size_t error_s
 typedef struct {
     uint32_t size;                     /* sizeof(aios_tuning); set by the defaults */
     uint32_t pressure_events;          /* 1: listen to the kernel's memory stalls, if it offers that */
-    uint64_t spin_ns;                  /* aios_pool_set_spin; 0: a worker without work sleeps at once */
+    uint64_t spin_ns;                  /* aios_pool_set_spin, and aios_async_set_spin of parts.async; 0: sleep at once */
     uint64_t idle_interval_ns;         /* between samples while nothing executes; 0: as usual */
     uint64_t watch_ns;                 /* shortest time between looks at available memory; 0: none */
     uint64_t trim_after_ns;            /* without allocations, until free pages go back; 0: never */

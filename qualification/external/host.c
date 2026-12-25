@@ -60,6 +60,7 @@ void host_open(host *h,const host_options *o) {
     /* As aios_instance_open does it. */
     OK(aios_pool_set_lock(h->pool,aios_posix_lock_briefly));OK(aios_pool_set_spin(h->pool,20000));
     OK(aios_async_create(&h->threads,&(aios_async_config){.capacity=o->requests},h->pool,&h->async));
+    OK(aios_async_set_spin(h->async,20000));
     OK(aios_control_create(&h->threads,&(aios_control_config){.interval_ns=20*MS,.sample=declare,.source=h},h->fms,&h->control));
     OK(aios_control_listen(h->control,&(aios_control_listener_config){reclaim,changed,h},&h->listener));
     AWAIT(atomic_load(&h->changes));

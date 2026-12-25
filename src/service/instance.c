@@ -111,6 +111,7 @@ int aios_instance_open_tuned(const aios_profile *c,const aios_tuning *t,aios_ins
     TRY(aios_pool_set_lock(p->pool,aios_posix_lock_briefly));
     TRY(aios_pool_set_spin(p->pool,t->spin_ns));
     TRY(aios_async_create(p->threads,&(aios_async_config){.capacity=c->async_capacity},p->pool,&p->async));
+    TRY(aios_async_set_spin(p->async,t->spin_ns));
     aios_host_config h;memset(&h,0,sizeof(h));
     h.validity_ns=c->sample_validity_ns;h.min_window_ns=UINT64_C(90000000);
     TRY(aios_host_sampler_create(p->platform,&h,&i->sampler));

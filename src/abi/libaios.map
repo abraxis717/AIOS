@@ -164,6 +164,7 @@ global:
 AIOS_1.2 {
 global:
     aios_async_end_context;
+    aios_async_set_spin;
     aios_call_answer;
     aios_call_describe;
     aios_call_piece_bytes;

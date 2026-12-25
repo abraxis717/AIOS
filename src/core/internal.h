@@ -1,6 +1,7 @@
 /* Core-private declarations. Not part of the public ABI. */
 #ifndef AIOS_CORE_INTERNAL_H
 #define AIOS_CORE_INTERNAL_H
+#include <stdatomic.h>
 #include "aios/api.h"
 #include "aios/async.h"
 #include "aios/control.h"
@@ -124,6 +125,15 @@ int aios_authority_exchange(aios_authority *,const aios_ticket *old,uint32_t ope
                             uint32_t requested,aios_ticket *,uint64_t *lane_generation);
 /* Caller holds the authority lock. Lanes the publication allows; ignores expiry. */
 uint32_t aios_authority_open_lanes_locked(const aios_authority *);
+/* Looks before it sleeps, for a thread that has run out of work: watches the bell without
+   any lock for up to limit nanoseconds. 1: it rang. misses and skips are kept under the lock
+   of whoever uses this: after the first look in vain in a row the next is still tried, then
+   every third, seventh, up to one in 127, so that waiting for what comes too rarely costs
+   next to nothing. */
+typedef struct {uint32_t misses,skips;} aios_looking;
+int aios_bell_watch(const aios_platform *,const atomic_uint *bell,unsigned old,uint64_t limit);
+int aios_looking_due(aios_looking *);
+void aios_looking_done(aios_looking *,int heard);
 /* Caller holds the authority lock. Capacity may have changed. */
 void aios_pool_notify_locked(aios_pool *,uint32_t open_lanes);
 

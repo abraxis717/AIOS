@@ -90,6 +90,12 @@ int aios_async_take(aios_async *,aios_completion *,uint32_t max,uint64_t timeout
 /* Waits for one request and takes its completion. AIOS_STALE: somebody else did. */
 int aios_async_wait(aios_async *,aios_request,uint64_t timeout_ns,aios_completion *);
 
+/* As aios_pool_set_spin, for the other end: take and wait look for up to max_ns for a
+ * completion before they sleep, one caller at a time. That spares a worker waking the
+ * application after every short callback, and the application being woken. 0, the
+ * default, turns it off; the largest value is AIOS_POOL_SPIN_MAX. */
+int aios_async_set_spin(aios_async *,uint64_t max_ns);
+
 typedef struct {
     /* submitted = accepted + refused; accepted = completed + failed + cancelled +
        pending; completed + failed + cancelled = taken + ready. */
