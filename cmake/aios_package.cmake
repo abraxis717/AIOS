@@ -89,9 +89,16 @@ if(BUILD_TESTING)
       else()
         set(preload tsan)
       endif()
-      execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=lib${preload}.so
-        OUTPUT_VARIABLE preload OUTPUT_STRIP_TRAILING_WHITESPACE)
-      set_tests_properties(python PROPERTIES ENVIRONMENT "LD_PRELOAD=${preload};ASAN_OPTIONS=detect_leaks=0")
+      # Clang has its own under a name of its own; it answers with GCC's as well, which
+      # lacks what Clang calls. A name without a directory means that there is none.
+      foreach(name clang_rt.${preload}-${CMAKE_SYSTEM_PROCESSOR} clang_rt.${preload} ${preload})
+        execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=lib${name}.so
+          OUTPUT_VARIABLE runtime OUTPUT_STRIP_TRAILING_WHITESPACE)
+        if(IS_ABSOLUTE "${runtime}")
+          break()
+        endif()
+      endforeach()
+      set_tests_properties(python PROPERTIES ENVIRONMENT "LD_PRELOAD=${runtime};ASAN_OPTIONS=detect_leaks=0")
     endif()
   endif()
   add_test(NAME tools COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools_check.sh ${CMAKE_CURRENT_BINARY_DIR}/tools_test)

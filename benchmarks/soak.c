@@ -506,7 +506,9 @@ int main(int argc,char **argv) {
         fputs("soak [seconds N] [operations N] [contexts N] [lanes N] [drivers N] [seed N] [report FILE]\n",stderr);return 2;
     }
     pthread_t first;MUST(pthread_create(&first,NULL,nothing,NULL)==0 && pthread_join(first,NULL)==0);   /* tools add theirs now */
-    strangers=threads()-1;
+    /* The kernel may count a thread that was joined a moment longer. */
+    strangers=UINT32_MAX;
+    for(int i=0;i<100;i++){uint32_t here=threads()-1;if(here<strangers)strangers=here;pause_ns(1000000);}
     (void)signal(SIGINT,stop);(void)signal(SIGTERM,stop);
     static uint64_t rss[4096];size_t n=0;uint64_t began=ns(),end=began+o.seconds*1000000000u,cpu=cpu_ns();uint64_t every=1;
     static const struct {int weather;uint32_t ms;int zero;} day[]={
