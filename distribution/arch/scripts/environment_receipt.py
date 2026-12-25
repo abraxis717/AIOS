@@ -6,7 +6,7 @@ Nothing is entered by hand. A stage without a log is NOT_RUN and makes the whole
 import hashlib, json, pathlib, platform, re, subprocess, sys
 
 out, receipt = map(pathlib.Path, sys.argv[1:3])
-stages = 'packages package_check desktop image image-check qemu image-core image-core-check qemu-core'.split()
+stages = 'packages package_check desktop desktop_soak image image-check qemu image-core image-core-check qemu-core'.split()
 
 
 def digest(path):
@@ -38,8 +38,9 @@ for name in stages:
     good = status and status[1] == '0' and all(s['result'] == 'PASS' for s in suites)
     arms.append({'name': name, 'result': 'PASS' if good else 'FAIL', 'exit': int(status[1]) if status else None,
                  'assertions': sum(s['assertions'] for s in suites), 'suites': suites, 'scenarios': scenarios, 'log_sha256': digest(log)})
-    if ctest := re.search(r'(\d+)% tests passed, (\d+) tests failed out of (\d+)', text):
-        arms[-1]['runtime_ctest'] = {'failed': int(ctest[2]), 'total': int(ctest[3])}
+    # The runtime's tests, then those of the desktop. CMake 4.5 names failures only if there are any.
+    if ctest := re.findall(r'(\d+)% tests passed(?:, (\d+) tests failed)? out of (\d+)', text):
+        arms[-1]['ctest'] = [{'failed': int(failed or 0), 'total': int(of)} for _, failed, of in ctest]
     total += arms[-1]['assertions']
 results = {a['result'] for a in arms}
 status = 'FAIL' if 'FAIL' in results else 'PARTIAL' if 'NOT_RUN' in results else 'PASS'
@@ -48,7 +49,7 @@ for name in ('image', 'image-core'):
     if build := load(name + '/build.json'):
         images[build['profile']] = {k: build.get(k) for k in ('image', 'image_bytes', 'image_sha256', 'packages', 'installed_bytes', 'files_bytes', 'builder', 'package_source', 'snapshot', 'build_seconds')} | {
             'manifests_sha256': {f: digest(out / name / f) for f in ('build.json', 'packages.txt', 'dependencies.txt', 'SHA256SUMS') if (out / name / f).exists()}}
-measured = {'desktop_on_virtual_display': load('desktop/measurements.json'), 'virtual_machines': load('qemu/measurements.json'), 'virtual_machines_core': load('qemu-core/measurements.json'), 'runtime_idle': load('packages/runtime-idle.json')}
+measured = {'desktop_on_virtual_display': load('desktop/measurements.json'), 'virtual_machines': load('qemu/measurements.json'), 'virtual_machines_core': load('qemu-core/measurements.json'), 'desktop_soak': load('desktop-soak/soak.json'), 'runtime_idle': load('packages/runtime-idle.json')}
 distribution = 'unknown'
 for l in open('/etc/os-release'):
     if l.startswith('PRETTY_NAME='):

@@ -11,30 +11,38 @@ usr/lib/firmware/ath10k/WCN3990/*
 usr/lib/firmware/ath11k/WCN6750/*
 usr/lib/firmware/ath11k/IPQ*
 usr/lib/firmware/ath12k/IPQ*
-# iwlwifi takes the versions of a range that is compiled in (UCODE_API_MIN, UCODE_CORE_MIN
-# in drivers/net/wireless/intel/iwlwifi/cfg). Since Linux 7.3 these are below it.
-usr/lib/firmware/intel/iwlwifi/iwlwifi-Qu*-50.ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-Qu*-59.ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-Qu*-66.ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-Qu*-7[0-6].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-cc-*-50.ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-cc-*-59.ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-cc-*-66.ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-cc-*-7[0-6].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-so-*-[67][0-9].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-so-*-8[0-8].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-ty-*-[5-7][0-9].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-ty-*-8[0-8].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-ma-*-[67][0-9].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-ma-*-8[0-8].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-gl-*-[89][0-9].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-gl-*-10[01].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-gl-*-c10[01].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-bz-*-[89][0-9].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-bz-*-10[01].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-bz-*-c10[01].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-sc*-[89][0-9].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-sc*-10[01].ucode*
-usr/lib/firmware/intel/iwlwifi/iwlwifi-sc*-c10[01].ucode*
-# nouveau takes the newest version of NVIDIA's firmware that is there, 570.144.
-usr/lib/firmware/nvidia/*/gsp/*-535.113.01.bin*
+# iwlwifi asks for the newest version that it knows, then for older ones. The newest differs
+# with the radio (drivers/net/wireless/intel/iwlwifi/cfg/rf-*.c): 100 for gf and hr, c107 for
+# fm and wh. Those are kept, and these are older. The same names are there a second time, as
+# links in the directory above.
+usr/lib/firmware/*iwlwifi-Qu*-50.ucode*
+usr/lib/firmware/*iwlwifi-Qu*-59.ucode*
+usr/lib/firmware/*iwlwifi-Qu*-66.ucode*
+usr/lib/firmware/*iwlwifi-Qu*-7[0-6].ucode*
+usr/lib/firmware/*iwlwifi-cc-*-50.ucode*
+usr/lib/firmware/*iwlwifi-cc-*-59.ucode*
+usr/lib/firmware/*iwlwifi-cc-*-66.ucode*
+usr/lib/firmware/*iwlwifi-cc-*-7[0-6].ucode*
+usr/lib/firmware/*iwlwifi-so-*-[67][0-9].ucode*
+usr/lib/firmware/*iwlwifi-so-*-8[0-8].ucode*
+usr/lib/firmware/*iwlwifi-ty-*-[5-7][0-9].ucode*
+usr/lib/firmware/*iwlwifi-ty-*-8[0-8].ucode*
+usr/lib/firmware/*iwlwifi-ma-*-[67][0-9].ucode*
+usr/lib/firmware/*iwlwifi-ma-*-8[0-8].ucode*
+usr/lib/firmware/*iwlwifi-gl-*-[89][0-9].ucode*
+usr/lib/firmware/*iwlwifi-gl-*-10[01].ucode*
+usr/lib/firmware/*iwlwifi-gl-*-c10[01].ucode*
+usr/lib/firmware/*iwlwifi-bz-*-[89][0-9].ucode*
+usr/lib/firmware/*iwlwifi-bz-*-fm-*-10[01].ucode*
+usr/lib/firmware/*iwlwifi-bz-*-c10[01].ucode*
+usr/lib/firmware/*iwlwifi-sc*-[89][0-9].ucode*
+usr/lib/firmware/*iwlwifi-sc*-wh-*-10[01].ucode*
+usr/lib/firmware/*iwlwifi-sc*-c10[01].ucode*
+# nouveau takes the newest version of NVIDIA's firmware that is there, 570.144. Not the
+# bootloader of 535.113.01: for some cards that of 570.144 is a link to it.
+usr/lib/firmware/nvidia/*/gsp/gsp-535.113.01.bin*
+usr/lib/firmware/nvidia/*/gsp/booter_load-535.113.01.bin*
+usr/lib/firmware/nvidia/*/gsp/booter_unload-535.113.01.bin*
+# Notices about the terms of a license stay, also of firmware that is left out: others
+# are links to them.
+!usr/lib/firmware/*otice*

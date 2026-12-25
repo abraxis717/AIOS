@@ -3,16 +3,19 @@
 # with a made-up service, recovery, scale factors. Needs the packages (packages.sh).
 #
 #   desktop_check.sh [--only NAME,...] [--jobs N]     see desktop/tests/session.py
+#   desktop_check.sh --soak SECONDS                   see desktop/tests/soak.py
 #
-# Pictures and measurements are in $AIOS_OUT_DIR/desktop afterwards.
+# The soak uses one session and the runtime together, over and over. Pictures and
+# measurements are in $AIOS_OUT_DIR/desktop, or desktop-soak, afterwards.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 if [ "${AIOS_INSIDE:-}" != 1 ]; then exec "$here/builder.sh" run env AIOS_INSIDE=1 bash /aios/distribution/arch/scripts/desktop_check.sh "$@"; fi
 . /aios/distribution/arch/scripts/root.sh
-root=/build/stage/desktop
+soak=; [ "${1:-}" != --soak ] || { soak=${2:-}; [[ "$soak" =~ ^[1-9][0-9]{0,5}$ ]] || { echo "--soak needs a number of seconds" >&2; exit 2; }; }
+root=/build/stage/desktop${soak:+-soak}
 # Two small programs that only the test needs: one takes pictures, one is a window.
-cmake -S /aios/desktop -B /build/desktop-helpers -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON >/dev/null
-cmake --build /build/desktop-helpers --target grab window >/dev/null
+cmake -S /aios/desktop -B "/build/desktop-helpers${soak:+-soak}" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON >/dev/null
+cmake --build "/build/desktop-helpers${soak:+-soak}" --target grab window >/dev/null
 new_root "$root" base python xorg-server-xvfb xorg-xprop xorg-xwininfo xdotool xterm qt6-base
 trap 'leave_root "$root"' EXIT
 enter_root "$root"
@@ -22,10 +25,15 @@ packages=(); for name in aios-runtime aios-tools aios-fvwm3 aios-desktop; do
 pacman --root "$root" --cachedir /var/cache/pacman/pkg -U --noconfirm --noprogressbar "${packages[@]}" >/tmp/install.log 2>&1 || { tail -20 /tmp/install.log >&2; exit 1; }
 useradd --root "$root" -m -u 1000 tester
 install -d -o 1000 -g 1000 "$root/work" "$root/work/shots" "$root/work/helpers"
-cp /build/desktop-helpers/{grab,window} "$root/work/helpers/"
-cp /aios/desktop/tests/session.py "$root/work/"; mount -t tmpfs -o mode=1777 tmpfs "$root/tmp"
+cp "/build/desktop-helpers${soak:+-soak}"/{grab,window} "$root/work/helpers/"
+cp /aios/desktop/tests/{session,footprint,soak}.py "$root/work/"; mount -t tmpfs -o mode=1777 tmpfs "$root/tmp"
 status=0
-in_root "$root" runuser -u tester -- env HOME=/home/tester LANG=C.UTF-8 python3 /work/session.py /work/shots --helpers /work/helpers "$@" || status=$?
+as_tester() { in_root "$root" runuser -u tester -- env HOME=/home/tester LANG=C.UTF-8 PYTHONUNBUFFERED=1 python3 -B "$@"; }
+if [ -n "$soak" ]; then
+    as_tester /work/soak.py /work/shots/soak.json --helpers /work/helpers --seconds "$soak" --runtime /usr/lib/aios/aios-soak || status=$?
+else
+    as_tester /work/session.py /work/shots --helpers /work/helpers "$@" || status=$?
+fi
 umount "$root/tmp"
-mkdir -p /out/desktop; cp "$root"/work/shots/* /out/desktop/
+results=/out/desktop${soak:+-soak}; mkdir -p "$results"; cp "$root"/work/shots/* "$results/"
 exit $status

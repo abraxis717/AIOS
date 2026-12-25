@@ -15,7 +15,7 @@ head=$(git -C "$repo" rev-parse HEAD)
 source_is "$head" || { echo "qualify: commit first; the source must be a commit" >&2; exit 1; }
 results=$out/results
 # Nothing of an earlier run may pass for this one.
-for d in "$results" "$out/desktop" "$out"/{qemu,image}{,-core}; do mkdir -p "$d"; find "$d" -maxdepth 1 -type f -delete; done
+for d in "$results" "$out"/desktop{,-soak} "$out"/{qemu,image}{,-core}; do mkdir -p "$d"; find "$d" -maxdepth 1 -type f -delete; done
 bad=0
 stage() {   # NAME COMMAND...
     local name=$1 status; shift
@@ -29,6 +29,7 @@ stage packages "$here/packages.sh" || bad=1
 stage package_check inside bash /aios/distribution/arch/scripts/package_check.sh & one=$!
 stage desktop "$here/desktop_check.sh" & two=$!
 wait $one || bad=1; wait $two || bad=1
+stage desktop_soak "$here/desktop_check.sh" --soak 120 || bad=1
 if [ $image = 1 ]; then
     for profile in desktop core; do
         s=; [ $profile = desktop ] || s=-$profile

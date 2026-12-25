@@ -5,7 +5,7 @@ Inside the builder (make live-image-check). Checksums, both ways to boot, what i
 boot entries and in the root filesystem, that nothing of the builder is in there, and
 that no file was left out which the image could use.
 """
-import fnmatch, hashlib, json, pathlib, posixpath, re, subprocess, sys, tempfile
+import collections, hashlib, json, pathlib, posixpath, re, subprocess, sys, tempfile
 
 directory = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/out/image')
 build = json.loads((directory / 'build.json').read_text())
@@ -71,6 +71,8 @@ with tempfile.TemporaryDirectory(dir='/build') as t:
     subprocess.run(['unsquashfs', '-q', '-n', '-d', t / 'some', image, *(w[1:] for w in wanted)], check=True, capture_output=True)
     text = {w: (t / 'some' / w[1:]).read_text() for w in wanted}
     # What the kernel's modules ask for, and which of it a package had but the image has not.
+    subprocess.run(['unsquashfs', '-q', '-n', '-d', t / 'database', image, 'var/lib/pacman/local'], check=True, capture_output=True)
+    firmware_of_packages = [l.removeprefix('usr/lib/firmware/') for f in (t / 'database').rglob('files') for l in f.read_text().splitlines() if l.startswith('usr/lib/firmware/')]
     subprocess.run(['unsquashfs', '-q', '-n', '-d', t / 'modules', image, 'usr/lib/modules'], check=True, capture_output=True)
     modules = sorted((t / 'modules').rglob('*.ko.zst'))
     asked = set(subprocess.run(['xargs', '-d', '\n', 'modinfo', '-F', 'firmware'], input='\n'.join(map(str, modules)), capture_output=True, text=True).stdout.split('\n')) - {''}
@@ -84,7 +86,7 @@ with tempfile.TemporaryDirectory(dir='/build') as t:
 check(not [l for l in text['/etc/fstab'].splitlines() if l.strip() and not l.startswith('#')], 'fstab is empty')
 check('AUTO -all' in text['/etc/mdadm.conf'], 'no RAID array is assembled by itself')
 check(all(l.split(':')[1] in ('*', '!', '!*', '!!', '') and (l.split(':')[1] or l.startswith('root')) for l in text['/etc/shadow'].splitlines()), 'no account has a password')
-check('uninitialized' in text['/etc/machine-id'], 'every start gets an identity of its own')
+check('uninitialized' in text['/etc/machine-id'] and not {'/etc/nvme/hostid', '/etc/nvme/hostnqn'} & set(files), 'every start gets an identity of its own')
 check(re.search(r'^Server = https://', text['/etc/pacman.d/mirrorlist'], re.M), 'pacman has a mirror')
 masked = 'systemd-repart systemd-boot-update systemd-boot-random-seed systemd-boot-clear-sysfail systemd-bless-boot systemd-efivars-clear systemd-hibernate-clear systemd-pstore systemd-tpm2-setup systemd-tpm2-setup-early systemd-tpm2-clear'.split()
 check(all(files.get(f'/etc/systemd/system/{u}.service', [''] * 4)[3] == '/dev/null' for u in masked), 'services that change this computer are masked')
@@ -97,14 +99,53 @@ for f in ('/usr/bin/aios-session', '/usr/bin/aios-shell', '/usr/lib/qt6/plugins/
 found = [f for f in files if re.search(r'/lib(X11|Qt6\w+|GL|wayland-client|cairo)\.so', f)]
 check(bool(found) == graphical, f'{len(found)} graphical libraries')
 # Firmware: exclude/unreachable names files; some of them, by older names, were asked for once.
-firmware = {re.sub(r'\.(zst|xz)$', '', f.removeprefix('/usr/lib/firmware/')) for f in files if f.startswith('/usr/lib/firmware/')}
-source = pathlib.Path('/aios/distribution/arch/archiso/exclude')
-left_out = [l.strip() for f in ('unreachable', 'optional') for l in (source / f).read_text().splitlines() if l.startswith('usr/lib/firmware/')]
-missed = [a for a in asked if any(fnmatch.fnmatch('usr/lib/firmware/' + a, p) for p in left_out) and 'prestera' not in a]
-newer = [a for a in missed if re.search(r'-535\.113\.01\.bin$', a) and a.replace('535.113.01', '570.144') in firmware]
-check(len(asked) > 2000 and (sorted(missed) == sorted(newer) or not graphical and all('nvidia/' in a for a in missed)), f'of {len(asked)} firmware files that {len(modules)} modules ask for, none was left out without a newer one: {sorted(set(missed) - set(newer))[:3]}')
-dangling = [f for f, v in files.items() if f.startswith('/usr/lib/firmware/') and v[3] and posixpath.normpath(posixpath.join(posixpath.dirname(f), v[3])) not in files]
+def there(path, depth=0):
+    """Whether the kernel would find a file, through links of files and of directories."""
+    at = ''
+    for part in path.split('/')[1:]:
+        at = posixpath.normpath(f'{at}/{part}')
+        found = next((at + e for e in ('', '.zst', '.xz') if at + e in files), None)
+        if not found or depth > 20:
+            return False
+        if link := files[found][3]:
+            return there(posixpath.normpath(posixpath.join(posixpath.dirname(at), link) + path[len(at):]), depth + 1)
+    return True
+
+
+def asks(name):
+    """Of an Intel wireless firmware: the kind of chip and radio, and the version."""
+    m = re.match(r'(?:.*/)?iwlwifi-([A-Za-z0-9]+)-[a-z]\d(?:-([a-z]+\d?)-[a-z]\d)?-(c?\d+)\.ucode$', name)
+    return m and ((m[1], m[2]), m[3])
+
+
+newest = dict(filter(None, map(asks, asked)))
+newest_of_radio = {radio: version for (_, radio), version in newest.items()}
+
+
+def reason(name):
+    """Why a firmware file may be missing. Packages have it, the image has not."""
+    if a := asks(name):                        # its driver takes the newest that it knows
+        version = newest.get(a[0]) or newest_of_radio.get(a[0][1])
+        return version and version != a[1] and there('/usr/lib/firmware/' + name.replace(f'-{a[1]}.ucode', f'-{version}.ucode')) and 'an older version'
+    if name.startswith('nvidia/') and not graphical:
+        return 'graphics'
+    if '-535.113.01.bin' in name:
+        return there('/usr/lib/firmware/' + name.replace('535.113.01', '570.144')) and 'an older version'
+    if name.startswith('mrvl/prestera/'):
+        return kind != 'extended' and 'the chip of a network switch'
+    return name not in asked and 'nothing asks for it'
+
+
+# What the packages of the image have, says pacman's own database in it.
+listed = {re.sub(r'\.(zst|xz)$', '', l) for l in firmware_of_packages if not l.endswith('/')}
+gone = sorted(n for n in listed if f'/usr/lib/firmware/{n}' not in files and not any(f'/usr/lib/firmware/{n}{e}' in files for e in ('.zst', '.xz')))
+why = {n: reason(n) for n in gone}
+check(len(asked) > 2000 and len(listed) > 3000, f'{len(modules)} modules ask for {len(asked)} firmware files; the packages have {len(listed)}')
+check(all(why.values()), f'each of the {len(gone)} left out has a reason: ' + (', '.join(f'{v} {k}' for k, v in sorted(collections.Counter(why.values()).items())) if all(why.values()) else str([n for n, w in why.items() if not w][:5])))
+dangling = [f for f, v in files.items() if f.startswith('/usr/lib/firmware/') and v[3] and not there(f)]
 check(not dangling, f'no firmware link leads nowhere: {dangling[:3]}')
+notices = [f for f in files if f.startswith('/usr/lib/firmware/') and 'notice' in f.lower()]
+check(len(notices) >= 30, f'{len(notices)} notices beside the firmware')
 licenses = [f for f in files if f.startswith('/usr/share/licenses/')]
 check(len(licenses) > 300, f'{len(licenses)} license files and directories are in the image')
 enabled = sorted(f.split('/')[-1] for f in files if re.match(r'/etc/systemd/system/[^/]+\.wants/.', f))

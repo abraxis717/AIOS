@@ -1,5 +1,7 @@
 # Started by hand: builds the live image, looks into it and boots it in QEMU.
-# Takes long and needs much space, so no push or pull request starts it.
+# Takes long and needs much space, so no push or pull request starts it. The image
+# itself is not kept: artifacts of a public repository are public, and the project has no
+# license yet under which it could be distributed. Build it yourself: make live-image.
 name: Live image
 on:
   workflow_dispatch:
@@ -12,10 +14,6 @@ on:
       scenarios:
         description: Scenarios of distribution/arch/scripts/qemu_test.py; empty for all of this image
         default: ""
-      keep_image:
-        description: Keep the image as an artifact for three days
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
@@ -50,7 +48,6 @@ jobs:
           mkdir -p results
           sudo find "$AIOS_BUILD_DIR/out" -maxdepth 1 -name 'qemu*' -exec cp -r {} results/ \; || true
           sudo find "$AIOS_BUILD_DIR"/out/image* -maxdepth 1 -type f ! -name '*.iso' -exec cp {} results/ \; || true
-          [ "${{ inputs.keep_image }}" != true ] || sudo mv "$AIOS_BUILD_DIR"/out/image*/*.iso results/
           sudo chown -R "$(id -u)" results
       - uses: actions/upload-artifact@v4
         if: always()
