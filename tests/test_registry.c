@@ -56,8 +56,34 @@ static void test_failures(void) {
     CHECK(aios_registry_count(r,&n)==AIOS_OK && n==0);
     CHECK(aios_registry_destroy(r)==AIOS_OK);
 }
+/* The lowest free slot is taken, in whatever order the slots became free. */
+static void test_slots(void) {
+    enum {N=200};
+    aios_platform p=test_platform_init(&tp);
+    aios_registry *r=NULL;
+    CHECK(aios_registry_create(&p,N,&r)==AIOS_OK);
+    static aios_drone d[N];static int used[N];
+    uint32_t seed=1,count=0;
+    for(int step=0;step<20000;step++) {
+        seed=seed*1664525u+1013904223u;
+        uint32_t k=(seed>>16)%N,low=0;
+        if(used[k] && (step/1000)%2) {
+            MUST(aios_registry_retire(r,d[k])==AIOS_OK);used[k]=0;count--;continue;
+        }
+        while(low<N && used[low])low++;
+        aios_drone got;int rc=aios_registry_admit(r,N,&got);
+        MUST(rc==(low<N?AIOS_OK:AIOS_REFUSED));
+        if(rc!=AIOS_OK)continue;
+        MUST(got.slot==low && got.generation==d[low].generation+1);
+        d[low]=got;used[low]=1;count++;
+    }
+    uint32_t n=0;
+    CHECK(aios_registry_count(r,&n)==AIOS_OK && n==count);
+    for(uint32_t i=0;i<N;i++)if(used[i])MUST(aios_registry_retire(r,d[i])==AIOS_OK);
+    CHECK(aios_registry_destroy(r)==AIOS_OK);
+}
 int main(void) {
-    test_identity();test_failures();
+    test_identity();test_failures();test_slots();
     SUITE_END("registry");
     return 0;
 }

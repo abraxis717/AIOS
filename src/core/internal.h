@@ -28,6 +28,7 @@ typedef struct {uint32_t generation,pins,holds;int resident,busy,retiring;} aios
 struct aios_registry {
     aios_platform platform;void *mutex;aios_registry_entry *entries;
     uint32_t capacity,count;uint64_t identity;
+    uint32_t low;                 /* no slot below this one can be admitted to */
     aios_admission_counters counters;
     aios_authority *authority;    /* set once by bind; NULL if unbound */
 };
@@ -89,6 +90,9 @@ aios_authority *aios_fms_authority(const aios_fms *);
    AIOS_BUSY if being retired. */
 int aios_registry_pin(aios_registry *,aios_drone);
 void aios_registry_unpin(aios_registry *,aios_drone);
+/* The contexts of n tasks, all or none. */
+int aios_registry_pin_tasks(aios_registry *,const aios_task *,uint32_t n);
+void aios_registry_unpin_tasks(aios_registry *,const aios_task *,uint32_t n);
 int aios_registry_hold(aios_registry *,aios_drone);
 void aios_registry_unhold(aios_registry *,aios_drone);
 /* The same answer, changing nothing. */
@@ -111,6 +115,10 @@ int aios_authority_acquire_clocked(aios_authority *,uint32_t requested,aios_tick
                                    uint64_t *lane_generation);
 /* Retire on behalf of the attached pool, which wakes its own workers. */
 int aios_authority_retire_quiet(aios_authority *,const aios_ticket *,uint32_t operations);
+/* retire_quiet, then acquire_clocked, under one lock. The old ticket is gone
+   whatever the answer, which is that of the acquisition. */
+int aios_authority_exchange(aios_authority *,const aios_ticket *old,uint32_t operations,
+                            uint32_t requested,aios_ticket *,uint64_t *lane_generation);
 /* Caller holds the authority lock. Lanes the publication allows; ignores expiry. */
 uint32_t aios_authority_open_lanes_locked(const aios_authority *);
 /* Caller holds the authority lock. Capacity may have changed. */

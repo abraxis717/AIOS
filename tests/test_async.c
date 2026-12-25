@@ -517,6 +517,29 @@ static void test_spin(void) {
     t.user=&j;CHECK(aios_pool_submit(g.pool,&t,&id)==AIOS_OK);
     rig_finish(&g);rig_shut(&g);
 }
+/* Work that never comes while the worker looks for it is looked for ever less. */
+static void test_spin_backoff(void) {
+    rig g;rig_config c=config(1,1);
+    rig_open(&g,&c);rig_capacity(&g,1);
+    CHECK(aios_pool_set_spin(g.pool,1000)==AIOS_OK);
+    job j=open_job();
+    aios_task t=rig_task(&g,0,job_run,&j);aios_task_id id;
+    aios_pool_direct_stats d;
+    rig_wait_parked(&g);
+    for(int i=0;i<375;i++) {
+        CHECK(aios_pool_submit(g.pool,&t,&id)==AIOS_OK);
+        CHECK(aios_pool_wait(g.pool,id,AIOS_WAIT_FOREVER)==AIOS_OK);
+        rig_wait_parked(&g);
+    }
+    CHECK(aios_pool_get_direct_stats(g.pool,&d)==AIOS_OK);
+    CHECK(d.spins==9 && !d.spin_hits);              /* 1+1+3+7+15+31+63+127+127 */
+    CHECK(aios_pool_set_spin(g.pool,1000)==AIOS_OK);              /* starts afresh */
+    CHECK(aios_pool_submit(g.pool,&t,&id)==AIOS_OK);
+    CHECK(aios_pool_wait(g.pool,id,AIOS_WAIT_FOREVER)==AIOS_OK);
+    rig_wait_parked(&g);
+    CHECK(aios_pool_get_direct_stats(g.pool,&d)==AIOS_OK && d.spins==10);
+    rig_finish(&g);rig_shut(&g);
+}
 int main(void) {
     test_arguments();
     test_completion();
@@ -531,6 +554,7 @@ int main(void) {
     test_parked_tasks();
     test_execute();
     test_spin();
+    test_spin_backoff();
     SUITE_END("async");
     return 0;
 }

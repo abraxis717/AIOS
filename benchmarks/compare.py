@@ -17,7 +17,7 @@ Verdicts, from a bootstrapped 95 % interval of the median ratio (material: 5 %):
 import argparse, json, os, platform, random, re, statistics, subprocess, sys, time
 
 WORKLOADS = """authorize authorize_contended allocate allocate_contended sync sync_contended submit
-throughput1 throughput4 throughput4_1us throughput4_10us stream wake wake_spin wake_sparse idle
+throughput1 throughput4 throughput4_1us throughput4_10us stream stream_spin wake wake_spin wake_sparse ramp idle
 completions communicate publication_contended admission contraction""".split()
 HIGHER_IS_BETTER = (".mops", ".mtasks")
 MATERIAL = 0.05

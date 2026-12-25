@@ -209,8 +209,8 @@ static void throughput(uint32_t lanes,uint64_t length,const char *name) {
     metric(name,"mean_ns",(double)sum/ROUNDS/N);
 }
 /* A producer and the workers at the same time. */
-static void stream(uint32_t lanes) {
-    execute_open(lanes,1024,0);
+static void stream(uint32_t lanes,uint64_t spin,const char *name) {
+    execute_open(lanes,1024,0);OK(aios_pool_set_spin(b.pool,spin));
     aios_task_id id;uint64_t full=0;
     enum {TASKS=400000};
     uint64_t c=cpu_ns(),t=ns();
@@ -222,7 +222,7 @@ static void stream(uint32_t lanes) {
     }
     OK(aios_pool_wait_idle(b.pool,AIOS_WAIT_FOREVER));
     t=ns()-t;c=cpu_ns()-c;
-    cost("stream",TASKS,t,c);metric("stream","mtasks",TASKS*1000.0/(double)t);
+    cost(name,TASKS,t,c);metric(name,"mtasks",TASKS*1000.0/(double)t);
 }
 /* A worker woken by a submission, the gap before it being gap nanoseconds. */
 static void wake(uint32_t lanes,uint64_t gap,uint64_t spin,const char *name) {
@@ -242,6 +242,27 @@ static void wake(uint32_t lanes,uint64_t gap,uint64_t spin,const char *name) {
     distribution(name,v,ROUNDS);
     char call[64];snprintf(call,sizeof(call),"%s_call",name);distribution(call,w,ROUNDS);
     metric(name,"cpu_permille",(double)c*1000.0/(double)t);
+}
+/* As many tasks as lanes, 100 us each, for workers that are all asleep: when has
+   the last one started, and when are all done? */
+static int stamp_and_work(void *user,aios_lane_view *view) {
+    int rc=stamp(user,view);
+    for(uint64_t from=ns();ns()-from<100000;){}
+    return rc;
+}
+static void ramp(uint32_t lanes) {
+    enum {ROUNDS=1500};
+    execute_open(lanes,64,0);
+    for(uint32_t r=0;r<ROUNDS;r++) {
+        aios_task_id id;uint64_t t0=ns(),last=0;
+        for(uint32_t i=0;i<lanes;i++){aios_task k=task(i,stamp_and_work);OK(aios_pool_submit(b.pool,&k,&id));}
+        OK(aios_pool_wait_idle(b.pool,AIOS_WAIT_FOREVER));
+        w[r]=ns()-t0;
+        for(uint32_t i=0;i<lanes;i++)if(started[i]>last)last=started[i];
+        v[r]=last-t0;
+        pause_ns(100000);
+    }
+    distribution("ramp_started",v,ROUNDS);distribution("ramp_done",w,ROUNDS);
 }
 static void idle(void) {
     execute_open(4,64,0);
@@ -398,10 +419,12 @@ int main(int argc,char **argv) {
     else if(!strcmp(k,"throughput4"))throughput(4,0,"throughput_4");
     else if(!strcmp(k,"throughput4_1us"))throughput(4,1000,"throughput_4_1us");
     else if(!strcmp(k,"throughput4_10us"))throughput(4,10000,"throughput_4_10us");
-    else if(!strcmp(k,"stream"))stream(2);
+    else if(!strcmp(k,"stream"))stream(2,0,"stream");
+    else if(!strcmp(k,"stream_spin"))stream(2,20000,"stream_spin");
     else if(!strcmp(k,"wake"))wake(1,200000,0,"wake");
     else if(!strcmp(k,"wake_spin"))wake(1,5000,50000,"wake_spin");
     else if(!strcmp(k,"wake_sparse"))wake(1,1000000,50000,"wake_sparse");
+    else if(!strcmp(k,"ramp"))ramp(3);
     else if(!strcmp(k,"idle"))idle();
     else if(!strcmp(k,"completions"))completions();
     else if(!strcmp(k,"communicate"))communicate();

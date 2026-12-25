@@ -166,11 +166,12 @@ int aios_authority_acquire(aios_authority *a,uint64_t now,uint32_t requested,aio
     else {a->last_now=now;rc=grant_locked(a,requested,out);}
     return finish_acquire(a,rc,out);
 }
-int aios_authority_acquire_clocked(aios_authority *a,uint32_t requested,aios_ticket *out,
-                                   uint64_t *lane_generation) {
+/* Caller holds the lock, which is given back. */
+static int acquire_clocked_locked(aios_authority *a,uint32_t requested,aios_ticket *out,
+                                  uint64_t *lane_generation) {
     memset(out,0,sizeof(*out));*lane_generation=0;
-    int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
     uint64_t now=0;
+    int rc;
     if(a->poisoned)rc=AIOS_INTERNAL;
     else rc=aios_authority_time_locked(a,NULL,&now);
     if(rc==AIOS_OK) {
@@ -179,26 +180,34 @@ int aios_authority_acquire_clocked(aios_authority *a,uint32_t requested,aios_tic
     }
     return finish_acquire(a,rc,out);
 }
+int aios_authority_acquire_clocked(aios_authority *a,uint32_t requested,aios_ticket *out,
+                                   uint64_t *lane_generation) {
+    int rc=aios_authority_lock(a);
+    if(rc!=AIOS_OK){memset(out,0,sizeof(*out));*lane_generation=0;return rc;}
+    return acquire_clocked_locked(a,requested,out,lane_generation);
+}
+/* Caller holds the lock. */
+static int retire_locked(aios_authority *a,const aios_ticket *ticket,uint32_t operations) {
+    const aios_lane_slot *s=resolve_locked(a,ticket);
+    /* A genuine ticket whose report is not genuine stays outstanding. */
+    int rc=!s?AIOS_FOREIGN:operations>ticket->width?AIOS_INVALID:AIOS_OK;
+    if(rc!=AIOS_OK) {
+        if(a->counters.invalid_retirements<UINT64_MAX)a->counters.invalid_retirements++;
+        return rc;
+    }
+    /* Retiring an active ticket never fails on diagnostic arithmetic:
+       retirements <= acquisitions, and operations saturates. */
+    a->counters.retirements++;
+    a->counters.operations=UINT64_MAX-a->counters.operations<operations?
+        UINT64_MAX:a->counters.operations+operations;
+    free_lane_locked(a,ticket->reserved);
+    return AIOS_OK;
+}
 static int retire(aios_authority *a,const aios_ticket *ticket,uint32_t operations,int notify) {
     if(!a || !ticket)return AIOS_INVALID;
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-    const aios_lane_slot *s=resolve_locked(a,ticket);
-    if(!s) {
-        rc=AIOS_FOREIGN;
-        if(a->counters.invalid_retirements<UINT64_MAX)a->counters.invalid_retirements++;
-    } else if(operations>ticket->width) {
-        /* The ticket is genuine but the report is not: it stays outstanding. */
-        rc=AIOS_INVALID;
-        if(a->counters.invalid_retirements<UINT64_MAX)a->counters.invalid_retirements++;
-    } else {
-        /* Retiring an active ticket never fails on diagnostic arithmetic:
-           retirements <= acquisitions, and operations saturates. */
-        a->counters.retirements++;
-        a->counters.operations=UINT64_MAX-a->counters.operations<operations?
-            UINT64_MAX:a->counters.operations+operations;
-        free_lane_locked(a,ticket->reserved);
-        if(notify)notify_locked(a);
-    }
+    rc=retire_locked(a,ticket,operations);
+    if(rc==AIOS_OK && notify)notify_locked(a);
     return aios_authority_unlock(a,rc);
 }
 int aios_authority_retire(aios_authority *a,const aios_ticket *ticket,uint32_t operations) {
@@ -206,6 +215,13 @@ int aios_authority_retire(aios_authority *a,const aios_ticket *ticket,uint32_t o
 }
 int aios_authority_retire_quiet(aios_authority *a,const aios_ticket *ticket,uint32_t operations) {
     return retire(a,ticket,operations,0);
+}
+int aios_authority_exchange(aios_authority *a,const aios_ticket *old,uint32_t operations,
+                            uint32_t requested,aios_ticket *out,uint64_t *lane_generation) {
+    int rc=aios_authority_lock(a);
+    if(rc!=AIOS_OK){memset(out,0,sizeof(*out));*lane_generation=0;return rc;}
+    (void)retire_locked(a,old,operations);
+    return acquire_clocked_locked(a,requested,out,lane_generation);
 }
 int aios_authority_ticket_lane(aios_authority *a,const aios_ticket *ticket,aios_lane *out) {
     if(out)memset(out,0,sizeof(*out));
