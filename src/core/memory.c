@@ -32,7 +32,7 @@ struct aios_memory {
     unsigned char *base;size_t region;
     uint64_t id,next_serial;
     uint64_t growth_until;         /* private blocks may be allocated before then */
-    uint32_t contexts,granted;
+    uint32_t contexts,granted,nodes;
     int trimming;
     aios_extents space;
     aios_extent *extents;block *blocks;account *accounts;
@@ -57,7 +57,7 @@ static uint64_t block_size(uint64_t bytes,uint64_t unit) {
 /* --- blocks; the lock is held ------------------------------------------- */
 static int resolve(const aios_memory *m,aios_block b,uint32_t *out) {
     if(b.memory_id!=m->id || !b.serial || b.serial>m->next_serial || b.reserved ||
-       b.slot>=EXTENT_NODES(m->stats.max_blocks))return AIOS_FOREIGN;
+       b.slot>=m->nodes)return AIOS_FOREIGN;
     if(m->blocks[b.slot].serial!=b.serial)return AIOS_STALE;
     *out=b.slot;return AIOS_OK;
 }
@@ -341,8 +341,7 @@ int aios_memory_get_stats(aios_memory *m,aios_memory_stats *out) {
     *out=m->stats;
     out->capacity_bytes=m->region;
     out->free_bytes=m->space.free_bytes;out->retained_bytes=m->space.dirty_bytes;
-    out->free_ranges=m->space.free_count;
-    out->largest_free_bytes=aios_extents_largest(&m->space);
+    out->largest_free_bytes=aios_extents_largest(&m->space,&out->free_ranges);
     out->internal_permille=permille(out->allocated_bytes-out->requested_bytes,out->allocated_bytes);
     out->external_permille=permille(out->free_bytes-out->largest_free_bytes,out->free_bytes);
     return unlock(m,AIOS_OK);
@@ -372,7 +371,7 @@ int aios_memory_create(const aios_memory_ops *ops,const aios_memory_config *c,
     aios_memory *m=AIOS_CALLOC(1,sizeof(*m));if(!m)return AIOS_NOMEM;
     m->platform=a->platform;m->ops=*ops;m->authority=a;m->registry=r;m->ledger=l;
     m->contexts=r->capacity;m->stats.max_blocks=c->max_blocks;
-    uint32_t nodes=EXTENT_NODES(c->max_blocks);
+    uint32_t nodes=m->nodes=aios_extents_nodes(c->max_blocks,region);
     rc=AIOS_NOMEM;
     if(!(m->extents=AIOS_CALLOC(nodes,sizeof(aios_extent))) ||
        !(m->blocks=AIOS_CALLOC(nodes,sizeof(block))) ||
@@ -391,7 +390,7 @@ int aios_memory_create(const aios_memory_ops *ops,const aios_memory_config *c,
     if(!m->base)goto fail;
     rc=AIOS_INTERNAL;
     if((uintptr_t)m->base&(ops->granularity-1))goto fail;
-    aios_extents_init(&m->space,m->extents,nodes,region);
+    aios_extents_init(&m->space,m->extents,c->max_blocks,region);
     m->id=atomic_fetch_add_explicit(&next_memory,1,memory_order_relaxed);
 
     rc=aios_authority_lock(a);if(rc!=AIOS_OK)goto fail;

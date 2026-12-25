@@ -243,7 +243,8 @@ static void fragmentation(void) {
     rig_shut_base(&g);
 }
 static void trimming(void) {
-    rig g;rig_open_base(&g,&(rig_config){.lanes=1,.contexts=1,.memory={16*MIB,16,0},.private_bytes=16*MIB});
+    /* So few blocks that there are no zones: a, b and c lie next to each other. */
+    rig g;rig_open_base(&g,&(rig_config){.lanes=1,.contexts=1,.memory={16*MIB,15,0},.private_bytes=16*MIB});
     rig_capacity(&g,1);
     uint64_t page=g.memory_ops.granularity,out=1;
     aios_block a,b,c;void *p,*q,*r;
@@ -265,6 +266,19 @@ static void trimming(void) {
     CHECK(((unsigned char*)p)[63]==1 && ((unsigned char*)r)[0]==3);
     CHECK(allocate(&g,0,4*MIB,0,&b,&q)==AIOS_OK && zero(q,4*MIB));
     CHECK(aios_memory_free(g.memory,g.context[0],b)==AIOS_OK);
+    rig_shut_base(&g);
+
+    /* With zones the small ones lie together, and the rest is given back whole. */
+    rig_open_base(&g,&(rig_config){.lanes=1,.contexts=1,.memory={16*MIB,1024,0},.private_bytes=16*MIB});
+    rig_capacity(&g,1);
+    CHECK(allocate(&g,0,64,0,&a,&p)==AIOS_OK && allocate(&g,0,4*MIB,0,&b,&q)==AIOS_OK &&
+          allocate(&g,0,64,0,&c,&r)==AIOS_OK);
+    CHECK((unsigned char*)r==(unsigned char*)p+64);
+    memset(p,1,64);memset(q,2,4*MIB);memset(r,3,64);
+    CHECK(aios_memory_free(g.memory,g.context[0],b)==AIOS_OK && rig_memory(&g).retained_bytes>=4*MIB);
+    CHECK(aios_memory_trim(g.memory,&out)==AIOS_OK && out>=4*MIB && rig_memory(&g).retained_bytes==0);
+    CHECK(((unsigned char*)p)[0]==1 && ((unsigned char*)r)[63]==3 && rig_memory(&g).free_ranges==1);
+    CHECK(allocate(&g,0,4*MIB,0,&b,&q)==AIOS_OK && zero(q,4*MIB));
     rig_shut_base(&g);
 
     /* An adapter without discard. */
