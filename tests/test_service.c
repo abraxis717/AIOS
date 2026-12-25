@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "support/aios_test.h"
 #include "aios/instance.h"
+#include "aios/simulated.h"
 #include "aios/version.h"
 #include "json.h"
 #include <dirent.h>
@@ -190,6 +191,59 @@ static void instance(const char *runtime) {
     dc.name="t";dc.directory=open_;CHECK(aios_diagnostics_create(&own,&dc,&twin)==AIOS_REFUSED);
     CHECK(aios_authority_close(dc.authority)==AIOS_OK && aios_authority_destroy(dc.authority)==AIOS_OK && rmdir(open_)==0);
 }
+/* Devices of a whole runtime: measured by its control service, told apart in its snapshot,
+   and over with it. As many as there may be, with everything they can say. */
+static void with_devices(void) {
+    aios_profile p;aios_profile_defaults(&p);
+    strcpy(p.name,"d");p.host_reserve_bytes=0;p.sample_interval_ns=20000000;p.lanes=2;p.contexts=4;p.sample_validity_ns=UINT64_C(60000000000);
+    aios_instance *i;aios_instance_parts a;
+    static char b[AIOS_DIAGNOSTICS_MAX];size_t n;
+    MUST(aios_instance_open(&p,&i)==AIOS_OK && aios_instance_get(i,&a)==AIOS_OK && a.diagnostics);
+    CHECK(aios_diagnostics_snapshot(a.diagnostics,b,sizeof(b),&n)==AIOS_OK && strstr(b,"\"devices\":null"));
+    static aios_simulated_device is[15];
+    for(uint32_t k=0;k<15;k++) {
+        aios_simulated_device *x=&is[k];
+        memset(x->info.name,'"',sizeof(x->info.name)-1);        /* as long as names get */
+        x->info.device_class=AIOS_DEVICE_SIMULATED;x->info.domains=AIOS_DEVICE_DOMAINS;x->info.engines=1;
+        for(uint32_t m=0;m<AIOS_DEVICE_DOMAINS;m++)
+            x->info.domain[m]=(aios_domain_info){.kind=AIOS_DOMAIN_DEVICE,.known=AIOS_KNOWN_TOTAL|AIOS_KNOWN_ALIGNMENT,
+                .total_bytes=UINT64_C(1)<<50,.alignment=4096};
+        x->info.engine[0].kinds=AIOS_OPERATION_COMPUTE;x->operation_ns=1000;
+    }
+    aios_simulation *sim;aios_backend adapter;aios_devices *d,*again;
+    aios_simulation_config sc={.name="fifteen-letters",.device=is,.devices=15,.allocations=8,.queues=8,.operations=8,.threads=a.threads};
+    MUST(aios_simulation_create(a.platform,&sc,&sim)==AIOS_OK && aios_simulation_backend(sim,&adapter)==AIOS_OK);
+    CHECK(aios_instance_devices(NULL,NULL,&d)==AIOS_INVALID && !d && aios_instance_devices(i,NULL,NULL)==AIOS_INVALID);
+    CHECK(aios_instance_devices(i,NULL,&d)==AIOS_OK && aios_instance_devices(i,NULL,&again)==AIOS_OK && d==again);
+    aios_device_limits l;aios_device_limits_defaults(&l);l.memory_bytes=UINT64_C(1)<<49;l.interval_ns=0;
+    uint32_t found;
+    MUST(aios_devices_attach(d,&adapter,&l,&found)==AIOS_OK && found==15);
+    aios_device id[16];aios_device_status s;
+    MUST(aios_devices_list(d,id,16,&found)==AIOS_OK && found==16);
+    /* Nobody calls observe here. */
+    for(int k=0;k<16;k++)do{MUST(aios_device_get_status(d,id[k],&s)==AIOS_OK);if(!s.live)usleep(1000);}while(!s.live);
+    CHECK(aios_diagnostics_snapshot(a.diagnostics,b,sizeof(b),&n)==AIOS_OK && n<AIOS_DIAGNOSTICS_MAX);
+    json *j=aios_json_parse(b,n,NULL,0);
+    CHECK(j && aios_json_path(j,"devices.count")->number==16);
+    uint32_t shown=0;for(const json *e=aios_json_path(j,"devices.list")->child;e;e=e->next)shown++;
+    CHECK(shown==12);
+    printf("snapshot of 16 devices with 4 domains each: %zu bytes\n",n);
+    aios_json_free(j);
+    /* Work on one of them, observed by the thread of the runtime. */
+    aios_queue q;aios_queue_info qi;aios_operation o;aios_native f;aios_fence done;aios_fence_result how;
+    aios_queue_spec on={.device=id[3],.capacity=2};
+    CHECK(aios_queue_create(d,&on,&q)==AIOS_OK && aios_queue_describe(d,q,&qi)==AIOS_OK && aios_fence_create(d,&done)==AIOS_OK);
+    aios_operation_spec os={.queue=q,.kind=AIOS_OPERATION_COMPUTE,.fence=done};
+    aios_simulated_work w={.duration_ns=1000000};
+    CHECK(aios_operation_begin(d,&os,&o)==AIOS_OK && aios_simulation_submit(sim,qi.native,&w,&f)==AIOS_OK);
+    CHECK(aios_operation_submitted(d,o,&f,1)==AIOS_OK && aios_fence_wait(d,done,UINT64_C(60000000000),&how)==AIOS_OK);
+    CHECK(how.outcome==AIOS_TASK_COMPLETED && aios_fence_release(d,done)==AIOS_OK);
+    CHECK(aios_instance_close(i,0)==AIOS_BUSY);                 /* the queue */
+    while(aios_queue_destroy(d,q)==AIOS_BUSY)usleep(100);
+    CHECK(aios_instance_close(i,0)==AIOS_OK);
+    aios_simulation_stats t;CHECK(aios_simulation_get_stats(sim,&t)==AIOS_OK && !t.premature && !t.violations && !t.queues && !t.fences);
+    CHECK(aios_simulation_destroy(sim)==AIOS_OK);
+}
 /* Other languages repeat these by hand (examples/rust_consumer). */
 static void layout(void) {
     CHECK(sizeof(aios_profile)==168 && offsetof(aios_profile,lanes)==36 && offsetof(aios_profile,arena_bytes)==72);
@@ -202,7 +256,7 @@ int main(void) {
     char runtime[]="/tmp/aios-test-XXXXXX";
     CHECK(mkdtemp(runtime) && setenv("XDG_RUNTIME_DIR",runtime,1)==0);
     CHECK(!strcmp(aios_version(),AIOS_VERSION_STRING) && aios_abi_version()==AIOS_ABI_VERSION);
-    layout();reader();profiles();instance(runtime);together();
+    layout();reader();profiles();with_devices();instance(runtime);together();
     char d[64];(void)snprintf(d,sizeof(d),"%s/aios",runtime);
     CHECK(rmdir(d)==0 && rmdir(runtime)==0);           /* nothing left in it */
     SUITE_END("service");
