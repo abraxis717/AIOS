@@ -156,6 +156,16 @@ class Session:
             subprocess.run([helpers / 'grab', out / (name + '.png')], env=self.env, check=True, timeout=30)
         return Picture(f)
 
+    def settled(self):
+        """What is there once nothing changes any more, however busy the computer is."""
+        now, before = self.look(), None
+        for _ in range(40):
+            time.sleep(0.4)
+            now, before = self.look(), now
+            if now.data == before.data:
+                break
+        return now
+
     def client(self, title):
         for w in self.run('xdotool', 'search', '--onlyvisible', '--name', '^' + title + '$').stdout.split():
             g = dict(l.split('=') for l in self.run('xdotool', 'getwindowgeometry', '--shell', w).stdout.split())
@@ -635,15 +645,21 @@ def scales():
         s.end()
         all.append(s)
     all[0].check(all_close(marks[16], marks[24], 4), f'an entry has the same extent with 24 and 16 bits: {marks}')
-    # The same twice gives the same picture.
+    # The same twice gives the same picture. After a start the keyboard belongs to the icons
+    # or to the taskbar, by chance, and a click on Start opens the menu while the window
+    # manager is still moving it. So give it to the desktop, and open the menu without a click.
     pictures = []
     for i in range(2):
         s = Session('repeat')
-        s.click(s.part('taskbar', 'start'))
+        s.settled()
+        s.move(700, 300)
+        s.run('xdotool', 'click', '1')
+        s.settled()
+        s.run('aios-shellctl', 'start')
         s.until(lambda: s.surface('start-menu'))
         s.over(s.part('start-menu', 'Settings'))
-        time.sleep(1.5)                 # past the moment (0.7 s) at which the entry's hint appears
-        pictures.append(s.look().data)
+        s.check(s.until(lambda: s.surface('qtooltip_label'), 15), 'the hint of the entry appears')
+        pictures.append(s.settled().data)
         s.end()
         all.append(s)
     all[0].check(pictures[0] == pictures[1], 'two runs give the same picture')
