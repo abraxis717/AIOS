@@ -46,7 +46,12 @@ rm -r packages exclude; cd /
 iso=$out/$AIOS_IMAGE-$version-x86_64.iso
 find "$out" -mindepth 1 -maxdepth 1 -type f -delete
 began=$SECONDS
-if ! mkarchiso -v -w "$work/work" -o "$out" "$work/profile" >"$out/build.log" 2>&1; then
+# mkarchiso gives the files of the ISO the time of the build, all else the time of the source.
+# With one time for all, two builds of the same source and packages are the same, byte for byte.
+mkdir "$work/bin"
+printf '#!/bin/sh\nexec %s "$@" --set_all_file_dates "=%s"\n' "$(command -v xorriso)" "$SOURCE_DATE_EPOCH" >"$work/bin/xorriso"
+chmod +x "$work/bin/xorriso"
+if ! PATH=$work/bin:$PATH mkarchiso -v -w "$work/work" -o "$out" "$work/profile" >"$out/build.log" 2>&1; then
     tail -30 "$out/build.log" >&2; exit 1
 fi
 [ -f "$iso" ] || { echo "no image: $iso" >&2; exit 1; }

@@ -12,9 +12,9 @@ usr/lib/firmware/ath11k/WCN6750/*
 usr/lib/firmware/ath11k/IPQ*
 usr/lib/firmware/ath12k/IPQ*
 # iwlwifi asks for the newest version that it knows, then for older ones. The newest differs
-# with the radio (drivers/net/wireless/intel/iwlwifi/cfg/rf-*.c): 100 for gf and hr, c107 for
-# fm and wh. Those are kept, and these are older. The same names are there a second time, as
-# links in the directory above.
+# with the radio (drivers/net/wireless/intel/iwlwifi/cfg/rf-*.c): 77 for jf, at most 100 for
+# gf and hr, c107 for fm and wh. Those are kept, and these are older. The same names are there
+# a second time, as links in the directory above.
 usr/lib/firmware/*iwlwifi-Qu*-50.ucode*
 usr/lib/firmware/*iwlwifi-Qu*-59.ucode*
 usr/lib/firmware/*iwlwifi-Qu*-66.ucode*
@@ -23,7 +23,9 @@ usr/lib/firmware/*iwlwifi-cc-*-50.ucode*
 usr/lib/firmware/*iwlwifi-cc-*-59.ucode*
 usr/lib/firmware/*iwlwifi-cc-*-66.ucode*
 usr/lib/firmware/*iwlwifi-cc-*-7[0-6].ucode*
-usr/lib/firmware/*iwlwifi-so-*-[67][0-9].ucode*
+usr/lib/firmware/*iwlwifi-so-*-gf*-[67][0-9].ucode*
+usr/lib/firmware/*iwlwifi-so-*-hr-*-[67][0-9].ucode*
+usr/lib/firmware/*iwlwifi-so-*-jf-*-7[0-4].ucode*
 usr/lib/firmware/*iwlwifi-so-*-8[0-8].ucode*
 usr/lib/firmware/*iwlwifi-ty-*-[5-7][0-9].ucode*
 usr/lib/firmware/*iwlwifi-ty-*-8[0-8].ucode*
