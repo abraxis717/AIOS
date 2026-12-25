@@ -31,6 +31,7 @@ pac -Qkk aios-runtime aios-runtime-devel aios-tools >/dev/null; ok "installed fi
 [ "$(in_root "$root" pkg-config --modversion aios)" = "$version" ]; ok "pkg-config finds $version"
 
 cp -r /aios/examples "$root/tmp/examples"      # nothing else of the repository
+cp /aios/tests/example_service.sh "$root/tmp/"
 in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror examples/consumer/main.c $(pkg-config --cflags --libs aios) -o by_pkgconfig && ./by_pkgconfig /usr/share/aios/profiles/live.json'
 ok "C program built with pkg-config runs"
 in_root "$root" bash -c 'cd /tmp && cmake -S examples/consumer -B c >/dev/null && cmake --build c >/dev/null && ./c/consumer && ./c/consumer_static &&
@@ -39,12 +40,22 @@ ok "C programs built with find_package(AIOS) run, shared and static"
 in_root "$root" bash -c 'cd /tmp/examples/rust_consumer && CARGO_HOME=/tmp/cargo cargo build --offline --quiet --release && ./target/release/aios-rust-consumer &&
     ldd target/release/aios-rust-consumer | grep -q "libaios.so.1 => /usr/lib/libaios.so.1"'
 ok "Rust program runs over the C ABI"
+in_root "$root" /tmp/examples/rust_consumer/target/release/graph; ok "a Rust application with dependent steps and a table of its own"
 in_root "$root" bash -c 'cd /tmp && cmake -S examples/integration -B i >/dev/null && cmake --build i >/dev/null && ./i/integration /usr/lib/libc.so.6 /usr/share/aios/profiles/live.json'
 ok "an application with a loop, data and algorithm of its own uses the installed runtime"
+# Programs of the documentation, from where the package puts them.
+in_root "$root" bash -c 'cd /tmp && cmake -S /usr/share/doc/aios/examples/external -B e >/dev/null && cmake --build e >/dev/null && ./e/graph && ./e/revocation'
+ok "dependent steps, shared and private state, revocation and recovery, with the installed examples"
+in_root "$root" bash /tmp/example_service.sh /tmp/e/service /tmp/e/client /usr/bin/aiosctl; ok "a local service is used, killed, started again and stopped"
 pac -S --needed python >/tmp/python.log 2>&1 || { tail -5 /tmp/python.log; exit 1; }
 listing >/tmp/before_python
 pac -U "$(one aios-python)" >/dev/null; pac -Qkk aios-python >/dev/null
 in_root "$root" python /tmp/examples/python_consumer/main.py /usr/share/aios/profiles/live.json; ok "Python program runs over the C ABI"
+in_root "$root" bash -c 'export XDG_RUNTIME_DIR=$(mktemp -d); cd /tmp/examples; python python_consumer/service.py serve >/tmp/words.log & serve=$!
+    for _ in $(seq 100); do sleep 0.1; aiosctl service words >/dev/null 2>&1 && break; done
+    rust_consumer/target/release/graph words | grep -q "words answers: reven ddo ro neve" && python python_consumer/service.py ask words abc | grep -q "^cba" &&
+    [ "$(aiosctl call words 1 "abc def" 2>/dev/null)" = "cba fed " ]; seen=$?; kill -INT $serve; wait $serve && exit $seen'
+ok "one local service in Python answers clients in C, Rust and Python"
 pac -R aios-python >/dev/null; listing | comm -13 /tmp/before_python - >/tmp/left
 [ ! -s /tmp/left ] || no "aios-python left $(head -3 /tmp/left | xargs)"; ok "aios-python is removed"
 cp /aios/distribution/arch/tests/idle.c "$root/tmp/"

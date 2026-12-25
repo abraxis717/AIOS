@@ -75,11 +75,19 @@ if(BUILD_TESTING)
     -DLIB=$<TARGET_FILE:aios_shared> -DNM=${CMAKE_NM} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi_exports.cmake)
   add_test(NAME aiosctl COMMAND ${CMAKE_COMMAND} -DCTL=$<TARGET_FILE:aiosctl> -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/aiosctl_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/aiosctl_check.cmake)
-  # The Python binding and the integration example, as programs of their own.
-  add_executable(aios_example_integration examples/integration/main.c)
-  target_link_libraries(aios_example_integration PRIVATE aios_shared)
-  target_compile_options(aios_example_integration PRIVATE ${AIOS_WARNINGS})
+  # The integration examples and the Python binding, as programs of their own.
+  foreach(example integration/main external/graph external/revocation external/service external/client)
+    string(REGEX REPLACE "/main$|external/" "" name ${example})
+    add_executable(aios_example_${name} examples/${example}.c)
+    target_link_libraries(aios_example_${name} PRIVATE aios_shared)
+    target_compile_options(aios_example_${name} PRIVATE ${AIOS_WARNINGS})
+  endforeach()
   add_test(NAME example_integration COMMAND aios_example_integration $<TARGET_FILE:aios_shared>)
+  add_test(NAME example_graph COMMAND aios_example_graph)
+  add_test(NAME example_revocation COMMAND aios_example_revocation)
+  add_test(NAME example_local_service COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/example_service.sh
+    $<TARGET_FILE:aios_example_service> $<TARGET_FILE:aios_example_client> $<TARGET_FILE:aiosctl>)
+  set_tests_properties(example_local_service PROPERTIES TIMEOUT 300)
   find_package(Python3 3.9 COMPONENTS Interpreter)
   if(Python3_FOUND)
     add_library(aios_python_native MODULE tests/python_native.c)

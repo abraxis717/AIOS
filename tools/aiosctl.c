@@ -41,7 +41,7 @@ static int usage(FILE *f) {
           "Local services, offered by your own processes to one another\n"
           "  services                     which there are, and how they are\n"
           "  service NAME                 connects, and says what it is, what it allows, how it is\n"
-          "  call NAME OPERATION [TEXT]   one call; OPERATION is a number, the answer goes to the output\n"
+          "  call NAME OPERATION [TEXT]   one call; OPERATION is a number; the answer goes to the output\n"
           "Profiles\n"
           "  config list\n"
           "  config show [PROFILE]        effective values\n"
@@ -258,7 +258,9 @@ static int call(int n,char **a) {
     if(!k){fprintf(stderr,"%s\n",why);return NO_INSTANCE;}
     rc=aios_client_call(k,(uint32_t)operation,n==3?a[2]:NULL,n==3?strlen(a[2]):0,5000*MS,&id);
     while(rc==AIOS_OK && (rc=aios_client_next(k,UINT64_MAX,&e))==AIOS_OK) {
-        if(e.type==AIOS_CLIENT_PIECE)(void)fwrite(e.data,1,e.bytes,stdout);
+        /* Kind 0 is the answer proper; whatever else a service sends goes beside it. */
+        if(e.type==AIOS_CLIENT_PIECE && !e.kind)(void)fwrite(e.data,1,e.bytes,stdout);
+        else if(e.type==AIOS_CLIENT_PIECE)fprintf(stderr,"[%u] %.*s\n",e.kind,(int)(e.bytes<200?e.bytes:200),(const char*)e.data);
         else if(e.type==AIOS_CLIENT_END)break;
     }
     (void)aios_client_close(k);

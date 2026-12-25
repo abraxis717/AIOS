@@ -5,6 +5,7 @@ import mmap
 import os
 import subprocess
 import sys
+import tempfile
 import textwrap
 import threading
 import time
@@ -50,7 +51,13 @@ def layout(native):
              "aios_request_spec": aios._Spec, "aios_completion": aios._Completion, "aios_instance_parts": aios._Parts,
              "aios_async_stats": aios._AsyncStats, "aios_context_config": aios._ContextConfig,
              "aios_resource": aios._Resource, "aios_reference": aios._Reference,
-             "aios_resource_spec": aios._ResourceSpec, "aios_external": aios._External}
+             "aios_resource_spec": aios._ResourceSpec, "aios_external": aios._External,
+             "aios_entitlement": aios._Entitlement, "aios_reclaim_request": aios._Reclaim,
+             "aios_control_listener_config": aios._ListenerConfig, "aios_async_config": aios._AsyncConfig,
+             "aios_service_state": aios._ServiceState, "aios_service_info": aios._ServiceInfo,
+             "aios_client_config": aios._ClientConfig, "aios_client_event": aios._ClientEvent, "aios_peer": aios._Peer,
+             "aios_call_info": aios._CallInfo, "aios_service_config": aios._ServiceConfig,
+             "aios_service_stats": aios._ServiceStats}
     native.native_layout.restype = ctypes.POINTER(Entry)
     table, seen = native.native_layout(), set()
     for i in range(1000):
@@ -261,6 +268,168 @@ def endings():
     check((out.returncode, out.stdout, out.stderr) == (0, "end\n", ""), repr(out))
 
 
+def governance():
+    heard, asked = [], []
+    with runtime() as r:
+        listener = r.listen(changed=heard.append, reclaim=asked.append)
+        raises(aios.Invalid, r.listen)
+        with r.context(4096) as c:
+            check(c.state is None)
+            number = ctypes.c_int64(5)
+            c.state = ctypes.addressof(number)
+            check(ctypes.c_int64.from_address(c.state).value == 5)
+            r.poke()
+            check(c.submit(lambda task: 1).result(30) == 1)
+            granted = r.entitlement()
+            check(granted["permitted"] == 1 and granted["lane_ceiling"] >= 1 and granted["executing"] <= 2)
+            check(any(h["lane_ceiling"] >= 1 for h in heard) and not asked)
+        listener.close()
+        count = len(heard)
+        listener.close()
+        # One that is not closed ends with the runtime; one that fails does no harm.
+        failures = []
+        hook, sys.unraisablehook = sys.unraisablehook, lambda failure: failures.append(failure.exc_type)
+        r.listen(changed=lambda e: 1 // 0)
+        r.poke()
+        end = time.monotonic() + 30
+        while not failures and time.monotonic() < end:
+            time.sleep(0.01)
+        sys.unraisablehook = hook
+        check(failures[0] is ZeroDivisionError and len(heard) == count)
+
+
+def together():
+    """Two parts of a program, one instance."""
+    a = aios.Runtime(PROFILE, library=LIBRARY, shared=True)
+    b = aios.Runtime(dict(PROFILE, lanes=1), library=LIBRARY, shared=True)
+    check(a.parts.authority == b.parts.authority and a._state.requests_of.value != b._state.requests_of.value)
+    ca, cb = a.context(), b.context()
+    mine, other = [ca.submit(lambda task, i=i: i) for i in range(5)], cb.submit(lambda task: "b")
+    taken = []
+    while len(taken) < 5:               # each gets its own completions and nobody else's
+        taken += a.completed(30)
+    check(set(taken) == set(mine) and [m.result(0) for m in mine] == list(range(5)))
+    a.close()
+    check(other.result(30) == "b" and cb.submit(lambda task: "still").result(30) == "still")
+    b.close()
+
+
+def services(native):
+    with tempfile.TemporaryDirectory(prefix="aios-python-") as home, runtime() as r:
+        place = os.path.join(home, "services")
+        ends, peers, gone, parked = [], [], [], []
+
+        def serve(call):
+            if call.operation == 1:
+                return call.data.upper()
+            if call.operation == 2:
+                raise aios.Error("no", -42)
+            if call.operation == 3:
+                return ((i % 3, b"%d;" % i) for i in range(int(call.data)))
+            if call.operation == 4:
+                call.state = (call.state or 0) + 1
+                if call.state < 3:
+                    parked.append(call)
+                    return aios.DEFER
+                return b"resumed"
+            if call.operation == 5:
+                return stream(call)
+            if call.operation == 6:
+                return call.missing
+            return None
+
+        def stream(call):
+            try:
+                while True:
+                    yield b"x" * 1000
+            finally:
+                ends.append("closed")
+
+        def options(**more):
+            return dict(dict(directory=place, message_bytes=4096), **more)
+
+        raises(aios.Refused, aios.Client, "text", directory=place, library=LIBRARY)
+        raises(aios.Invalid, aios.Service, r, "No name", serve, directory=place)
+        service = aios.Service(r, "text", serve, **options(
+            title="Text \u2713", capabilities=5, connections=2, connected=peers.append, disconnected=gone.append,
+            ended=lambda call, outcome: ends.append((call.operation, outcome))))
+        raises(aios.Busy, aios.Service, r, "text", serve, directory=place)
+        with aios.Client("text", directory=place, library=LIBRARY) as c:
+            check((c.info["title"], c.info["capabilities"], c.info["message_bytes"]) == ("Text \u2713", 5, 4096))
+            check(c.request(1, b"abc", 30) == b"ABC" and c.request(9, timeout=30) == b"")
+            check(peers[0].pid == os.getpid() and peers[0].uid == os.getuid())
+            error = raises(aios.CallError, c.request, 2, b"", 30)
+            check((error.outcome, error.status) == (aios.Outcome.FAILED, -42))
+            # Far more than fits anywhere, so it is deferred and resumed many times.
+            pieces = list(c.stream(3, b"5000", 30))
+            check(pieces == [(i % 3, b"%d;" % i) for i in range(5000)])
+            slow = c.call(3, b"3000")
+            time.sleep(0.2)
+            count = 0
+            while c.next(30).outcome is None:
+                count += 1
+            check(count == 3000 and slow > 0)
+            # Parked until resumed; others overtake it.
+            number = c.call(4)
+            check(c.request(1, b"meanwhile", 30) == b"MEANWHILE")
+            for _ in range(2):
+                while not parked:
+                    time.sleep(0.001)
+                service.resume(parked.pop())
+            piece, over = c.next(30), c.next(30)
+            check((piece.id, piece.data, over.id, over.outcome) == (number, b"resumed", number, aios.Outcome.DONE))
+            c.ask()
+            check(c.next(30).state["condition"] == "ready" and c.next(0) is None)
+            # Left early: cancelled, and the generator of the service is closed.
+            for _, piece in c.stream(5, timeout=30):
+                break
+            check(piece == b"x" * 1000)
+            failures = []
+            hook, sys.unraisablehook = sys.unraisablehook, lambda failure: failures.append(failure.exc_type)
+            check(raises(aios.CallError, c.request, 6, b"", 30).status == -6)
+            sys.unraisablehook = hook
+            check(failures == [AttributeError])
+            check(os.get_inheritable(c.fileno()) is False)
+        raises(aios.Refused, c.ask)
+        stats = service.statistics()
+        check(stats["calls"] == stats["done"] + stats["failed"] + stats["cancelled"] and stats["cancelled"] == 1)
+        end = time.monotonic() + 30
+        while not gone and time.monotonic() < end:
+            time.sleep(0.001)
+        check(gone == peers and not aios._calls and ends.count("closed") == 1)
+        check(sum(1 for e in ends if e != "closed") == stats["calls"])
+        service.close()
+        service.close()
+        raises(aios.Refused, service.state)
+
+        # Turned away; and a native function, which needs no interpreter lock.
+        with aios.Service(r, "text", serve, connected=lambda peer: False, **options()):
+            raises(aios.Refused, aios.Client, "text", directory=place, library=LIBRARY)
+
+        class Served(ctypes.Structure):
+            _fields_ = [("describe", ctypes.c_void_p), ("answer", ctypes.c_void_p), ("calls", ctypes.c_uint64)]
+        lib = r.library
+        served = Served(ctypes.cast(lib.aios_call_describe, ctypes.c_void_p),
+                        ctypes.cast(lib.aios_call_answer, ctypes.c_void_p), 0)
+        raises(TypeError, aios.Service, r, "native", native.native_serve, ended=print, directory=place)
+        with aios.Service(r, "native", native.native_serve, user=ctypes.byref(served), **options()):
+            with aios.Client(os.path.join(place, "native.sock"), library=LIBRARY) as c:
+                check([list(c.stream(n, b"%d" % n, 30)) for n in range(20)] == [[(n, b"%d" % n)] for n in range(20)])
+            check(served.calls == 20)
+        # Not closed: ends with the runtime, and so does the connection to it.
+        aios.Service(r, "left", serve, **options())
+        left = aios.Client("left", directory=place, library=LIBRARY)
+        number = left.call(4)
+        while not parked:
+            time.sleep(0.001)
+        r.close(cancel=True)
+        event = left.next(30)
+        check(event.id == number and event.outcome in (aios.Outcome.CANCELLED, aios.Outcome.LOST))
+        raises(aios.Refused, left.next, 30)
+        left.close()
+        check(not aios._offers and not aios._calls)
+
+
 def opening():
     raises(aios.Invalid, runtime, lanes=0)
     check("lanes" in str(raises(aios.Invalid, runtime, lanes="two")))
@@ -278,6 +447,9 @@ def main():
     lanes()
     shared()
     endings()
+    governance()
+    together()
+    services(native)
     print("SUITE=python ASSERTIONS=%d RESULT=PASS" % checks)
 
 
