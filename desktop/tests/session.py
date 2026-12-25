@@ -541,7 +541,7 @@ def recovery():
     # A session with factory settings from the beginning, and a notice for whoever uses it.
     s2 = Session('safe-session', files={'.config/aios/desktop.json': '{"taskbar": {"height": 50}}', 'run/aios-session/notice': 'Nothing is kept.\nReasons.'}, arguments=['--factory'])
     s2.check(s2.until(lambda: s2.window('Notice')), 'a notice for the session is shown')
-    s2.until(lambda: s2.window('Notice')['active'])
+    s2.check(s2.until(lambda: s2.window('Notice')['active']), 'and has the keyboard')
     time.sleep(0.2)
     s2.look('notice')
     s2.check(not (s2.run_directory / 'aios-session/notice').exists(), 'once')
@@ -550,6 +550,48 @@ def recovery():
     s2.end()
     s.checks += s2.checks
     s.failures += s2.failures
+    return s
+
+
+def keyboard():
+    """Who has the keyboard: the same as in 0.7, whatever draws the background."""
+    s = Session('keyboard')
+    good = lambda height: json.dumps({'clock': {'format': "'12:00'"}, 'taskbar': {'height': height}})
+
+    def has(title, when):
+        now = lambda: s.run('xdotool', 'getwindowfocus', 'getwindowname').stdout.strip()
+        s.until(lambda: now() == title)
+        time.sleep(0.3)                 # and keeps it
+        s.check(now() == title, f'{when}: {title} has the keyboard, not {now()}')
+
+    has('Desktop', 'after the start')
+    one = s.start(helpers / 'window', 'One')
+    has('One', 'a window opens')
+    s.write('.config/aios/desktop.json', good(40))
+    s.run('aios-shellctl', 'reload')
+    has('Desktop', 'the desktop is built anew')
+    s.click(s.part('taskbar', 'start'))
+    s.check(s.until(lambda: s.surface('start-menu')), 'the menu opens')
+    s.key('Escape')
+    has('Desktop', 'the menu is closed again')
+    s.run('aios-shellctl', 'show-desktop')
+    has('Desktop', 'all windows are hidden')
+    s.run('aios-shellctl', 'show-desktop')
+    has('One', 'and shown')
+    s.run('aios-shellctl', 'metro')
+    has('Metro', 'Metro opens')
+    s.run('aios-shellctl', 'metro')
+    has('One', 'and closes')
+    one.kill()
+    one.wait()
+    s.extra.remove(one)
+    s.until(lambda: not s.window('One'))
+    s.move(600, 300)
+    s.run('xdotool', 'click', '1')
+    has('Desktop', 'the background is clicked')
+    s.run('aios-shellctl', 'launch', 'aios-settings.desktop')
+    has('Settings', 'a program is started')
+    s.end()
     return s
 
 
@@ -717,7 +759,7 @@ def idle():
     return s
 
 
-scenarios = {f.__name__: f for f in (shell, metro, recovery, chat, scales, idle)}
+scenarios = {f.__name__: f for f in (shell, metro, recovery, keyboard, chat, scales, idle)}
 if __name__ == '__main__':
     a = argparse.ArgumentParser()
     a.add_argument('output')

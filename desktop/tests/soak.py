@@ -211,7 +211,8 @@ class Soak:
         if len(self.memory) >= 9:
             for n, limit in GROWTH.items():
                 s.check(n in grown and grown[n] <= limit, f'{n} keeps {grown.get(n)} bytes')
-        r.update(self.done, seed=a.seed, latency_ms={k: spread(v) for k, v in self.took.items() if v}, private_growth_bytes=grown, measurements=len(self.memory), first=self.memory[0], last=self.memory[-1])
+        r.update(self.done, seed=a.seed, latency_ms={k: spread(v) for k, v in self.took.items() if v}, private_growth_bytes=grown, measurements=len(self.memory), first=self.memory[0], last=self.memory[-1],
+                 private_over_time={n: [m[n]['private'] for m in self.memory] for n in self.memory[0]})      # does it level off?
         s.end()
         r['checks'], r['failures'] = s.checks, s.failures
         return r

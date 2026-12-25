@@ -7,6 +7,7 @@
 #include <QTimer>
 #include <QWidget>
 #include <functional>
+#include <optional>
 #include <xcb/xcb.h>
 
 struct OtherWindow {
@@ -50,10 +51,12 @@ private:
     void watch(xcb_window_t, quint32 events);
     void tell(xcb_window_t about, const char *message, quint32 a, quint32 b = 0, quint32 c = 0);
     void read();
+    void passOn();
     xcb_connection_t *c;
     xcb_window_t root;
     int screen = 0;
     xcb_window_t outer_ = 0, inner_ = 0;
+    std::optional<quint32> given_;           // when the window manager gave outer_ the keyboard
     QHash<QByteArray, xcb_atom_t> atoms_;
     QList<OtherWindow> windows_;
     QHash<xcb_window_t, QIcon> icons_;

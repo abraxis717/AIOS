@@ -128,6 +128,8 @@ WId X11::sheet(const char *title, const QColor &colour) {
     for (const char *n : {"WM_NAME", "_NET_WM_NAME"}) xcb_change_property(c, XCB_PROP_MODE_REPLACE, w, atom(n), *n == 'W' ? xcb_atom_t(XCB_ATOM_STRING) : atom("UTF8_STRING"), 8, quint32(strlen(title)), title);
     const quint32 hints[9] = {1, 1};         // wants the keyboard
     xcb_change_property(c, XCB_PROP_MODE_REPLACE, w, atom("WM_HINTS"), atom("WM_HINTS"), 32, 9, hints);
+    const xcb_atom_t takes = atom("WM_TAKE_FOCUS");      // and wants to hear when it is given
+    xcb_change_property(c, XCB_PROP_MODE_REPLACE, w, atom("WM_PROTOCOLS"), XCB_ATOM_ATOM, 32, 1, &takes);
     return w;
 }
 void X11::cover(WId w) {
@@ -150,7 +152,17 @@ void X11::place(WId w, const char *name, const char *type) {
     const xcb_atom_t states[] = {atom("_NET_WM_STATE_SKIP_TASKBAR"), atom("_NET_WM_STATE_SKIP_PAGER"), atom("_NET_WM_STATE_ABOVE")};
     xcb_change_property(c, XCB_PROP_MODE_REPLACE, id, atom("_NET_WM_STATE"), XCB_ATOM_ATOM, 32, strcmp(type, "NORMAL") ? 2 : 3, states);
 }
-void X11::passKeyboard(WId from, WId to) { outer_ = xcb_window_t(from); inner_ = xcb_window_t(to); }
+void X11::passKeyboard(WId from, WId to) { outer_ = xcb_window_t(from); inner_ = xcb_window_t(to); given_.reset(); }
+// With the time at which the window manager gave it, not the present one: the server ignores
+// requests older than the last, and the window manager may just be giving it to a new window.
+void X11::passOn() {
+    if (!given_) return;
+    xcb_grab_server(c);                      // nobody takes it between the question and the answer
+    const auto r = own(xcb_get_input_focus_reply(c, xcb_get_input_focus(c), nullptr));
+    if (r && r->focus == outer_) xcb_set_input_focus(c, XCB_INPUT_FOCUS_PARENT, inner_, *given_);
+    xcb_ungrab_server(c);
+    xcb_flush(c);
+}
 void X11::reserveBottom(QWidget *w, int height) {
     quint32 v[12] = {};
     v[3] = quint32(height);
@@ -173,6 +185,7 @@ bool X11::nativeEventFilter(const QByteArray &type, void *message, qintptr *) {
     }
     case XCB_CLIENT_MESSAGE: {
         const auto *m = reinterpret_cast<const xcb_client_message_event_t *>(e);
+        if (outer_ && m->window == outer_ && m->type == atom("WM_PROTOCOLS") && m->data.data32[0] == atom("WM_TAKE_FOCUS")) { given_ = m->data.data32[1]; passOn(); return true; }
         if (tray_ && m->window == tray_->owner_ && m->type == atom("_NET_SYSTEM_TRAY_OPCODE") && m->data.data32[1] == 0) { tray_->dock(m->data.data32[2]); return true; }
         break;
     }
@@ -188,8 +201,7 @@ bool X11::nativeEventFilter(const QByteArray &type, void *message, qintptr *) {
         // the keyboard itself, and still has it, is that passed on.
         const bool itself = f->detail == XCB_NOTIFY_DETAIL_ANCESTOR || f->detail == XCB_NOTIFY_DETAIL_INFERIOR || f->detail == XCB_NOTIFY_DETAIL_NONLINEAR;
         if (!itself || f->mode == XCB_NOTIFY_MODE_GRAB || f->mode == XCB_NOTIFY_MODE_UNGRAB) return true;
-        const auto r = own(xcb_get_input_focus_reply(c, xcb_get_input_focus(c), nullptr));
-        if (r && r->focus == outer_) { xcb_set_input_focus(c, XCB_INPUT_FOCUS_PARENT, inner_, XCB_CURRENT_TIME); xcb_flush(c); }
+        passOn();
         return true;
     }
     case XCB_DESTROY_NOTIFY: if (tray_) tray_->gone(reinterpret_cast<const xcb_destroy_notify_event_t *>(e)->window); break;
