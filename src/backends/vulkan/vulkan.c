@@ -2,6 +2,7 @@
  * application around its own queue. */
 #define _POSIX_C_SOURCE 200809L
 #include "aios/backends/vulkan.h"
+#include "../library.h"
 #include "vulkan_api.h"
 #include <dlfcn.h>
 #include <pthread.h>
@@ -679,3 +680,15 @@ int aios_vulkan_import_host(aios_vulkan *c,uint32_t i,void *host,uint64_t bytes,
     leave(v,1);
     return AIOS_OK;
 }
+
+/* --- by name ------------------------------------------------------------------------ */
+static int library_open(const char *options,void **adapter,aios_backend *table,char *why,size_t size) {
+    static const char *const keys[]={"loader","software"};
+    const char *value[2];char copy[1024];aios_vulkan *c=NULL;
+    int rc=aios_backend_options(options,keys,2,value,copy,sizeof(copy),why,size);
+    if(rc==AIOS_OK)rc=aios_vulkan_create(&(aios_vulkan_config){.loader=value[0],.software=value[1]!=NULL},&c,why,size);
+    if(rc==AIOS_OK)(void)aios_vulkan_backend(c,table);
+    *adapter=c;return rc;
+}
+static int library_close(void *adapter){return aios_vulkan_destroy(adapter);}
+AIOS_BACKEND_LIBRARY("vulkan",library_open,library_close)

@@ -1,0 +1,13 @@
+#version 450
+/* The computation of kernels.h. Made into kernel_spv.h with
+ *   glslang -V --target-env vulkan1.1 --vn kernel_spv -o kernel_spv.h kernel.comp */
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) buffer Values { uint x[]; };
+layout(push_constant) uniform Sizes { uint count, rounds; };
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count) return;
+    uint v = x[i];
+    for (uint r = 0; r < rounds; r++) v = v * 1664525u + 1013904223u;
+    x[i] = v;
+}

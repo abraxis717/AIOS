@@ -157,6 +157,33 @@ typedef struct {
        ring is not running when this returns. */
     int (*notify)(void *context,void (*ring)(void *bell),void *bell);
 } aios_backend;
+
+/* What the library of an adapter exports as aios_backend_library_1, so that a program can
+ * use it by name without having been built for it: libaios-cuda, libaios-vulkan,
+ * libaios-metal and those of others. */
+typedef struct {
+    uint32_t size,version;         /* sizeof(aios_backend_library), AIOS_BACKEND_VERSION */
+    const char *name;              /* that of its table */
+    /* options: NULL, or "key" and "key=value" with commas between, as the adapter documents
+       them; AIOS_INVALID for one it does not know. AIOS_REFUSED: it works, but there is
+       nothing here for it. why: a line for a human, at most size bytes. */
+    int (*open)(const char *options,void **adapter,aios_backend *,char *why,size_t size);
+    int (*close)(void *adapter);   /* AIOS_BUSY while something of it is left */
+} aios_backend_library;
+
+/* Loads libaios-<name>.so.1 from where the system looks for libraries, or the file that
+ * name is if there is a / in it, and opens it. AIOS_REFUSED: no such library, it is none
+ * of this version, or it found nothing. The library stays in the process. why may be
+ * NULL. */
+typedef struct aios_backend_loaded aios_backend_loaded;
+int aios_backend_load(const char *name,const char *options,aios_backend_loaded **,char *why,size_t size);
+/* The table for aios_devices_attach, and what the functions of the library's own header
+ * take. Either may be NULL. */
+int aios_backend_get(const aios_backend_loaded *,aios_backend *,void **adapter);
+/* A function of the library's own header, for programs that are not linked to it: a copy of
+ * the pointer, in the way of dlsym. NULL: it has none of that name. */
+void *aios_backend_symbol(const aios_backend_loaded *,const char *name);
+int aios_backend_unload(aios_backend_loaded *);
 #ifdef __cplusplus
 }
 #endif

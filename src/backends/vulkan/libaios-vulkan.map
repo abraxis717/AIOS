@@ -1,5 +1,6 @@
 AIOS_VULKAN_1 {
   global:
+    aios_backend_library_1;
     aios_vulkan_backend;
     aios_vulkan_create;
     aios_vulkan_describe;

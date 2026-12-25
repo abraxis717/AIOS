@@ -53,6 +53,30 @@ Without an adapter, a library, a driver, a permission or a device, `attach` find
 devices and is `AIOS_OK`, or the adapter could not be opened at all. Either way the
 runtime works as before.
 
+## Adapters
+
+| Adapter | For | Verified with |
+|---|---|---|
+| [`cuda`](cuda.md) | NVIDIA devices | an imitation of the driver |
+| [`vulkan`](vulkan.md) | devices with a Vulkan driver | a software driver under validation, and an imitation |
+| [`metal`](metal.md) | Macs | an imitation; not built on a Mac yet |
+
+None has run on hardware. [physical-devices.md](physical-devices.md) is how to change that.
+
+Each is a library of its own, `libaios-<name>.so.1`, that the runtime does not know. A
+program is linked to one, or finds it by name:
+
+```c
+char why[160];
+if(aios_instance_load_backend(instance,"cuda",NULL,&limits,&found,why,sizeof(why))!=AIOS_OK)
+    fprintf(stderr,"without CUDA: %s\n",why);          /* and goes on */
+```
+
+`aios_backend_load` does the same without an instance, `aios_backend_symbol` gives the
+functions of its own header. Options are `driver=FILE` and `management=FILE` for `cuda`,
+`loader=FILE` and `software` for `vulkan`. Another adapter needs an `aios_backend` and
+the entry `aios_backend_library_1` (`aios/backend.h`); a name with a `/` is taken as a file.
+
 | State | Meaning | Entitlement |
 |---|---|---|
 | `AVAILABLE` | usable | by the rules below |
@@ -213,8 +237,8 @@ known to be free.
 ## Transfers
 
 `aios_operation_transfer` is an operation whose native submission is done by the adapter. The
-direction is an argument and has to agree with both ends; a mistake is `AIOS_INVALID`, not
-a copy. Nothing else in the runtime copies between memories.
+direction is an argument and has to agree with both ends; a mistake, or two ends that
+overlap, is `AIOS_INVALID`, not a copy. Nothing else in the runtime copies between memories.
 
 Between two devices it works only if the adapter answers for that pair, as asked at that
 time. If not, the answer is `AIOS_REFUSED`, and going through the host is two transfers that

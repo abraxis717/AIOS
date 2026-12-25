@@ -1,5 +1,6 @@
 AIOS_CUDA_1 {
   global:
+    aios_backend_library_1;
     aios_cuda_backend;
     aios_cuda_context;
     aios_cuda_create;

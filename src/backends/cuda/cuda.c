@@ -2,6 +2,7 @@
  * one that retains a primary context. */
 #define _POSIX_C_SOURCE 200809L
 #include "aios/backends/cuda.h"
+#include "../library.h"
 #include "cuda_api.h"
 #include <dlfcn.h>
 #include <pthread.h>
@@ -410,3 +411,15 @@ int aios_cuda_mark(aios_cuda *c,uint32_t i,aios_native queue,aios_native *fence)
     if(rc==AIOS_OK){*fence=fence_named(e,0);atomic_fetch_add(&v->events,1);}
     return rc;
 }
+
+/* --- by name ------------------------------------------------------------------------ */
+static int library_open(const char *options,void **adapter,aios_backend *table,char *why,size_t size) {
+    static const char *const keys[]={"driver","management"};
+    const char *value[2];char copy[1024];aios_cuda *c=NULL;
+    int rc=aios_backend_options(options,keys,2,value,copy,sizeof(copy),why,size);
+    if(rc==AIOS_OK)rc=aios_cuda_create(&(aios_cuda_config){.driver=value[0],.management=value[1]},&c,why,size);
+    if(rc==AIOS_OK)(void)aios_cuda_backend(c,table);
+    *adapter=c;return rc;
+}
+static int library_close(void *adapter){return aios_cuda_destroy(adapter);}
+AIOS_BACKEND_LIBRARY("cuda",library_open,library_close)

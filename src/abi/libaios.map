@@ -198,6 +198,10 @@ global:
     aios_allocation_native;
     aios_allocation_release;
     aios_allocation_share;
+    aios_backend_get;
+    aios_backend_load;
+    aios_backend_symbol;
+    aios_backend_unload;
     aios_device_describe;
     aios_device_domain;
     aios_device_get_status;
@@ -226,6 +230,7 @@ global:
     aios_fms_tick_device;
     aios_instance_devices;
     aios_instance_get_placement;
+    aios_instance_load_backend;
     aios_instance_open_setup;
     aios_operation_begin;
     aios_operation_cancel;

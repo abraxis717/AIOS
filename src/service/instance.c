@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 
+#define ADAPTERS 8
 struct aios_instance {
     aios_instance_parts part;
     aios_platform platform;
@@ -15,6 +16,7 @@ struct aios_instance {
     aios_placement *placement;                     /* NULL: the system decides */
     char name[33];
     pthread_mutex_t lock;aios_devices *devices;    /* made when asked for */
+    aios_backend_loaded *adapter[ADAPTERS];uint32_t adapters;
 };
 #define TRY(call) do {rc=(call);if(rc!=AIOS_OK)goto fail;} while(0)
 
@@ -36,6 +38,7 @@ static int dismantle(aios_instance *i,int cancel) {
     if(p->control){TRY(aios_control_destroy(p->control));p->control=NULL;}
     if(i->sampler){TRY(aios_host_sampler_destroy(i->sampler));i->sampler=NULL;}
     if(i->devices){TRY(aios_devices_destroy(i->devices));i->devices=NULL;}
+    while(i->adapters){TRY(aios_backend_unload(i->adapter[i->adapters-1]));i->adapters--;}
     if(p->pool){TRY(aios_pool_destroy(p->pool));p->pool=NULL;}
     if(p->fms){TRY(aios_fms_destroy(p->fms));p->fms=NULL;}
     if(p->exchange){TRY(aios_exchange_destroy(p->exchange));p->exchange=NULL;}
@@ -207,6 +210,23 @@ int aios_instance_devices(aios_instance *i,const aios_devices_config *c,aios_dev
     }
     int rc=i->devices?AIOS_OK:aios_devices_create(i->part.threads,&usual,i->part.fms,&i->devices);
     *out=i->devices;
+    (void)pthread_mutex_unlock(&i->lock);
+    return rc;
+}
+int aios_instance_load_backend(aios_instance *i,const char *name,const char *options,const aios_device_limits *limits,
+                               uint32_t *found,char *why,size_t size) {
+    aios_devices *d;aios_backend_loaded *b=NULL;aios_backend table;
+    if(found)*found=0;
+    if(why && size)*why=0;
+    int rc=limits && found?aios_instance_devices(i,NULL,&d):AIOS_INVALID;
+    if(rc!=AIOS_OK)return rc;
+    if(pthread_mutex_lock(&i->lock)!=0)return AIOS_INTERNAL;
+    rc=i->adapters<ADAPTERS?aios_backend_load(name,options,&b,why,size):AIOS_REFUSED;
+    if(rc==AIOS_OK) {
+        rc=aios_backend_get(b,&table,NULL);
+        if(rc==AIOS_OK)rc=aios_devices_attach(d,&table,limits,found);
+        if(rc==AIOS_OK)i->adapter[i->adapters++]=b;else (void)aios_backend_unload(b);
+    }
     (void)pthread_mutex_unlock(&i->lock);
     return rc;
 }

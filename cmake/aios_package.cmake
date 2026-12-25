@@ -7,7 +7,7 @@ set(AIOS_ALL_SOURCES ${AIOS_CORE_SOURCES}
   src/platform/posix/platform_posix.c src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c
   src/platform/common/host_math.c src/platform/common/host_source.c src/platform/common/topology.c
   src/platform/linux/linux_parse.c src/platform/linux/linux_host.c src/platform/linux/linux_notify.c src/platform/linux/linux_topology.c
-  src/service/version.c src/service/json.c src/service/profile.c src/service/diagnostics.c src/service/instance.c
+  src/service/version.c src/service/json.c src/service/profile.c src/service/diagnostics.c src/service/backend_library.c src/service/instance.c
   src/service/service.c src/service/client.c)
 
 add_library(aios_shared SHARED ${AIOS_ALL_SOURCES})
@@ -21,8 +21,8 @@ endforeach()
 set_target_properties(aios_shared PROPERTIES EXPORT_NAME aios VERSION ${AIOS_ABI}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_PATCH}
   SOVERSION ${AIOS_ABI} LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/abi/libaios.map)
 target_link_options(aios_shared PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/abi/libaios.map")
-target_link_libraries(aios_shared PRIVATE Threads::Threads m)
-target_link_libraries(aios_static PUBLIC Threads::Threads m)
+target_link_libraries(aios_shared PRIVATE Threads::Threads m ${CMAKE_DL_LIBS})
+target_link_libraries(aios_static PUBLIC Threads::Threads m ${CMAKE_DL_LIBS})
 
 add_executable(aiosctl tools/aiosctl.c src/service/json.c)
 target_link_libraries(aiosctl PRIVATE aios_shared m)
@@ -33,7 +33,11 @@ target_compile_definitions(aiosctl PRIVATE AIOS_DATADIR="${CMAKE_INSTALL_FULL_DA
 include(CMakePackageConfigHelpers)
 write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/AIOSConfigVersion.cmake COMPATIBILITY SameMajorVersion)
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/AIOSConfig.cmake
-  "include(CMakeFindDependencyMacro)\nfind_dependency(Threads)\ninclude(\"\${CMAKE_CURRENT_LIST_DIR}/AIOSTargets.cmake\")\n")
+  "include(CMakeFindDependencyMacro)\nfind_dependency(Threads)\ninclude(\"\${CMAKE_CURRENT_LIST_DIR}/AIOSTargets.cmake\")\n# Adapters that are installed: AIOS::cuda, AIOS::vulkan.\nforeach(adapter cuda vulkan)\n  include(\"\${CMAKE_CURRENT_LIST_DIR}/AIOS-\${adapter}Targets.cmake\" OPTIONAL)\nendforeach()\n")
+set(AIOS_DL "")
+foreach(library IN LISTS CMAKE_DL_LIBS)
+  string(APPEND AIOS_DL "-l${library}")
+endforeach()
 configure_file(cmake/aios.pc.in ${CMAKE_CURRENT_BINARY_DIR}/aios.pc @ONLY)
 set(package_dir ${CMAKE_INSTALL_LIBDIR}/cmake/AIOS)
 install(TARGETS aios_shared EXPORT AIOSTargets LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
