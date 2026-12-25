@@ -302,6 +302,7 @@ What the qualification itself found, and what was done:
 | After the process was stopped or the machine slept, a local service turned everybody away for half a second | the session test of the chat | a greeting waits for the next measurement |
 | A test of the fixture continued a step that could already have passed by itself | CI, once | the step says when it waits; the order that failed, forced, passes |
 | Packages built side by side destroyed each other's downloads when the cache was empty | CI, once | one downloads at a time; three builds of three with an empty cache |
+| The test of the virtual machines asked a machine that was already shutting down how the restart had ended | the first run of all stages, once in 12 places | it does not ask; what follows is seen from outside, as before |
 
 One soak of the fixture, before the second of these corrections, ended after about 280 of 300 s with a call that had failed, and the
 script lost which one. The same error is likely, because the soak runs that stage in every round, but it is not proven.

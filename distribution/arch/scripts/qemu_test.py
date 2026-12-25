@@ -217,6 +217,12 @@ class Machine:
             time.sleep(0.3)
         raise TimeoutError(command)
 
+    def leave(self, how, first=':'):
+        """Reboot or poweroff. The agent goes as well, so it is not asked how that ended: whoever
+        calls this sees from outside whether it did. It has a second to say that it has begun."""
+        self.ask('guest-exec', path='/usr/bin/bash', arg=['-c', f'{first}; sleep 1; systemctl --no-block {how}'])
+        return 1
+
     def state(self):
         r = self.sh('aios-shellctl state', user=True)
         try:
@@ -308,7 +314,7 @@ class Machine:
         """Waits for the machine to turn itself off, then compares the computer's disk."""
         began = time.monotonic()
         if how:
-            how()
+            began += how() or 0                # what it waited before it began
         try:
             self.q.wait(180)
         except subprocess.TimeoutExpired:
@@ -366,7 +372,7 @@ def core_bios():
     m.check(bool(m.until(lambda: m.sh('ps -o user= -C bash').find('aios') >= 0, 120)), 'somebody is logged in on the console')
     m.common('short')
     m.picture('console')
-    m.off(lambda: m.sh('systemctl --no-block poweroff'))
+    m.off(lambda: m.leave('poweroff'))
     return m
 
 
@@ -432,7 +438,7 @@ def core_pressure():
     m.up()
     m.check(m.sh('systemctl is-system-running --wait', 240) in ('running', 'degraded'), 'the start is complete')
     watched_shortage(m)
-    m.off(lambda: m.sh('systemctl --no-block poweroff'))
+    m.off(lambda: m.leave('poweroff'))
     return m
 
 
@@ -518,7 +524,7 @@ def desktop_pressure():
         m.numbers['shell_ms_before_and_without_lanes'] = {'state': [before[0], during[0]], 'start_menu': [before[1], during[1]]}
         m.check(during[0] < 10 * before[0] + 500 and during[1] < 10 * before[1] + 500, f'the shell answers: {before} ms before, {during} ms now')
         m.check(bool(m.until(lambda: told().get('lanes'), 120)), 'lanes run again afterwards')
-    m.off(lambda: m.sh('systemctl --no-block poweroff'))
+    m.off(lambda: m.leave('poweroff'))
     return m
 
 
@@ -554,7 +560,7 @@ def desktop_memory():
         m.check(m.sh('ls /home/aios/.config/aios/*.json 2>/dev/null; true') == '', 'the preset is gone without a trace')
         m.sh('systemctl restart aios-desktop@tty1')
         m.check(bool(m.until(lambda: 'LLVM' in m.sh(libraries), 120)), 'and OpenGL is back')
-    m.off(lambda: m.sh('systemctl --no-block poweroff'))
+    m.off(lambda: m.leave('poweroff'))
     return m
 
 
@@ -570,7 +576,7 @@ def desktop_bios():
         m.picture('metro')
         m.sh('aios-shellctl show-desktop', user=True)
         m.common('short')
-        m.off(lambda: m.sh('systemctl --no-block poweroff'))
+        m.off(lambda: m.leave('poweroff'))
         return m
     m.end()
     return m
@@ -601,7 +607,7 @@ def safe_uefi():
     if m.desktop():
         m.check((m.state() or {}).get('factory') is True, 'factory settings')
         m.check('simpledrm' in m.sh('readlink /sys/class/drm/card0/device/driver; ls -l /sys/class/drm/card0/device/; dmesg | grep -i simpledrm'), 'the picture comes from the firmware')
-    m.off(lambda: m.sh('systemctl --no-block poweroff'))
+    m.off(lambda: m.leave('poweroff'))
     return m
 
 
@@ -611,7 +617,7 @@ def safe_bios():
     m.up()
     if m.desktop():
         m.check((m.state() or {}).get('factory') is True, 'factory settings')
-    m.off(lambda: m.sh('systemctl --no-block poweroff'))
+    m.off(lambda: m.leave('poweroff'))
     return m
 
 
@@ -623,7 +629,7 @@ def persist_missing():
     if m.desktop():
         m.check(bool(m.until(lambda: any(w['title'] == 'Notice' for w in (m.state() or {}).get('windows', [])), 20)), 'the desktop says that nothing is kept')
         m.check('is not attached' in m.sh('aios-persist status'), 'and the command says why')
-    m.off(lambda: m.sh('systemctl --no-block poweroff'))
+    m.off(lambda: m.leave('poweroff'))
     return m
 
 
@@ -639,7 +645,7 @@ def persist_uefi():
     m.check('was not asked for' in m.sh('aios-persist status'), 'a filesystem that is there is not used unasked')
     m.check('Nothing is persistent yet' in m.sh('aios-persist init') and m.sh('aios-persist enable settings documents') and m.code == 0, 'set up by hand')
     m.text = b''
-    m.sh('umount /run/aios/persist; systemctl --no-block reboot')
+    m.leave('reboot', 'umount /run/aios/persist')
     m.menu('AIOS with persistence', 'down', 'ret')
     m.up()
     if m.desktop():
@@ -647,7 +653,7 @@ def persist_uefi():
         m.sh('aios-config set desktop clock.seconds true; echo letter >~/Documents/letter; echo gone >~/gone; sync', user=True)
         m.check(m.code == 0, 'settings and a document written')
         m.text = b''
-        m.sh('systemctl --no-block reboot')
+        m.leave('reboot')
         m.menu('AIOS with persistence', 'down', 'ret')
         m.up()
         if m.desktop():
@@ -656,7 +662,7 @@ def persist_uefi():
             m.check(m.sh('ls /home/aios/gone 2>/dev/null; true') == '', 'the rest is gone')
             m.check(m.sh('cat /run/aios-persist/active') == 'settings documents', 'and System Properties can tell')
             m.check(not any(w['title'] == 'Notice' for w in m.state()['windows']), 'no warning, as it works')
-    m.sh('systemctl --no-block poweroff')
+    m.leave('poweroff')
     m.until(lambda: m.do('query-status')['status'] == 'shutdown', 120)
     m.check(m.do('query-status')['status'] == 'shutdown', 'the system turns the machine off')
     m.do('quit')
