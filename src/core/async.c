@@ -171,7 +171,7 @@ static void done(void *argument,aios_task_id id,aios_task_outcome outcome,int co
     if(unlock(s,AIOS_OK)!=AIOS_OK || !tell)return;
     s->config.notify(s->config.user);
     if(lock(s)!=AIOS_OK)return;
-    s->telling--;
+    if(--s->telling==0 && s->closed)(void)s->ops.cond_broadcast(s->ops.context,s->arrived);
     (void)unlock(s,AIOS_OK);
 }
 
@@ -440,8 +440,11 @@ int aios_async_close(aios_async *s,aios_pool_close_mode mode) {
 }
 int aios_async_destroy(aios_async *s) {
     int rc=enter(s);if(rc!=AIOS_OK)return rc;
-    rc=unlock(s,!s->closed || s->stats.pending || s->stats.ready || s->takers || s->watchers || s->spinning ||
-        s->telling?AIOS_BUSY:AIOS_OK);
+    if(!s->closed || s->stats.pending || s->stats.ready || s->takers || s->watchers || s->spinning)rc=AIOS_BUSY;
+    /* The last completion may have been taken before the call that announced it returned. */
+    while(rc==AIOS_OK && s->telling)
+        if(s->ops.cond_wait(s->ops.context,s->arrived,s->mutex)!=0)rc=AIOS_INTERNAL;
+    rc=unlock(s,rc);
     if(rc!=AIOS_OK)return rc;
     rc=aios_pool_serve(s->pool,0);if(rc!=AIOS_OK)return rc;
     dispose(s);

@@ -638,8 +638,39 @@ static void functional(void) {
     test_notification();
     test_zero_and_close();
 }
+/* The last completion is taken while the call that announced it is still on its way back:
+   everything asked of the caller is done, so destroying succeeds, once that has returned. */
+static atomic_int slow_open,slow_in,slow_out;
+static void slow_notify(void *user) {
+    (void)user;
+    atomic_store(&slow_in,1);
+    while(!atomic_load(&slow_open))rig_nap();
+    atomic_store(&slow_out,1);
+}
+static int nothing(void *user,aios_lane_view *v){(void)user;(void)v;return AIOS_TASK_DONE;}
+static void *let_go(void *user) {
+    (void)user;
+    for(int i=0;i<200;i++)rig_nap();
+    atomic_store(&slow_open,1);
+    return NULL;
+}
+static void test_slow_notify(void) {
+    rig g;rig_config c=config(1,1);
+    rig_open(&g,&c);rig_capacity(&g,1);
+    aios_async *s;aios_request q;aios_completion o;uint32_t n=0;pthread_t t;
+    CHECK(aios_async_create(&g.ops,&(aios_async_config){.capacity=2,.notify=slow_notify},g.pool,&s)==AIOS_OK);
+    aios_request_spec spec={.context=g.context[0],.run=nothing,.width=1};
+    CHECK(aios_async_submit(s,&spec,&q)==AIOS_OK);
+    AWAIT(atomic_load(&slow_in));
+    CHECK(aios_async_take(s,&o,1,0,&n)==AIOS_OK && n==1 && aios_async_close(s,AIOS_POOL_DRAIN)==AIOS_OK);
+    MUST(pthread_create(&t,NULL,let_go,NULL)==0);
+    CHECK(!atomic_load(&slow_out) && aios_async_destroy(s)==AIOS_OK && atomic_load(&slow_out));
+    MUST(pthread_join(t,NULL)==0);
+    rig_finish(&g);rig_shut(&g);
+}
 int main(void) {
     test_arguments();
+    test_slow_notify();
     functional();
     look=AIOS_POOL_SPIN_MAX;functional();
     test_look();

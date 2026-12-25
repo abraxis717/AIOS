@@ -112,7 +112,8 @@ int aios_async_get_stats(aios_async *,aios_async_stats *);
 /* Stops submission. CANCEL also cancels everything that is not running, none of which
  * starts any more, and asks the rest to stop. AIOS_BUSY while requests are pending or completions untaken. */
 int aios_async_close(aios_async *,aios_pool_close_mode);
-/* Before the pool. AIOS_BUSY unless closed, with every completion taken. */
+/* Before the pool. AIOS_BUSY unless closed, with every completion taken. Waits for a
+ * notify that has not returned yet. */
 int aios_async_destroy(aios_async *);
 #ifdef __cplusplus
 }
