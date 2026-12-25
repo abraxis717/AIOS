@@ -5,6 +5,7 @@
 #ifndef AIOS_INSTANCE_H
 #define AIOS_INSTANCE_H
 #include "aios/context.h"
+#include "aios/device.h"
 #include "aios/diagnostics.h"
 #include "aios/host.h"
 #ifdef __cplusplus
@@ -96,6 +97,13 @@ int aios_instance_open_shared(const aios_profile *,const aios_tuning *,aios_inst
  * AIOS_BUSY: not within the time; the host may be short of memory. */
 int aios_instance_wait(aios_instance *,uint64_t timeout_ns);
 int aios_instance_get(aios_instance *,aios_instance_parts *);
+/* The devices of the instance. The first call makes the object, with this configuration
+ * (NULL: aios_devices_defaults) and with a description of the processor if it brings none;
+ * every further one gets the same, whatever it brings. An instance that is never asked has
+ * none. It ends with the instance, whose close answers AIOS_BUSY while a queue, an
+ * allocation, a fence or an operation is left; adapters are detached then, and what they
+ * point to must last until that. */
+int aios_instance_devices(aios_instance *,const aios_devices_config *,aios_devices **);
 /* Closed for new work from the first call on. AIOS_BUSY while work is unfinished,
  * completions are not taken or contexts not retired: do that and call again.
  * cancel: queued work ends as cancelled instead of running first. */

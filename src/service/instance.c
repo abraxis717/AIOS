@@ -12,6 +12,7 @@ struct aios_instance {
     aios_host_sampler *sampler;
     aios_host_notifier *notifier;
     char name[33];
+    pthread_mutex_t lock;aios_devices *devices;    /* made when asked for */
 };
 #define TRY(call) do {rc=(call);if(rc!=AIOS_OK)goto fail;} while(0)
 
@@ -32,6 +33,7 @@ static int dismantle(aios_instance *i,int cancel) {
     if(i->notifier){TRY(aios_host_notifier_destroy(i->notifier));i->notifier=NULL;}
     if(p->control){TRY(aios_control_destroy(p->control));p->control=NULL;}
     if(i->sampler){TRY(aios_host_sampler_destroy(i->sampler));i->sampler=NULL;}
+    if(i->devices){TRY(aios_devices_destroy(i->devices));i->devices=NULL;}
     if(p->pool){TRY(aios_pool_destroy(p->pool));p->pool=NULL;}
     if(p->fms){TRY(aios_fms_destroy(p->fms));p->fms=NULL;}
     if(p->exchange){TRY(aios_exchange_destroy(p->exchange));p->exchange=NULL;}
@@ -40,6 +42,7 @@ static int dismantle(aios_instance *i,int cancel) {
     if(p->ledger){TRY(aios_ledger_destroy(p->ledger));p->ledger=NULL;}
     if(p->registry){TRY(aios_registry_destroy(p->registry));p->registry=NULL;}
     if(p->authority){TRY(aios_authority_close(p->authority));TRY(aios_authority_destroy(p->authority));p->authority=NULL;}
+    (void)pthread_mutex_destroy(&i->lock);
     free(i);return AIOS_OK;
 fail:
     return rc;
@@ -83,6 +86,7 @@ int aios_instance_open_tuned(const aios_profile *c,const aios_tuning *t,aios_ins
     aios_tuning usual;
     if(!t){aios_tuning_defaults(&usual);t=&usual;}
     aios_instance *i=calloc(1,sizeof(*i));if(!i)return AIOS_NOMEM;
+    if(pthread_mutex_init(&i->lock,NULL)!=0){free(i);return AIOS_INTERNAL;}
     aios_instance_parts *p=&i->part;aios_memory_ops host;int rc;
     memcpy(i->name,c->name,sizeof(i->name));
     TRY(aios_host_platform(&i->platform));TRY(aios_posix_threads(&i->threads));TRY(aios_posix_memory(&host));
@@ -158,6 +162,17 @@ int aios_instance_wait(aios_instance *i,uint64_t timeout_ns) {
 int aios_instance_get(aios_instance *i,aios_instance_parts *out) {
     if(!i || !out)return AIOS_INVALID;
     *out=i->part;return AIOS_OK;
+}
+int aios_instance_devices(aios_instance *i,const aios_devices_config *c,aios_devices **out) {
+    if(out)*out=NULL;
+    if(!i || !out)return AIOS_INVALID;
+    aios_devices_config usual;
+    if(!c)aios_devices_defaults(&usual);else usual=*c;
+    if(pthread_mutex_lock(&i->lock)!=0)return AIOS_INTERNAL;
+    int rc=i->devices?AIOS_OK:aios_devices_create(i->part.threads,&usual,i->part.fms,&i->devices);
+    *out=i->devices;
+    (void)pthread_mutex_unlock(&i->lock);
+    return rc;
 }
 int aios_instance_close(aios_instance *i,int cancel) {
     if(!i)return AIOS_INVALID;

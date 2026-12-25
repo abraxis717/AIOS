@@ -61,9 +61,11 @@ static void account_ledger(const aios_ledger_class *h,uint64_t fresh,aios_govern
     uint64_t estimate=sat_mul(u->drones,c->state_bytes_per_drone);
     uint64_t scratch=h[AIOS_MEMORY_LANE_SCRATCH].committed+h[AIOS_MEMORY_LANE_SCRATCH].reserved;
     uint64_t other_reserved=h[AIOS_MEMORY_SHARED_IMMUTABLE].reserved+
-        h[AIOS_MEMORY_RUNTIME_METADATA].reserved+h[AIOS_MEMORY_COMMUNICATION].reserved;
+        h[AIOS_MEMORY_RUNTIME_METADATA].reserved+h[AIOS_MEMORY_COMMUNICATION].reserved+
+        h[AIOS_MEMORY_DEVICE].reserved;
     uint64_t other=h[AIOS_MEMORY_SHARED_IMMUTABLE].committed+
-        h[AIOS_MEMORY_RUNTIME_METADATA].committed+h[AIOS_MEMORY_COMMUNICATION].committed+other_reserved;
+        h[AIOS_MEMORY_RUNTIME_METADATA].committed+h[AIOS_MEMORY_COMMUNICATION].committed+
+        h[AIOS_MEMORY_DEVICE].committed+other_reserved;
     uint64_t private_reserved=h[AIOS_MEMORY_PRIVATE_CONTEXT].reserved;
     uint64_t private_committed=h[AIOS_MEMORY_PRIVATE_CONTEXT].committed;
     uint64_t promised=sat_sub(estimate,private_committed);
@@ -258,7 +260,7 @@ int aios_fms_destroy(aios_fms *f) {
     if(!f)return AIOS_INVALID;
     aios_authority *a=f->authority;
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-    rc=a->control?AIOS_BUSY:aios_authority_revoke_locked(a);
+    rc=a->control || a->devices?AIOS_BUSY:aios_authority_revoke_locked(a);
     if(rc==AIOS_OK)a->claimed=0;
     rc=aios_authority_unlock(a,rc);
     if(rc!=AIOS_OK)return rc;

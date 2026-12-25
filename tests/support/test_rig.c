@@ -147,7 +147,7 @@ aios_memory_stats rig_memory(rig *g) {
     MUST((s.free_bytes==0)==(s.free_ranges==0) && s.allocated_bytes<=s.peak_allocated_bytes);
     uint64_t held=0;
     for(unsigned c=0;c<AIOS_MEMORY_CLASS_COUNT;c++)
-        if(c!=AIOS_MEMORY_RUNTIME_METADATA)held+=rig_class(g,c).committed;
+        if(c!=AIOS_MEMORY_RUNTIME_METADATA && c!=AIOS_MEMORY_DEVICE)held+=rig_class(g,c).committed;
     MUST(held==s.allocated_bytes);
     return s;
 }

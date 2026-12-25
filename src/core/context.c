@@ -7,11 +7,13 @@
 
 typedef struct {
     aios_registry *registry;aios_memory *memory;aios_directory *directory;aios_exchange *exchange;
+    int devices;                           /* there are some */
     int idle;                              /* a control service, and not one lane granted */
 } services;
 static int attached(aios_authority *a,services *s) {
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-    *s=(services){a->registry,a->memory,a->directory,a->exchange,a->control && !a->publication.lane_ceiling};
+    *s=(services){a->registry,a->memory,a->directory,a->exchange,a->devices!=NULL,
+        a->control && !a->publication.lane_ceiling};
     return aios_authority_unlock(a,s->registry?AIOS_OK:AIOS_INVALID);
 }
 int aios_context_admit(aios_authority *a,const aios_context_config *c,aios_drone *out) {
@@ -55,7 +57,9 @@ int aios_context_retire(aios_authority *a,aios_drone d) {
         return u==AIOS_OK?rc:u;
     }
     /* From here on it either succeeds or a lock has failed for good. */
-    if(s.exchange)rc=aios_exchange_context_drop(s.exchange,d);
+    aios_devices *devices=s.devices?aios_devices_visit(a):NULL;
+    if(devices){rc=aios_devices_context_drop(devices,d);aios_devices_leave(a);}
+    if(rc==AIOS_OK && s.exchange)rc=aios_exchange_context_drop(s.exchange,d);
     if(rc==AIOS_OK && s.directory)rc=aios_directory_context_drop(s.directory,d);
     if(rc==AIOS_OK && s.memory)rc=aios_memory_context_drop(s.memory,d);
     int u=aios_registry_end_retire(s.registry,d,rc==AIOS_OK);

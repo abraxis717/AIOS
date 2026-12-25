@@ -24,7 +24,9 @@ extern "C" {
 typedef enum {
     AIOS_OK = 0, AIOS_REFUSED = 1, AIOS_BUSY = 2,
     AIOS_INVALID = -1, AIOS_STALE = -2, AIOS_FOREIGN = -3,
-    AIOS_OVERFLOW = -4, AIOS_NOMEM = -5, AIOS_INTERNAL = -6
+    AIOS_OVERFLOW = -4, AIOS_NOMEM = -5, AIOS_INTERNAL = -6,
+    AIOS_LOST = -7,                /* the device is gone, and with it what was on it */
+    AIOS_EXPIRED = -8              /* not over within the time that was given to it */
 } aios_status;
 typedef struct aios_platform {
     void *context;

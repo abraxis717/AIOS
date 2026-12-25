@@ -58,6 +58,10 @@ typedef struct {
 #define AIOS_TASK_DONE  0
 #define AIOS_TASK_DEFER 1          /* park until aios_pool_resume */
 #define AIOS_TASK_YIELD 2          /* run again after the work already queued */
+/* From an AIOS_TASK_EXTERNAL task: the work goes on somewhere else, on a device for
+ * instance. The lane is free at once, and the task ends when aios_pool_finish says so,
+ * without another run. */
+#define AIOS_TASK_SUBMITTED 3
 
 /* Callback contract
  * - run and done are called with no AIOS lock held. They may call submit,
@@ -84,6 +88,7 @@ typedef void (*aios_task_done)(void *user,aios_task_id,aios_task_outcome,int cod
 #define AIOS_TASK_ORDERED    1u
 #define AIOS_TASK_DEFERRABLE 2u    /* may return AIOS_TASK_DEFER */
 #define AIOS_TASK_PARKED     4u    /* with DEFERRABLE: does not start before its first resume */
+#define AIOS_TASK_EXTERNAL   8u    /* may return AIOS_TASK_SUBMITTED */
 typedef struct {
     aios_drone context;            /* resident in the authority's registry */
     aios_task_run run;
@@ -150,13 +155,26 @@ int aios_pool_resume(aios_pool *,aios_task_id);
  * yields or is refused its lane instead of completing. */
 int aios_pool_cancel(aios_pool *,aios_task_id);
 int aios_lane_cancel_requested(const aios_lane_view *);
+/* Ends a task that has returned AIOS_TASK_SUBMITTED, on the calling thread: done has been
+ * called when this returns. While the callback is still running, the end is remembered for
+ * this run and takes effect if it returns AIOS_TASK_SUBMITTED. Nothing else ends such a
+ * task: cancelling it, or closing the pool, answers AIOS_BUSY until whoever does the work
+ * has said that it is over. AIOS_INVALID: not an external task, or an outcome that does
+ * not exist. AIOS_BUSY: not handed over, or ended already. */
+int aios_pool_finish(aios_pool *,aios_task_id,aios_task_outcome,int code);
+typedef struct {
+    uint64_t submitted,finished;   /* submitted = finished + outstanding */
+    uint32_t outstanding,peak;
+} aios_pool_external_stats;
+int aios_pool_get_external_stats(aios_pool *,aios_pool_external_stats *);
 
 typedef enum {
     AIOS_TASK_STATE_READY = 1,     /* queued, waiting for a lane */
     AIOS_TASK_STATE_HELD = 2,      /* waiting for an earlier ordered task */
     AIOS_TASK_STATE_RUNNING = 3,   /* or a worker is asking for its lane */
     AIOS_TASK_STATE_DEFERRED = 4,  /* waiting for a resume */
-    AIOS_TASK_STATE_FINISHING = 5  /* being cancelled */
+    AIOS_TASK_STATE_FINISHING = 5, /* being cancelled */
+    AIOS_TASK_STATE_SUBMITTED = 6  /* waiting for aios_pool_finish */
 } aios_task_state;
 int aios_pool_task_state(aios_pool *,aios_task_id,aios_task_state *);
 

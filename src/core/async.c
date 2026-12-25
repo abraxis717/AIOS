@@ -178,7 +178,7 @@ static void done(void *argument,aios_task_id id,aios_task_outcome outcome,int co
 /* --- submission ------------------------------------------------------------ */
 static int valid(const aios_request_spec *q,uint32_t after) {
     return q->run && q->width && q->after_count<=after &&
-        !(q->flags&~(AIOS_TASK_ORDERED|AIOS_TASK_DEFERRABLE));
+        !(q->flags&~(AIOS_TASK_ORDERED|AIOS_TASK_DEFERRABLE|AIOS_TASK_EXTERNAL));
 }
 /* The lock is held. Links record i to those of its prerequisites still pending. */
 static int await(aios_async *s,uint32_t i,const aios_request_spec *q) {

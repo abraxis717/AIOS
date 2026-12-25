@@ -60,6 +60,9 @@ memory of others, devices, and the use from Rust and Python.
 | `diagnostics.h` | Snapshots for other processes (libaios) | `aios_diagnostics_` create, snapshot, destroy |
 | `service.h` | Operations for other processes of the user (libaios, Linux) | `aios_service_` create, resume, get_state, get_stats, close; `aios_call_` describe, answer, piece_bytes, set_state |
 | `client.h` | Using such a service, without a runtime (libaios, Linux) | `aios_client_` connect, describe, call, cancel, ask, next, descriptor, close |
+| `device.h` | Devices: what may be held and started on them | `aios_devices_` create, attach, scan, detach, list, observe, step, get_stats, destroy; `aios_device_` describe, set_limits, get_status, domain, report_lost, remove; `aios_domain_get_status`; `aios_queue_` create, adopt, describe, destroy; `aios_allocation_` create, adopt, share, native, host, describe, release; `aios_operation_` begin, submitted, withdraw, complete, cancel, transfer, describe; `aios_fence_` create, import, signal, query, wait, await, release |
+| `backend.h` | What an adapter for a kind of device implements | types only |
+| `simulated.h` | A deterministic device, for tests | `aios_simulation_` create, backend, submit, advance, set_condition, fail, get_stats, destroy |
 | `version.h` | The loaded library (libaios) | `aios_version`, `aios_abi_version` |
 | Adapters | POSIX | `aios_posix_platform`, `aios_posix_threads`, `aios_posix_lock_briefly`, `aios_posix_memory` |
 
@@ -74,7 +77,9 @@ use once there is an arena, instead of those of the registry.
 signature, so sources and objects written for S2 keep working. Checked by compiling
 13 suites and the example of S2 against the S2 headers and linking them with the
 S6 libraries: all pass but `ledger`, which expects memory class 4 not to exist; it
-is now `AIOS_MEMORY_COMMUNICATION`. A change to an existing layout or meaning would
+is now `AIOS_MEMORY_COMMUNICATION`, and class 5 is `AIOS_MEMORY_DEVICE` since 0.10. Status
+values, reasons, classes and task results may be added in later versions; a program treats one
+that it does not know as a failure. A change to an existing layout or meaning would
 raise `AIOS_ABI_VERSION`.
 
 For installation on Linux everything is one library: `libaios.so.1`, whose number is
@@ -84,7 +89,9 @@ holds what 0.7 exported and never changes, which the test checks as well. `AIOS_
 the calls added in 0.8: a program that uses one of them is refused by an older library
 when it starts, and every other program runs with either. `AIOS_1.2` does the same for the
 24 calls added in 0.9: `aios_context_set_state` and `get_state`, `aios_async_end_context` and `set_spin`,
-`aios_control_listen` and `unlisten`, `aios_instance_open_shared`, and all of `service.h` and `client.h`. Programs that embed the sources can still take the separate static libraries
+`aios_control_listen` and `unlisten`, `aios_instance_open_shared`, and all of `service.h` and `client.h`.
+`AIOS_1.3` has what 0.10 added: `device.h`, `simulated.h`, `aios_instance_devices`, `aios_pool_finish` and
+`aios_pool_get_external_stats`. Programs that embed the sources can still take the separate static libraries
 `aios_core`, `aios_posix` and `aios_host`, and `-DAIOS_PACKAGE=OFF` leaves the
 combined ones out. [arch-packages.md](arch-packages.md) covers installation,
 [runtime-configuration.md](runtime-configuration.md) profiles and diagnostics.

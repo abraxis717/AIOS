@@ -548,7 +548,7 @@ int aios_directory_destroy(aios_directory *d) {
     rc=unlock(d,d->stats.resources || d->stats.references?AIOS_BUSY:AIOS_OK);
     if(rc!=AIOS_OK)return rc;
     rc=aios_authority_lock(d->authority);if(rc!=AIOS_OK)return rc;
-    int needed=d->authority->exchange!=NULL;
+    int needed=d->authority->exchange || d->authority->devices;
     if(!needed)d->authority->directory=NULL;
     rc=aios_authority_unlock(d->authority,needed?AIOS_BUSY:AIOS_OK);if(rc!=AIOS_OK)return rc;
     dispose(d);

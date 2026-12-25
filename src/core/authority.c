@@ -262,7 +262,7 @@ int aios_authority_destroy(aios_authority *a) {
     if(!a)return AIOS_INVALID;
     int rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
     rc=(!a->closing || a->executing || a->claimed || a->registry ||
-        a->ledger || a->pool || a->memory || a->directory)?AIOS_BUSY:AIOS_OK;
+        a->ledger || a->pool || a->memory || a->directory || a->devices)?AIOS_BUSY:AIOS_OK;
     int u=aios_authority_unlock(a,AIOS_OK);if(u!=AIOS_OK)return u;
     if(rc!=AIOS_OK)return rc;
     a->platform.mutex_destroy(a->platform.context,a->mutex);AIOS_FREE(a);return AIOS_OK;
