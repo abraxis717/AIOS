@@ -20,9 +20,9 @@
    "properties": {
     "endpoint": {
      "type": "string",
-     "pattern": "^(|https?://[^\\s]+|unix:/[^\\s:]+(:/[^\\s]*)?)$",
+     "pattern": "^(|https?://[^\\s]+|unix:/[^\\s:]+(:/[^\\s]*)?|service:[a-z0-9-]{1,32})$",
      "maxLength": 500,
-     "description": "http://127.0.0.1:PORT/PATH, or unix:/SOCKET:/PATH; empty: none"
+     "description": "http://127.0.0.1:PORT/PATH, unix:/SOCKET:/PATH, or service:NAME for a local service of AIOS; empty: none"
     },
     "allow_remote": {
      "type": "boolean",
@@ -53,6 +53,12 @@
      "maxLength": 200,
      "description": "JSON pointer to the text of one piece of a streamed answer"
     },
+    "progress": {
+     "type": "string",
+     "pattern": "^(/[^/]+)*$",
+     "maxLength": 200,
+     "description": "JSON pointer to words about the progress, shown below the conversation; empty: none"
+    },
     "stream": {
      "type": "boolean",
      "description": "Ask for the answer piece by piece"
@@ -70,8 +76,8 @@
      "description": "Longest silence before and within an answer"
     }
    },
-   "required": ["endpoint", "allow_remote", "request", "model", "extra", "answer", "delta", "stream", "connect_timeout_ms", "idle_timeout_ms"],
-   "x-order": ["endpoint", "allow_remote", "request", "model", "extra", "answer", "delta", "stream", "connect_timeout_ms", "idle_timeout_ms"]
+   "required": ["endpoint", "allow_remote", "request", "model", "extra", "answer", "delta", "progress", "stream", "connect_timeout_ms", "idle_timeout_ms"],
+   "x-order": ["endpoint", "allow_remote", "request", "model", "extra", "answer", "delta", "progress", "stream", "connect_timeout_ms", "idle_timeout_ms"]
   },
   "labels": {
    "type": "object",

@@ -31,6 +31,7 @@ ChatWindow::ChatWindow() : adapter_(new ChatAdapter({}, this)) {
     all->addWidget(transcript_, 1); all->addWidget(input_); all->addLayout(row);
     setCentralWidget(middle);
     status_ = new QLabel; status_->setObjectName("status"); place_ = new QLabel; place_->setObjectName("place");
+    status_->setTextFormat(Qt::PlainText); place_->setTextFormat(Qt::PlainText);     // it may be a service that speaks
     statusBar()->setSizeGripEnabled(false); statusBar()->addWidget(status_, 1); statusBar()->addPermanentWidget(place_);
     connect(send_, &QPushButton::clicked, this, &ChatWindow::send);
     connect(stop_, &QPushButton::clicked, adapter_, &ChatAdapter::stop);
@@ -53,6 +54,7 @@ ChatWindow::ChatWindow() : adapter_(new ChatAdapter({}, this)) {
         if (messages_.isEmpty() || messages_.last().mine) { messages_ << ChatMessage{false, {}}; write(at(config_, "labels.service").toString() + ": ", true); }
         messages_.last().text += t; write(t); status("Answering...");
     });
+    connect(adapter_, &ChatAdapter::progress, this, [this](const QString &what) { status(what); });
     connect(adapter_, &ChatAdapter::finished, this, [this] { over({}); keep(); status("Ready"); });
     connect(adapter_, &ChatAdapter::stopped, this, [this] { over("[stopped]"); status("Stopped"); });
     connect(adapter_, &ChatAdapter::failed, this, [this](const QString &why) { over("[" + why + "]"); status("Failed: " + why); });
@@ -80,7 +82,7 @@ void ChatWindow::read() {
     else status(adapter_->problem().isEmpty() ? "Ready" : adapter_->problem());
     busy(false);
 }
-void ChatWindow::status(const QString &s) { status_->setText(s); status_->setToolTip(s); }
+void ChatWindow::status(const QString &s) { status_->setText(s); status_->setToolTip("<qt>" + s.toHtmlEscaped() + "</qt>"); }
 void ChatWindow::busy(bool b) { send_->setEnabled(!b); stop_->setEnabled(b); keyed_[0]->setEnabled(b); }
 void ChatWindow::write(const QString &text, bool label) {
     // Always as plain text: what a service sends is never interpreted.

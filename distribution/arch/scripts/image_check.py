@@ -93,7 +93,7 @@ check(all(files.get(f'/etc/systemd/system/{u}.service', [''] * 4)[3] == '/dev/nu
 check(files['/etc/sudoers.d/aios-live'][:3] == ('-r--r-----', 0, 0), 'sudo rule belongs to root')
 for f in ('/usr/lib/libaios.so.1', '/usr/bin/aiosctl', '/usr/bin/aios-run', '/usr/bin/aios-persist', '/usr/lib/systemd/system-generators/aios-live-generator'):
     check(f in files, f)
-for f in ('/usr/bin/aios-session', '/usr/bin/aios-shell', '/usr/lib/qt6/plugins/styles/aiosstyle.so', '/usr/lib/qt6/plugins/aios/aioshttp.so', '/usr/share/aios/desktop/start-logo.png',
+for f in ('/usr/bin/aios-session', '/usr/bin/aios-shell', '/usr/lib/qt6/plugins/styles/aiosstyle.so', '/usr/lib/qt6/plugins/aios/aioshttp.so', '/usr/lib/qt6/plugins/aios/aiosservice.so', '/usr/share/aios/desktop/start-logo.png',
           '/usr/lib/systemd/system/aios-desktop@.service', '/usr/bin/fvwm3', '/usr/bin/Xorg', '/usr/bin/xterm', '/usr/lib/xorg/modules/drivers/modesetting_drv.so'):
     check((f in files) == graphical, f if graphical else 'not in this image: ' + f)
 found = [f for f in files if re.search(r'/lib(X11|Qt6\w+|GL|wayland-client|cairo)\.so', f)]

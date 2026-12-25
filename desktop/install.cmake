@@ -1,7 +1,7 @@
 # Where things go.
 install(TARGETS ${programs} DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(TARGETS aiosstyle DESTINATION ${CMAKE_INSTALL_LIBDIR}/qt6/plugins/styles)
-install(TARGETS aioshttp DESTINATION ${CMAKE_INSTALL_LIBDIR}/qt6/plugins/aios)
+install(TARGETS aioshttp aiosservice DESTINATION ${CMAKE_INSTALL_LIBDIR}/qt6/plugins/aios)
 install(PROGRAMS session/aios-session session/aios-session-start DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY session/applications DESTINATION ${CMAKE_INSTALL_DATADIR} FILES_MATCHING PATTERN "*.desktop")
 install(FILES session/aios.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/xsessions)

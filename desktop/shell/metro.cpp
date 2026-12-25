@@ -313,6 +313,7 @@ void Metro::askService(Tile *t) {
     // Only whether something listens; nothing is sent.
     auto tell = [show](bool listens) { show(listens ? "reachable" : "does not answer"); };
     if (endpoint.startsWith("unix:")) { localProbe(endpoint.section(':', 1, 1), 3000, t, tell); return; }
+    if (endpoint.startsWith("service:")) { localProbe(qEnvironmentVariable("XDG_RUNTIME_DIR") + "/aios/services/" + endpoint.section(':', 1) + ".sock", 3000, t, tell); return; }
     const QUrl u(endpoint);
     if (localProbe(u.host(), u.port(u.scheme() == "https" ? 443 : 80), 3000, t, tell)) return;
     // A name of another computer: finding it is left to the chat's own tool.

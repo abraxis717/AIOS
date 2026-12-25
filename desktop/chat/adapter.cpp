@@ -26,7 +26,7 @@ void ChatAdapter::configure(const QJsonObject &c) {
     stop();
     service_ = c["service"].toObject();
     const QString e = service_["endpoint"].toString();
-    problem_.clear(); socket_.clear(); url_.clear();
+    problem_.clear(); socket_.clear(); url_.clear(); module_ = "aioshttp"; transport_ = nullptr;
     if (e.isEmpty()) { problem_ = "No service is configured"; return; }
     if (e.startsWith("unix:")) {
         socket_ = e.section(':', 1, 1);
@@ -34,21 +34,35 @@ void ChatAdapter::configure(const QJsonObject &c) {
         return;
     }
     url_ = QUrl(e);
+    if (url_.scheme() == "service") { module_ = "aiosservice"; return; }
     if (!url_.isValid() || url_.host().isEmpty()) problem_ = "The address is not valid: " + e;
     else if (!aios::isLoopback(url_.host()) && !service_["allow_remote"].toBool()) problem_ = "The address is not on this computer. Permit remote services in the settings to use it";
 }
-QString ChatAdapter::place() const { return socket_.isEmpty() ? url_.host() + (url_.port() > 0 ? ":" + QString::number(url_.port()) : QString()) : socket_; }
+QString ChatAdapter::place() const { return url_.scheme() == "service" ? url_.toString() : socket_.isEmpty() ? url_.host() + (url_.port() > 0 ? ":" + QString::number(url_.port()) : QString()) : socket_; }
 bool ChatAdapter::ready() {
     if (transport_) return true;
-    QPluginLoader l("aios/aioshttp");        // among the plugins of Qt; stays loaded
-    auto *f = qobject_cast<ChatTransportFactory *>(l.instance());
-    if (!f) { failure_ = "the network part of the chat cannot be loaded: " + l.errorString(); return false; }
-    transport_ = f->create(this);
-    // Accepted: from here on the service may take its time to think.
-    connect(transport_, &ChatTransport::accepted, this, [this] { if (busy_) limit_.start(service_["idle_timeout_ms"].toInt()); });
-    connect(transport_, &ChatTransport::received, this, &ChatAdapter::received);
-    connect(transport_, &ChatTransport::finished, this, &ChatAdapter::done);
-    connect(transport_, &ChatTransport::tested, this, [this](bool ok) { emit tested(ok, (ok ? "a service listens at " : "no service answers at ") + place()); });
+    if (!loaded_.contains(module_)) {
+        QPluginLoader l("aios/" + module_);  // among the plugins of Qt; stays loaded
+        auto *f = qobject_cast<ChatTransportFactory *>(l.instance());
+        if (!f) { failure_ = "the network part of the chat cannot be loaded: " + l.errorString(); return false; }
+        ChatTransport *t = loaded_[module_] = f->create(this);
+        auto *more = qobject_cast<ChatTransportDetail *>(t);
+        // Accepted: from here on the service may take its time to think.
+        connect(t, &ChatTransport::accepted, this, [this, more] {
+            if (!busy_) return;
+            limit_.start(service_["idle_timeout_ms"].toInt());
+            if (more && more->waiting()) emit progress("The service waits for capacity");
+        });
+        connect(t, &ChatTransport::received, this, &ChatAdapter::received);
+        connect(t, &ChatTransport::finished, this, &ChatAdapter::done);
+        connect(t, &ChatTransport::tested, this, [this, t, more](bool ok) {
+            if (t != transport_) return;     // configured anew since
+            if (more && ok) emit tested(true, place() + ": " + more->peer());
+            else if (more && !more->reason().isEmpty()) emit tested(false, more->reason());
+            else emit tested(ok, (ok ? "a service listens at " : "no service answers at ") + place());
+        });
+    }
+    transport_ = loaded_[module_]; detail_ = qobject_cast<ChatTransportDetail *>(transport_);
     return true;
 }
 QByteArray ChatAdapter::body(const QList<ChatMessage> &all) const {
@@ -70,6 +84,7 @@ void ChatAdapter::send(const QList<ChatMessage> &all) {
     if (!ready()) { emit failed(failure_); return; }
     busy_ = true; turn_++;
     limit_.start(service_["connect_timeout_ms"].toInt());
+    if (detail_) detail_->setPatience(service_["connect_timeout_ms"].toInt());
     transport_->post(url_, socket_, body(all));
 }
 void ChatAdapter::stop() { if (busy_) { stopping_ = true; transport_->abort(); } }
@@ -83,17 +98,20 @@ bool ChatAdapter::line(const QByteArray &raw) {
     if (e.error != QJsonParseError::NoError) { failure_ = "the service sent something that is not JSON"; return false; }
     const QString words = pointer(d.object(), service_["delta"].toString()).toString();
     if (!words.isEmpty()) { any_ = true; emit piece(words); }
+    else if (const QString at = service_["progress"].toString(); !at.isEmpty())
+        if (const QString doing = pointer(d.object(), at).toString().simplified().left(120); !doing.isEmpty()) emit progress(doing);
     return true;
 }
 void ChatAdapter::received(const QByteArray &more) {
     if (!busy_) return;
     limit_.start(service_["idle_timeout_ms"].toInt());
+    qsizetype from = buffer_.size();         // up to there no line ends
     buffer_ += more;
     if (buffer_.size() > Most) { failure_ = "the answer is too long"; transport_->abort(); return; }
     if (transport_->status() != 200 || transport_->json()) return;   // complete documents wait for the end
-    for (qsizetype at; (at = buffer_.indexOf('\n')) >= 0;) {
+    for (qsizetype at; (at = buffer_.indexOf('\n', from)) >= 0;) {
         const QByteArray l = buffer_.left(at);
-        buffer_.remove(0, at + 1);
+        buffer_.remove(0, at + 1); from = 0;
         const quint64 same = turn_;
         if (!line(l)) { transport_->abort(); return; }
         if (!busy_ || turn_ != same) return;                         // stopped by whoever got the piece
@@ -103,6 +121,7 @@ void ChatAdapter::done(bool ok) {
     if (!busy_) return;
     const int status = transport_->status();
     if (stopping_ || !failure_.isEmpty()) return end(failure_);
+    if (!ok && detail_ && !detail_->reason().isEmpty()) return end(detail_->reason());
     if (status >= 300) {
         const QString said = pointer(QJsonDocument::fromJson(buffer_).object(), "/error/message").toString().left(300);
         return end(QString("the service refused with status %1%2").arg(status).arg(said.isEmpty() ? "" : ": " + said));
