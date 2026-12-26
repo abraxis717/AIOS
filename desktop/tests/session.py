@@ -137,8 +137,8 @@ class Session:
     def run(self, *command, **k):
         return subprocess.run(command, env=self.env, capture_output=True, text=True, timeout=30, **k)
 
-    def start(self, *command):
-        p = subprocess.Popen(command, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    def start(self, *command, stdin=False):
+        p = subprocess.Popen(command, env=self.env, stdin=subprocess.PIPE if stdin else None, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         self.extra.append(p)
         return p
 
@@ -766,6 +766,84 @@ def displays():
     return all[0]
 
 
+def devices():
+    """What programs have registered is seen in System Properties and in Metro, and what is not known is said to be."""
+    program = helpers / 'devices'           # simulated ones, of a real runtime
+    if not program.exists():
+        return None
+    s = Session('devices', files={'.config/aios/metro.json': json.dumps({'format': 2, 'pages': [{'name': 'x', 'tiles': [
+        {'widget': 'devices', 'size': [2, 2], 'interval_ms': 1000}, {'widget': 'devices', 'size': [4, 2], 'interval_ms': 1000}, {'widget': 'devices', 'size': [1, 1], 'interval_ms': 1000}]}]})})
+    w, h = s.size
+    s.start('aios-properties', '--tab', 'devices')
+    s.check(s.until(lambda: s.window('System Properties'), 10), 'System Properties opens')
+    time.sleep(2.5)
+    s.look('devices-none')
+    s.key('alt+F4')
+    s.until(lambda: not s.window('System Properties'))
+    # Nothing of this makes a runtime or loads an adapter in the shell.
+    shell = next(q for q in pathlib.Path('/proc').glob('[0-9]*') if comm(q) == 'aios-shell' and mine(q, s))
+    p = s.start(program, stdin=True)
+    s.check(p.stdout.readline() == 'ready\n', 'a runtime with two devices')
+
+    def tell(what):
+        p.stdin.write(what + '\n')
+        p.stdin.flush()
+        return p.stdout.readline() == 'done\n'
+
+    s.run('aios-shellctl', 'metro')
+    s.until(lambda: s.surface('metro'))
+    on = s.until(lambda: s.part('metro', 'on:devices'))
+    time.sleep(1.5)
+    s.move(w - 20, h - 100)
+    before = {k: r for k, r in s.surface('metro')['parts'].items()}
+    first = s.look('devices-widget-computer')
+    s.click(on)
+    s.move(w - 20, h - 100)
+    time.sleep(0.3)
+    second = s.look('devices-widget')
+    tile = s.part('metro', 'tile:devices')
+    s.check(first.crop(tile) != second.crop(tile), 'the widget goes on to the next device')
+    s.click(s.part('metro', 'on:devices'))
+    s.move(w - 20, h - 100)
+    time.sleep(0.3)
+    s.check(s.look('devices-widget-shared').crop(tile) != second.crop(tile), 'and to the one after that')
+    s.check(before == {k: r for k, r in s.surface('metro')['parts'].items()}, 'without moving anything')
+    raised_squares(s, s.look(), 'whatever they show')
+    s.key('Escape')
+    s.until(lambda: not s.surface('metro'))
+    maps = (shell / 'maps').read_text()
+    s.check('libaios.so' not in maps and 'libaios-cuda' not in maps and 'libaios-vulkan' not in maps and 'nvidia' not in maps, 'the shell has loaded no runtime and no driver for it')
+    n = s.state()['measurements']
+    time.sleep(2.5)
+    s.check(s.state()['measurements'] == n and not s.state()['measuring'], 'nothing is measured while nobody looks')
+    s.start('aios-properties', '--tab', 'devices')
+    s.check(s.until(lambda: s.window('System Properties'), 10), 'System Properties opens')
+    time.sleep(2.5)
+    s.look('devices-computer')
+    computer = s.look()
+    s.key('Tab')                            # to the first control of the page
+    s.key('Down')
+    time.sleep(0.4)
+    accelerator = s.look('devices-accelerator')
+    s.key('Down')
+    time.sleep(0.4)
+    s.check(len({v.data for v in (computer, accelerator, s.look('devices-shared'))}) == 3, 'one after the other')
+    s.key('Up')
+    time.sleep(0.4)
+    s.check(tell('lose'), 'the first device is lost')
+    time.sleep(3)
+    s.look('devices-lost')
+    s.check(p.poll() is None and s.window('System Properties'), 'and everything goes on')
+    p.stdin.write('quit\n')
+    p.stdin.flush()
+    s.check(s.until(lambda: p.poll() == 0, 5), 'the runtime ends in order')
+    time.sleep(2.5)
+    s.look('devices-left')
+    s.key('alt+F4')
+    s.end()
+    return s
+
+
 def two_displays():
     """Metro is on the display where it is asked for, and on no other."""
     if not (os.path.exists(XORG) and os.path.exists(DUMMY)):
@@ -1186,7 +1264,7 @@ def service():
     return s
 
 
-scenarios = {f.__name__: f for f in (shell, metro, start, displays, two_displays, recovery, keyboard, chat, service, scales, idle)}
+scenarios = {f.__name__: f for f in (shell, metro, start, displays, two_displays, devices, recovery, keyboard, chat, service, scales, idle)}
 if __name__ == '__main__':
     a = argparse.ArgumentParser()
     a.add_argument('output')

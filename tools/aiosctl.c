@@ -38,6 +38,7 @@ static int usage(FILE *f) {
           "Runtime instances of your own processes, if they serve diagnostics\n"
           "  status [NAME]                which there are, and what they may do\n"
           "  contexts | lanes | memory [NAME]\n"
+          "  devices [NAME]               what they have registered, how much may be used of it, how old that is\n"
           "  snapshot [NAME]              everything, as JSON\n"
           "Local services, offered by your own processes to one another\n"
           "  services                     which there are, and how they are\n"
@@ -161,6 +162,35 @@ static void memory(const json *s) {
     }
     puts("  These limits hold for memory obtained from the runtime, not for the whole process.");
 }
+/* What a device does not say is absent from the snapshot, and unknown here. */
+static void bytes_of(const json *o,const char *label,const char *key) {
+    if(has(o,key))show_size(label,num(o,key));else printf("  %-26s unknown\n",label);
+}
+static void devices(const json *s) {
+    if(!has(s,"devices")){puts("  no devices used");return;}
+    printf("  %-26s %.0f with the processor; %.0f operations under way, %.0f done, %.0f failed, %.0f lost\n","Devices",num(s,"devices.count"),
+           num(s,"devices.outstanding"),num(s,"devices.completed"),num(s,"devices.failed"),num(s,"devices.lost"));
+    const json *list=aios_json_path(s,"devices.list");
+    for(const json *d=list?list->child:NULL;d;d=d->next) {
+        if(!strcmp(str(d,"class"),"cpu"))continue;
+        printf("  %s\n",str(d,"name"));
+        printf("  %-26s %s, through %s\n","  Kind",strcmp(str(d,"class"),"simulated")?str(d,"class"):"simulated, no hardware",str(d,"backend"));
+        printf("  %-26s %s, %s, pressure %s\n","  State",str(d,"state"),str(d,"reason"),str(d,"pressure"));
+        if(has(d,"sample_age_ms"))printf("  %-26s %.1f s ago\n","  Measured",num(d,"sample_age_ms")/1000);
+        else printf("  %-26s never\n","  Measured");
+        if(num(d,"live"))printf("  %-26s %.0f operations at a time\n","  Entitlement",num(d,"permitted")?num(d,"operations"):0);
+        else printf("  %-26s none in force\n","  Entitlement");
+        printf("  %-26s %.0f, waiting %.0f\n","  Under way",num(d,"outstanding"),num(d,"waiting"));
+        printf("  %-26s %s\n","  Unified memory",!has(d,"unified")?"unknown":num(d,"unified")?"yes":"no");
+        const json *domains=aios_json_path(d,"domains");
+        for(const json *m=domains?domains->child:NULL;m;m=m->next) {
+            printf("  %-26s %s\n","  Memory",str(m,"kind"));
+            bytes_of(m,"    physical","total_bytes");bytes_of(m,"    estimated available","available_bytes");
+            bytes_of(m,"    granted","budget_bytes");bytes_of(m,"    allocated","allocated_bytes");
+            bytes_of(m,"    registered","registered_bytes");
+        }
+    }
+}
 static int inspect(const char *what,const char *name) {
     instance found[64];size_t n=find(name,found,64);
     if(!n)return nobody(name);
@@ -171,6 +201,7 @@ static int inspect(const char *what,const char *name) {
         if(!strcmp(what,"status")){contexts(s);lanes(s);}
         else if(!strcmp(what,"contexts"))contexts(s);
         else if(!strcmp(what,"lanes"))lanes(s);
+        else if(!strcmp(what,"devices"))devices(s);
         else memory(s);
         aios_json_free(found[i].state);
     }
@@ -565,6 +596,6 @@ int main(int n,char **a) {
     if(!strcmp(c,"processors") && !name)return processors();
     if(!strcmp(c,"resources"))return resources(name);
     if(!strcmp(c,"snapshot"))return snapshot(name);
-    if(!strcmp(c,"status") || !strcmp(c,"contexts") || !strcmp(c,"lanes") || !strcmp(c,"memory"))return inspect(c,name);
+    if(!strcmp(c,"status") || !strcmp(c,"contexts") || !strcmp(c,"lanes") || !strcmp(c,"memory") || !strcmp(c,"devices"))return inspect(c,name);
     return usage(stderr);
 }

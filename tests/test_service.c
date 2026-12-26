@@ -274,6 +274,9 @@ static void with_devices(void) {
     CHECK(j && aios_json_path(j,"devices.count")->number==16);
     uint32_t shown=0;for(const json *e=aios_json_path(j,"devices.list")->child;e;e=e->next)shown++;
     CHECK(shown==12);
+    /* Measured, but whether the memory is the system's nobody has said. */
+    const json *first=aios_json_path(j,"devices.list")->child->next;
+    CHECK(aios_json_path(first,"sample_age_ms") && aios_json_path(first,"sample_age_ms")->number<60000 && !aios_json_path(first,"unified"));
     printf("snapshot of 16 devices with 4 domains each: %zu bytes\n",n);
     aios_json_free(j);
     /* Work on one of them, observed by the thread of the runtime. */

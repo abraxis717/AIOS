@@ -51,6 +51,7 @@ the counters.
 |---------|-------|
 | `aiosctl status` | instances of your applications: what they may do and why |
 | `aiosctl contexts`, `lanes`, `memory` | one aspect of them |
+| `aiosctl devices` | what they have registered: state, entitlement, memory, and how old the measurement is |
 | `aiosctl processors` | cores, kinds of core and memory nodes, as far as the system reports them |
 | `aiosctl resources` | the host, the limits of your session, each instance's share |
 | `aiosctl snapshot NAME` | the JSON |

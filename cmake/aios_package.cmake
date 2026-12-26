@@ -77,8 +77,11 @@ if(BUILD_TESTING)
   set_tests_properties(service local_service PROPERTIES TIMEOUT 300)
   add_test(NAME abi_exports COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
     -DLIB=$<TARGET_FILE:aios_shared> -DNM=${CMAKE_NM} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi_exports.cmake)
+  add_executable(aios_devices_served tests/support/devices_served.c)
+  target_link_libraries(aios_devices_served PRIVATE aios_shared)
+  target_compile_options(aios_devices_served PRIVATE ${AIOS_WARNINGS})
   add_test(NAME aiosctl COMMAND ${CMAKE_COMMAND} -DCTL=$<TARGET_FILE:aiosctl> -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
-    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/aiosctl_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/aiosctl_check.cmake)
+    -DDEVICES=$<TARGET_FILE:aios_devices_served> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/aiosctl_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/aiosctl_check.cmake)
   # The integration examples and the Python binding, as programs of their own.
   foreach(example integration/main external/graph external/revocation external/service external/client external/devices)
     string(REGEX REPLACE "/main$|external/" "" name ${example})

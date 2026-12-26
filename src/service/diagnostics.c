@@ -63,7 +63,7 @@ static void quoted(text *t,const char *key,const char *value,size_t most) {
    what comes after the devices. Fewer are listed rather than none; count has them all. */
 #define ONE_DEVICE 1600
 #define REST 800
-static int devices(text *out,aios_authority *authority) {
+static int devices(text *out,aios_authority *authority,uint64_t clock_ns) {
     static const char *const classes[]={"unknown","cpu","discrete","integrated","virtual","simulated"};
     static const char *const kinds[]={"unknown","host","device","unified","pinned"};
     static const char *const states[]={"unknown","available","unavailable","gone"};
@@ -88,7 +88,11 @@ static int devices(text *out,aios_authority *authority) {
             add(&t,",\"class\":\"%s\",\"state\":\"%s\",\"reason\":\"%s\",\"pressure\":\"%s\"",
                 NAMED(classes,info.device_class),NAMED(states,now.state),NAMED(reasons,now.reason),
                 pressure_name((aios_pressure)now.pressure));
-            U("unified",info.unified==AIOS_SUPPORT_YES);U("live",now.live);U("permitted",now.live && now.entitlement.permitted);
+            if(info.unified!=AIOS_SUPPORT_UNKNOWN)U("unified",info.unified==AIOS_SUPPORT_YES);
+            /* What is below was measured then; the rest is known at any time. */
+            const uint64_t at=now.sample.timestamp_ns;
+            if(at)U("sample_age_ms",clock_ns>at?(clock_ns-at)/1000000:0);
+            U("live",now.live);U("permitted",now.live && now.entitlement.permitted);
             U("operations",now.live?now.entitlement.operations:0);U("outstanding",now.outstanding);U("waiting",now.waiting);
             if(now.sample.known&AIOS_KNOWN_LOAD)U("load_permille",now.sample.load_permille);
             add(&t,",\"domains\":[");
@@ -216,7 +220,7 @@ int aios_diagnostics_snapshot(aios_diagnostics *d,char *buffer,size_t capacity,s
         U("memory_bound",w.bound);
         CLOSE();
     } else ABSENT("placement");
-    if(devices(&t,c->authority)!=AIOS_OK)return AIOS_INTERNAL;
+    if(devices(&t,c->authority,now)!=AIOS_OK)return AIOS_INTERNAL;
     aios_control_stats g;
     if(c->control && aios_control_get_stats(c->control,&g)==AIOS_OK) {
         OPEN("control");

@@ -26,6 +26,8 @@ alone pacman --root "$root" --cachedir /var/cache/pacman/pkg -U --noconfirm --no
 useradd --root "$root" -m -u 1000 tester
 install -d -o 1000 -g 1000 "$root/work" "$root/work/shots" "$root/work/helpers"
 cp "/build/desktop-helpers${soak:+-soak}"/{grab,window} "$root/work/helpers/"
+# A runtime with simulated devices, of the library that is installed.
+cc -std=c11 -O2 -Wall -Wextra -Werror -I/aios/include /aios/tests/support/devices_served.c -o "$root/work/helpers/devices" "$root/usr/lib/libaios.so.1"
 cp /aios/desktop/tests/{session,footprint,soak}.py /aios/examples/python_consumer/chat.py "$root/work/"; mount -t tmpfs -o mode=1777 tmpfs "$root/tmp"
 status=0
 as_tester() { in_root "$root" runuser -u tester -- env HOME=/home/tester LANG=C.UTF-8 PYTHONUNBUFFERED=1 python3 -B "$@"; }

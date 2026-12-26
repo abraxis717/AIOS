@@ -81,6 +81,23 @@ Useful values, all in `desktop.json`; the schemas in `/usr/share/aios/schemas` d
 What the computer is, and what the kernel and running AIOS instances report. It changes
 nothing. What cannot be read says "not reported" instead of a guess.
 
+*Devices* shows what computes here: this computer, and every device that a running program has
+registered with its AIOS runtime. Of each, five things are kept apart, because they are not the same:
+
+| | |
+|---|---|
+| physical | what is built in |
+| estimated available | what nobody used when it was last measured; *Measured* says when that was |
+| granted entitlement | what the runtime may use now |
+| allocated by the runtime | what it has in use |
+| registered from outside | memory that a program brought along, outside the entitlement |
+
+![Devices, with a simulated accelerator of a test program](images/devices.png)
+
+What nobody has measured is "not known", never zero. The desktop starts no driver to fill this page. It
+asks the programs that run, once for all windows and widgets, and only while one of them can be
+seen. Without any device there is still this computer. The Metro widget `devices` shows the same in short.
+
 ## What it costs
 
 On a virtual display of 1024 by 768 the shell has a proportional share of 29 MiB of memory
