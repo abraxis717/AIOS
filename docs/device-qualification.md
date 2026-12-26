@@ -145,3 +145,9 @@ This comparison found that reading the configuration again had become slower, 4.
 for every file that does not exist. It is not any more.
 Opened and closed 160 times, Metro left about 3 KiB behind each time: Qt kept a picture of the logo for every window that had ever
 shown it. The shell now empties that store when it gives Metro back, and its memory levels off as that of S9 does.
+
+## Programs that were built before
+
+Programs compiled and linked against the library of S9 ran on this one: `aiosctl`, three examples, the test of local services and
+five stages of the external fixture. All passed. One more, `test_service`, stops where it wants the library to be called 0.9.0.
+All 175 functions of `AIOS_1`, `AIOS_1.1` and `AIOS_1.2` are there under the same version; 82 are new, all in `AIOS_1.3`.
