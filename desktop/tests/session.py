@@ -418,6 +418,7 @@ def shell():
     return s
 
 
+LIME, BRUNSWICK = (0xBF, 0xFF, 0), (0x1B, 0x4D, 0x3E)      # in the cube
 SQUARES = (112, 8, 8)                       # the factory layout: side, gutter, columns
 
 
@@ -842,7 +843,12 @@ def recovery():
     s.run('aios-config', 'set', 'desktop', 'start.logo', '/nonexistent.png')
     s.run('aios-shellctl', 'reload')
     time.sleep(0.3)
-    s.check((0, 0, 0) in s.look().colours(s.part('taskbar', 'start')), 'a missing one is replaced by the shipped one')
+    v = s.look('start-logo')
+    start = s.part('taskbar', 'start')
+    s.check({LIME, BRUNSWICK, (255, 255, 255), (0, 0, 0)} <= set(v.colours(start)) and (255, 0, 0) not in v.colours(start), 'a missing one is replaced by the shipped one')
+    green = [(x, y) for x in range(start[0], start[0] + start[2]) for y in range(start[1], start[1] + start[3]) if v.at(x, y) == LIME]
+    left, top = min(x for x, _ in green) - 4, start[1] + 6
+    s.check(v.bordered(start, True) and all(v.at(x, y) == SURFACE for x, y in ((left, top), (left + 19, top), (left, top + 19))), 'around it is the button')
     # Order, height and colours are configuration too.
     s.run('aios-config', 'set', 'desktop', 'taskbar.order', '["chat","tasks","start"]')
     s.run('aios-config', 'set', 'desktop', 'theme.palette.desktop_background', '#336699')

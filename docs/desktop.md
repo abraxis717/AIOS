@@ -5,6 +5,7 @@ desktops of the late nineties and contains no code, image, font or icon of any o
 
 - [relief-style.md](relief-style.md): how surfaces are drawn
 - [metro.md](metro.md): the launcher and its widgets
+- [logo.md](logo.md): the cube, its origin, and how to replace it
 - [chat.md](chat.md): the chat window and services for it
 
 ![The live system in QEMU: file manager, and a terminal with aiosctl doctor](images/live-desktop.png)
@@ -70,17 +71,8 @@ Useful values, all in `desktop.json`; the schemas in `/usr/share/aios/schemas` d
 | `desktop.icons` | name, icon, and what it opens |
 | `desktop.grid` | side of the square of an icon, and the gap between two |
 
-**The Start logo** is an ordinary PNG file, any size, with transparency. It is scaled without
-smoothing. No program has to be rebuilt:
-
-```sh
-mkdir -p ~/.local/share/aios
-cp my-logo.png ~/.local/share/aios/start-logo.png
-aios-config reload
-```
-
-For everybody: replace `/usr/share/aios/desktop/start-logo.png`. For another name or place set
-`start.logo` to it. `aios-theme logo FILE SIZE` makes the shipped one again.
+**The logo** is an ordinary PNG file. Copy yours to `~/.local/share/aios/start-logo.png` and run
+`aios-config reload`; nothing has to be rebuilt. [logo.md](logo.md) has the details.
 
 ## System Properties
 
