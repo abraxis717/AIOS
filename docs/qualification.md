@@ -362,8 +362,8 @@ hardware.**
 | S10N surfaces in surfaces | PASS | `desktop_relief` to depth 8, `desktop_grid` |
 | S10O logo | PASS; not cleared for distribution | `desktop_logo`, [logo.md](logo.md) |
 | S10P devices in the desktop | PASS | `desktop_apps`, `devices` in `desktop_session` |
-| S10Q integration | IN PROGRESS | [device-qualification.md](device-qualification.md) |
-| S10R consolidation | IN PROGRESS | packages, images, virtual machines |
+| S10Q integration | PASS | [below](#results-for-commit-7035126); [device-qualification.md](device-qualification.md) |
+| S10R consolidation | PASS | packages with adapters apart, both images, virtual machines; hardware stays `NOT_TESTED` |
 
 Added to the suites of S9:
 
@@ -378,6 +378,52 @@ Added to the suites of S9:
 
 CI runs processors alone, simulated devices, the CUDA adapter and the Vulkan adapter each as a job of its own besides the whole.
 A dependency that is missing there is reported as `NOT_TESTED`, not as a success and not as a fault of the adapter.
+
+### Results for commit `7035126`
+
+Everything below has the source digest `1491c53f…`, whatever its commit.
+
+* **Runtime**: 83 of 83 tests with GCC and Clang, release and debug, with GCC's address, undefined and thread sanitizers, and
+  49 programs under Valgrind: `s10_runtime_receipt.json`. It says `PARTIAL` because the development host has no Clang
+  sanitizers; GitHub has them and passed all of it on Ubuntu 24.04 and Arch, and each path by itself.
+* **External fixture**: every stage three times, then 300 s of soak, in `s10_integration_receipt.json`. 47,417,442 requests, none
+  missing, none twice. 363,138 operations on simulated devices: 363,135 completed, 3 ended with the device that was taken
+  away, which is what the test does once in every run.
+* **Packages, desktop, images, virtual machines**: every stage passed in one run with `57a89ce`: `s10_environment_receipt.json`.
+  Twelve virtual machines, with UEFI and BIOS, in software emulation; the disks in them stayed the same, byte by byte. 91 pictures
+  are named there by their hash.
+* **Compared with S9**: no slowdown of the runtime without devices is established; the desktop rests, starts and opens applications
+  as before ([figures](device-qualification.md#the-same-without-devices-s9-and-s10)).
+
+| Measurement | S9 | S10 | |
+|---|---:|---:|---|
+| Image with desktop / without | 959,787,008 / 690,302,976 B | 953,495,552 / 685,060,096 B | smaller because Arch dropped old firmware of Intel |
+| Packages in them | 382 / 189 | 382 / 190 | `linux-firmware-amd` is a package of its own now |
+| Whole graphical session in the virtual machine, PSS | 135.9 MiB | 135.6 MiB | |
+| An idle runtime, RSS | 2.4 MiB | 2.5 MiB | |
+| Its processor time | 0.21 ‰ | 0.24 ‰ | one measurement of 10 s each |
+| Real shortage of memory over → lanes run again | 1.3 s | 1.3 s | after the kernel says so |
+
+What went wrong on the way, and is in the tests now: reading the configuration again had become slower, and Metro left a picture
+behind each time it was opened ([both](device-qualification.md#the-desktop)). Two threads of an imitation raced, and one outlived
+its program. Arch moved firmware between packages while this was going on, and the core image lacked it until the check said so.
+
+The soak ended with 2.3 MiB more than after its twelfth round, S9 with 32 KiB. Repeated for 300 s on a quiet machine with
+a sample of the memory all along, it ended with 131 KiB less than after the twelfth round, and went up and down between 3.8 and
+7.9 MB from the first minute to the last. The first figure was one such moment, not growth.
+
+Not shown, in one place:
+
+| | Status |
+|---|---|
+| CUDA on a device; Blackwell, Turing, several NVIDIA devices | `NOT_TESTED_NO_DEVICE` |
+| Vulkan on a device, integrated graphics | `NOT_TESTED_NO_DEVICE`; lavapipe, which is software, passed |
+| Metal, and everything else on a Mac | `DEFERRED_LOCAL_HOST` |
+| Memory a real device shares with the computer; copies and contraction on hardware | `NOT_TESTED_NO_DEVICE` |
+| Several memory nodes, more than 4 processors | recorded machines only |
+| A physical computer started from the image | `NOT_TESTED` |
+
+[physical-devices.md](physical-devices.md) has the procedures.
 
 ## Coverage
 
