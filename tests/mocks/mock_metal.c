@@ -100,12 +100,12 @@ static uint32_t find(void **out,uint32_t most) {
     return n;
 }
 static void facts(void *d,metal_facts *out) {
-    const uint32_t i=is(d,DEVICE)->index;
+    uint32_t i;LOCKED(i=is(d,DEVICE)->index);
     *out=(metal_facts){.registry=0x100000400+i,.working_set=(i?UINT64_C(4)<<30:UINT64_C(1536)<<20),.largest_buffer=UINT64_C(1)<<30,
         .unified=!i,.low_power=!i,.removable=i,.headless=i};
     (void)snprintf(out->name,sizeof(out->name),"Mock Metal %s",i?"card":"integrated");
 }
-static uint64_t allocated(void *d){uint64_t n;(void)is(d,DEVICE);LOCKED(n=state.bytes);return n;}
+static uint64_t allocated(void *d){uint64_t n;LOCKED((void)is(d,DEVICE);n=state.bytes);return n;}
 static void drop_any(void *o){LOCKED(drop(o));}
 static void keep(void *o){LOCKED(((object*)o)->count++);}
 static void *queue(void *d,uint32_t commands) {
@@ -151,7 +151,7 @@ static void *blits(void *on,const metal_blit *b,uint32_t n) {
     (void)pthread_mutex_unlock(&lock);
     return c;
 }
-static int of_device(void *c,void *d){return device_of(is(c,COMMANDS))==is(d,DEVICE);}
+static int of_device(void *c,void *d){int same;LOCKED(same=device_of(is(c,COMMANDS))==is(d,DEVICE));return same;}
 static void at_end(void *commands,void (*ended)(void *),void *user) {
     LOCKED(object *c=is(commands,COMMANDS);
         if(c->stage!=METAL_OPEN || c->handlers==4)wrong("a wish to be called after the commit");

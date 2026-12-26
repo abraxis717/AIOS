@@ -104,6 +104,27 @@ static void test_stages(void) {
     CHECK(d.begun==4 && d.submitted==2 && d.completed==1 && d.failed==1 && rig_devices(&r).withdrawn==2);
     rig_devices_shut(&r);
 }
+/* Between the permission and the report of the submission the entitlement goes. What was
+   permitted may still be submitted, or taken back; nothing else begins, and all of it is told. */
+static void test_between(void) {
+    devices_rig r;devices_rig_config c=config(2);
+    rig_devices_open(&r,&c);
+    log_ l;memset(&l,0,sizeof(l));
+    aios_operation_spec s=spec(&r,0,&l);aios_operation a,b,x;aios_queue_info q;aios_native f;
+    CHECK(aios_operation_begin(r.d,&s,&a)==AIOS_OK && aios_operation_begin(r.d,&s,&b)==AIOS_OK);
+    rig_condition(&r,0,AIOS_DEVICE_AVAILABLE,AIOS_PRESSURE_CRITICAL);rig_devices_observe(&r);
+    CHECK(!rig_device(&r,0).entitlement.permitted && rig_devices(&r).submitting==2);
+    CHECK(aios_operation_begin(r.d,&s,&x)==AIOS_REFUSED && rig_device(&r,1).entitlement.permitted);
+    CHECK(aios_queue_describe(r.d,s.queue,&q)==AIOS_OK);
+    aios_simulated_work w={.duration_ns=100};
+    CHECK(aios_simulation_submit(r.sim,q.native,&w,&f)==AIOS_OK && aios_operation_submitted(r.d,a,&f,1)==AIOS_OK);
+    CHECK(aios_operation_withdraw(r.d,b,0)==AIOS_OK && l.n==1 && is(&l.how[0],b,AIOS_TASK_CANCELLED,0));
+    CHECK(aios_queue_destroy(r.d,s.queue)==AIOS_BUSY);                            /* and it ends with its work */
+    rig_pass(100);CHECK(rig_step(&r)==1 && l.n==2 && is(&l.how[1],a,AIOS_TASK_COMPLETED,0));
+    aios_devices_stats t=rig_devices(&r);
+    CHECK(t.begun==t.withdrawn+t.submitted && t.submitted==1 && t.completed==1 && !t.duplicates);
+    rig_devices_shut(&r);
+}
 /* Work whose end the application tells, as from the callback of a driver. */
 static void test_told(void) {
     devices_rig r;devices_rig_config c=config(1);
@@ -538,6 +559,7 @@ static void test_revoked(void) {
 int main(void) {
     test_queues();
     test_stages();
+    test_between();
     test_told();
     test_order();
     test_limits();

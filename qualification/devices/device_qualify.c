@@ -116,6 +116,9 @@ static void budget_is_kept(uint64_t budget) {
     const int refused=ask(memory,budget/4,&more)==AIOS_REFUSED;
     TRY(aios_domain_get_status(devices,memory,&d));
     check("BUDGET_REACHED",d.committed_bytes==budget);check("BUDGET_NOT_EXCEEDED",refused);
+    /* The computer's own memory is charged to its ledger once, that of a card not at all. */
+    aios_ledger_class c;TRY(aios_ledger_get_class(ledger,AIOS_MEMORY_DEVICE,&c));
+    (void)printf("CHARGED_TO_THE_COMPUTER_BYTES=%" PRIu64 "\n",c.committed);check("COUNTED_ONCE",c.committed==(d.coupled?budget:0));
     show_available("WITH_BUDGET_IN_USE");
     for(int i=0;i<4;i++)give(a[i]);
     TRY(aios_domain_get_status(devices,memory,&d));check("BUDGET_RETURNED",!d.committed_bytes);

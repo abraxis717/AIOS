@@ -14,7 +14,7 @@ to these files before, by up to a fifth. Therefore the installed files are dropp
 the page cache first, as if the computer had just started, and "start_ms" is a cold
 start. "start_again_ms" is that of a second session.
 """
-import argparse, json, os, pathlib, re, subprocess, sys, time
+import argparse, ctypes, json, os, pathlib, re, subprocess, sys, time
 
 import session
 from session import ask
@@ -79,6 +79,54 @@ def launches(s, entry, title, n):
     return took
 
 
+class Points:
+    """What can be seen at 64 places of the display, asked of the X server itself."""
+    def __init__(self, s):
+        x = self.x = ctypes.CDLL('libX11.so.6')
+        x.XOpenDisplay.restype = x.XGetImage.restype = ctypes.c_void_p
+        x.XDefaultRootWindow.restype = x.XGetPixel.restype = ctypes.c_ulong
+        x.XGetImage.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint, ctypes.c_ulong, ctypes.c_int]
+        x.XDefaultRootWindow.argtypes, x.XGetPixel.argtypes, x.XDestroyImage.argtypes = [ctypes.c_void_p], [ctypes.c_void_p, ctypes.c_int, ctypes.c_int], [ctypes.c_void_p]
+        os.environ['XAUTHORITY'] = s.env.get('XAUTHORITY', '')
+        self.d = x.XOpenDisplay(s.env['DISPLAY'].encode())
+        self.root = x.XDefaultRootWindow(self.d)
+        w, h = s.size
+        self.places = [(w * (2 * i + 1) // 16, h * (2 * k + 1) // 16) for i in range(8) for k in range(8)]
+
+    def look(self):
+        seen = []
+        for at in self.places:
+            i = self.x.XGetImage(self.d, self.root, *at, 1, 1, ctypes.c_ulong(-1).value, 2)
+            seen.append(self.x.XGetPixel(i, 0, 0))
+            self.x.XDestroyImage(i)
+        return seen
+
+
+def opening(s, n):
+    """Metro, from the request until nine of ten places look as they will: seen, not just mapped."""
+    p, took = Points(s), {'metro_open_ms': [], 'metro_close_ms': []}
+    looks = {'metro_close_ms': p.look()}
+    ask(s, 'metro')
+    settle()
+    looks['metro_open_ms'] = p.look()
+    alike = lambda a, b: sum(x == y for x, y in zip(a, b)) * 10 >= 9 * len(a)
+    if alike(*looks.values()):
+        raise RuntimeError('Metro cannot be told from the desktop')
+    ask(s, 'metro')
+    time.sleep(2)                   # what it had is given back a second after it was closed
+    for _ in range(n):
+        for name in took:
+            began = time.monotonic()
+            ask(s, 'metro')
+            while not alike(p.look(), looks[name]):
+                if time.monotonic() > began + 5:
+                    raise RuntimeError(name)
+                time.sleep(0.001)
+            took[name].append(1000 * (time.monotonic() - began))
+            time.sleep(1.5)
+    return {name: spread(v) for name, v in took.items()}
+
+
 def forget_files():
     os.sync()                       # only what is written can be dropped
     for directory, _, names in os.walk('/usr'):
@@ -132,6 +180,7 @@ def main():
     ask(s, 'start')
     settle()
     r['used'] = processes(s)
+    r |= opening(s, a.launches)
     # Chat with nobody there; and what its end gives back.
     before = processes(s)
     ask(s, 'launch aios-chat.desktop')

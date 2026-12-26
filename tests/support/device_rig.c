@@ -142,7 +142,7 @@ void rig_devices_shut(devices_rig *r) {
     CHECK(aios_devices_destroy(r->d)==AIOS_OK);
     if(r->sim) {
         aios_simulation_stats t=rig_simulation(r);
-        CHECK(!t.outstanding && !t.allocations && !t.fences && !t.queues && !t.bytes);
+        CHECK(!t.outstanding && !t.allocations && !t.fences && !t.queues && !t.bytes && !t.premature && !t.violations);
         CHECK(aios_simulation_destroy(r->sim)==AIOS_OK);
     }
     if(r->g.pool){rig_finish(&r->g);rig_shut(&r->g);}else rig_shut_base(&r->g);

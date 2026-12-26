@@ -93,11 +93,58 @@ jobs:
             build-qual/receipt.json
             build-qual/logs/
 
-  # The one result to require: both platforms passed, or the plan proved that
+  # Each part by itself, so that a failure has a name and nothing optional can hide behind
+  # something else. The jobs above run all of it together. No accelerator is involved: devices
+  # are simulated, imitated, or software, and say so.
+  path:
+    name: ${{ matrix.path }}
+    needs: plan
+    if: needs.plan.outputs.required == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {path: processors only, label: runtime, options: -DAIOS_BACKEND_CUDA=OFF -DAIOS_BACKEND_VULKAN=OFF}
+          - {path: simulated devices, label: devices, options: -DAIOS_BACKEND_CUDA=OFF -DAIOS_BACKEND_VULKAN=OFF}
+          - {path: CUDA adapter with an imitation, label: cuda, options: -DAIOS_BACKEND_VULKAN=OFF}
+          - {path: Vulkan adapter with an imitation and software, label: vulkan, options: -DAIOS_BACKEND_CUDA=OFF,
+             packages: libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+      - name: Packages for this ephemeral runner
+        if: matrix.packages
+        run: sudo apt-get update -q && sudo apt-get install -q -y ${{ matrix.packages }}
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.options }}
+          cmake --build build --parallel 4
+      - name: Test
+        run: ctest --test-dir build -L '^${{ matrix.label }}$' --no-tests=error --output-on-failure --timeout 300
+      - name: Software driver under the validation layer
+        if: matrix.label == 'vulkan'
+        run: |
+          status=0; bash qualification/vulkan_software.sh build || status=$?
+          # 77: something is not installed. That is no failure of the adapter, and no success.
+          if [ "$status" = 77 ]; then echo "::warning title=NOT_TESTED::no software driver or no validation layer"; status=0; fi
+          exit $status
+      - name: What this does not say
+        run: |
+          case ${{ matrix.label }} in
+            cuda) echo 'CUDA_PHYSICAL_EXECUTION=NOT_TESTED_NO_DEVICE' ;;
+            vulkan) echo 'VULKAN_PHYSICAL_EXECUTION=NOT_TESTED_NO_DEVICE' ;;
+            devices) echo 'Simulated devices compute nothing; no hardware was used.' ;;
+            *) echo 'No adapter was built.' ;;
+          esac | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The one result to require: all of it passed, or the plan proved that
   # this exact source passed both before.
   gate:
     name: linux gate
-    needs: [plan, ubuntu, arch]
+    needs: [plan, ubuntu, arch, path]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -106,10 +153,11 @@ jobs:
           PLAN: ${{ needs.plan.result }}/${{ needs.plan.outputs.required }}
           UBUNTU: ${{ needs.ubuntu.result }}
           ARCH: ${{ needs.arch.result }}
+          PATHS: ${{ needs.path.result }}
         run: |
-          echo "plan=$PLAN ubuntu=$UBUNTU arch=$ARCH"
-          case "$PLAN/$UBUNTU/$ARCH" in
-            success/true/success/success) ;;
-            success/false/skipped/skipped) ;;
+          echo "plan=$PLAN ubuntu=$UBUNTU arch=$ARCH paths=$PATHS"
+          case "$PLAN/$UBUNTU/$ARCH/$PATHS" in
+            success/true/success/success/success) ;;
+            success/false/skipped/skipped/skipped) ;;
             *) echo "::error::qualification gate not met"; exit 1 ;;
           esac
