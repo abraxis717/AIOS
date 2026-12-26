@@ -1,17 +1,22 @@
 #define _POSIX_C_SOURCE 200809L
 #include "aios/instance.h"
+#include "parts.h"
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
+#define ADAPTERS 8
 struct aios_instance {
     aios_instance_parts part;
     aios_platform platform;
     aios_thread_ops threads;
     aios_host_sampler *sampler;
     aios_host_notifier *notifier;
+    aios_placement *placement;                     /* NULL: the system decides */
     char name[33];
+    pthread_mutex_t lock;aios_devices *devices;    /* made when asked for */
+    aios_backend_loaded *adapter[ADAPTERS];uint32_t adapters;
 };
 #define TRY(call) do {rc=(call);if(rc!=AIOS_OK)goto fail;} while(0)
 
@@ -32,6 +37,8 @@ static int dismantle(aios_instance *i,int cancel) {
     if(i->notifier){TRY(aios_host_notifier_destroy(i->notifier));i->notifier=NULL;}
     if(p->control){TRY(aios_control_destroy(p->control));p->control=NULL;}
     if(i->sampler){TRY(aios_host_sampler_destroy(i->sampler));i->sampler=NULL;}
+    if(i->devices){TRY(aios_devices_destroy(i->devices));i->devices=NULL;}
+    while(i->adapters){TRY(aios_backend_unload(i->adapter[i->adapters-1]));i->adapters--;}
     if(p->pool){TRY(aios_pool_destroy(p->pool));p->pool=NULL;}
     if(p->fms){TRY(aios_fms_destroy(p->fms));p->fms=NULL;}
     if(p->exchange){TRY(aios_exchange_destroy(p->exchange));p->exchange=NULL;}
@@ -40,6 +47,8 @@ static int dismantle(aios_instance *i,int cancel) {
     if(p->ledger){TRY(aios_ledger_destroy(p->ledger));p->ledger=NULL;}
     if(p->registry){TRY(aios_registry_destroy(p->registry));p->registry=NULL;}
     if(p->authority){TRY(aios_authority_close(p->authority));TRY(aios_authority_destroy(p->authority));p->authority=NULL;}
+    if(i->placement){TRY(aios_placement_destroy(i->placement));i->placement=NULL;}
+    (void)pthread_mutex_destroy(&i->lock);
     free(i);return AIOS_OK;
 fail:
     return rc;
@@ -76,17 +85,32 @@ static int tune(aios_instance *i,const aios_profile *c,const aios_tuning *t) {
 fail:
     return rc;
 }
-int aios_instance_open(const aios_profile *c,aios_instance **out){return aios_instance_open_tuned(c,NULL,out);}
-int aios_instance_open_tuned(const aios_profile *c,const aios_tuning *t,aios_instance **out) {
+/* Only if asked for: reading the topology of a large machine takes a while. */
+static int place(aios_instance *i,const aios_placement_config *w,uint32_t lanes) {
+    if(!w || w->policy==AIOS_PLACE_SYSTEM)return AIOS_OK;
+    aios_topology *t;
+    int rc=aios_topology_create(NULL,&t);if(rc!=AIOS_OK)return rc;
+    rc=aios_placement_create(t,w,lanes,&i->placement);
+    (void)aios_topology_destroy(t);
+    return rc==AIOS_REFUSED?AIOS_OK:rc;
+}
+static int open_with(const aios_profile *,const aios_tuning *,const aios_placement_config *,aios_instance **);
+int aios_instance_open(const aios_profile *c,aios_instance **out){return open_with(c,NULL,NULL,out);}
+int aios_instance_open_tuned(const aios_profile *c,const aios_tuning *t,aios_instance **out){return open_with(c,t,NULL,out);}
+static int open_with(const aios_profile *c,const aios_tuning *t,const aios_placement_config *w,aios_instance **out) {
     if(out)*out=NULL;
     if(!c || !out || !memchr(c->name,0,sizeof(c->name)) || (t && t->size!=sizeof(*t)))return AIOS_INVALID;
     aios_tuning usual;
     if(!t){aios_tuning_defaults(&usual);t=&usual;}
     aios_instance *i=calloc(1,sizeof(*i));if(!i)return AIOS_NOMEM;
+    if(pthread_mutex_init(&i->lock,NULL)!=0){free(i);return AIOS_INTERNAL;}
     aios_instance_parts *p=&i->part;aios_memory_ops host;int rc;
     memcpy(i->name,c->name,sizeof(i->name));
     TRY(aios_host_platform(&i->platform));TRY(aios_posix_threads(&i->threads));TRY(aios_posix_memory(&host));
     p->platform=&i->platform;p->threads=&i->threads;
+    aios_thread_ops placed=i->threads;
+    TRY(place(i,w,c->lanes));
+    if(i->placement){TRY(aios_placement_threads(i->placement,&i->threads,&placed));TRY(aios_placement_memory(i->placement,&host,&host));}
     TRY(aios_authority_create_lanes(p->platform,c->lanes,&p->authority));
     TRY(aios_registry_create(p->platform,c->contexts,&p->registry));
     TRY(aios_registry_bind(p->registry,p->authority));
@@ -105,9 +129,9 @@ int aios_instance_open_tuned(const aios_profile *c,const aios_tuning *t,aios_ins
     f.warning_available_bytes=c->warning_available_bytes;f.critical_available_bytes=c->critical_available_bytes;
     TRY(aios_fms_create(&f,p->authority,&p->fms));
     TRY(aios_fms_set_graduated(p->fms,&(aios_fms_graduated){c->sample_interval_ns*2,1,0}));
-    aios_pool_config w={.workers=c->lanes,.queue_capacity=c->queue_capacity,
+    aios_pool_config size={.workers=c->lanes,.queue_capacity=c->queue_capacity,
         .deferrable_capacity=c->deferrable_capacity,.scratch_bytes=(size_t)c->scratch_bytes};
-    TRY(aios_pool_create(p->threads,&w,p->authority,&p->pool));
+    TRY(aios_pool_create(&placed,&size,p->authority,&p->pool));
     TRY(aios_pool_set_lock(p->pool,aios_posix_lock_briefly));
     TRY(aios_pool_set_spin(p->pool,t->spin_ns));
     TRY(aios_async_create(p->threads,&(aios_async_config){.capacity=c->async_capacity},p->pool,&p->async));
@@ -120,7 +144,8 @@ int aios_instance_open_tuned(const aios_profile *c,const aios_tuning *t,aios_ins
         aios_diagnostics_config d={.name=i->name,.authority=p->authority,.registry=p->registry,.ledger=p->ledger,
             .fms=p->fms,.memory=p->memory,.resources=p->resources,.exchange=p->exchange,.pool=p->pool,
             .async=p->async,.control=p->control};
-        (void)aios_diagnostics_create(p->platform,&d,&p->diagnostics);
+        if(aios_diagnostics_create(p->platform,&d,&p->diagnostics)==AIOS_OK && i->placement)
+            aios_diagnostics_show_placement(p->diagnostics,i->placement);
     }
     *out=i;return AIOS_OK;
 fail:
@@ -130,13 +155,26 @@ fail:
 /* The instance of the process, how many have opened it, and whether its end has begun:
    from the first attempt on it is closed for new work, so nobody may join. */
 static struct {pthread_mutex_t lock;aios_instance *instance;uint32_t users;int ending;} shared={PTHREAD_MUTEX_INITIALIZER,NULL,0,0};
-int aios_instance_open_shared(const aios_profile *c,const aios_tuning *t,aios_instance **out) {
+static int join(const aios_profile *,const aios_tuning *,const aios_placement_config *,aios_instance **);
+int aios_instance_open_shared(const aios_profile *c,const aios_tuning *t,aios_instance **out){return join(c,t,NULL,out);}
+int aios_instance_open_setup(const aios_setup *s,aios_instance **out) {
+    if(out)*out=NULL;
+    if(!s || s->size!=sizeof(*s) || s->shared>1)return AIOS_INVALID;
+    return s->shared?join(&s->profile,&s->tuning,&s->placement,out):open_with(&s->profile,&s->tuning,&s->placement,out);
+}
+int aios_instance_get_placement(aios_instance *i,aios_placement_info *out) {
+    if(out)memset(out,0,sizeof(*out));
+    if(!i || !out)return AIOS_INVALID;
+    if(i->placement)return aios_placement_describe(i->placement,out);
+    out->node=AIOS_TOPOLOGY_NONE;return AIOS_OK;
+}
+static int join(const aios_profile *c,const aios_tuning *t,const aios_placement_config *w,aios_instance **out) {
     if(out)*out=NULL;
     if(!out || (t && t->size!=sizeof(*t)))return AIOS_INVALID;
     int rc=AIOS_OK;
     if(pthread_mutex_lock(&shared.lock)!=0)return AIOS_INTERNAL;
     if(shared.ending)rc=AIOS_BUSY;
-    else if(!shared.instance)rc=c?aios_instance_open_tuned(c,t,&shared.instance):AIOS_REFUSED;
+    else if(!shared.instance)rc=c?open_with(c,t,w,&shared.instance):AIOS_REFUSED;
     if(rc==AIOS_OK){shared.users++;*out=shared.instance;}
     (void)pthread_mutex_unlock(&shared.lock);
     return rc;
@@ -158,6 +196,40 @@ int aios_instance_wait(aios_instance *i,uint64_t timeout_ns) {
 int aios_instance_get(aios_instance *i,aios_instance_parts *out) {
     if(!i || !out)return AIOS_INVALID;
     *out=i->part;return AIOS_OK;
+}
+int aios_instance_devices(aios_instance *i,const aios_devices_config *c,aios_devices **out) {
+    if(out)*out=NULL;
+    if(!i || !out)return AIOS_INVALID;
+    aios_devices_config usual;
+    if(!c)aios_devices_defaults(&usual);else usual=*c;
+    if(pthread_mutex_lock(&i->lock)!=0)return AIOS_INTERNAL;
+    aios_device_info processor;aios_topology *t=NULL;
+    if(!i->devices && !usual.host && aios_topology_create(NULL,&t)==AIOS_OK) {
+        if(aios_topology_device(t,&processor)==AIOS_OK)usual.host=&processor;
+        (void)aios_topology_destroy(t);
+    }
+    int rc=i->devices?AIOS_OK:aios_devices_create(i->part.threads,&usual,i->part.fms,&i->devices);
+    *out=i->devices;
+    (void)pthread_mutex_unlock(&i->lock);
+    return rc;
+}
+int aios_instance_load_backend(aios_instance *i,const char *name,const char *options,const aios_device_limits *limits,
+                               uint32_t *found,char *why,size_t size) {
+    aios_devices *d;aios_backend_loaded *b=NULL;aios_backend table;uint32_t n=0;
+    if(found)*found=0;
+    if(why && size)*why=0;
+    int rc=limits?aios_instance_devices(i,NULL,&d):AIOS_INVALID;
+    if(rc!=AIOS_OK)return rc;
+    if(pthread_mutex_lock(&i->lock)!=0)return AIOS_INTERNAL;
+    rc=i->adapters<ADAPTERS?aios_backend_load(name,options,&b,why,size):AIOS_REFUSED;
+    if(rc==AIOS_OK) {
+        rc=aios_backend_get(b,&table,NULL);
+        if(rc==AIOS_OK)rc=aios_devices_attach(d,&table,limits,&n);
+        if(rc==AIOS_OK)i->adapter[i->adapters++]=b;else (void)aios_backend_unload(b);
+    }
+    (void)pthread_mutex_unlock(&i->lock);
+    if(found)*found=n;
+    return rc;
 }
 int aios_instance_close(aios_instance *i,int cancel) {
     if(!i)return AIOS_INVALID;

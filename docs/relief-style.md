@@ -53,7 +53,8 @@ A state never changes the size or place of anything: the border's place is alway
 | Element | At rest | Under the pointer | Pressed or chosen |
 |---------|---------|-------------------|-------------------|
 | Button, taskbar button, title bar control | raised | raised, lighter | recessed |
-| Entry of a menu or menu bar, tool button, desktop icon, tile | flat (tile: raised) | raised | recessed |
+| Tile | raised | raised, lighter | recessed |
+| Entry of a menu or menu bar, tool button, desktop icon | flat | raised | recessed |
 | Tab | raised | raised, lighter | joined with its page |
 | List entry | flat | raised | recessed |
 
@@ -61,8 +62,17 @@ A state never changes the size or place of anything: the border's place is alway
 minimize, maximize, close. An active one has black text and full contrast, an inactive one gray
 text and weak edges. Controls act when released, so a press can be taken back by moving away.
 
+## Surfaces in surfaces
+
+A widget in Metro is a raised tile. In it are a raised title bar with raised buttons and a recessed
+field with the values. Each is a surface of its own with the space that `contentRect()` of the one
+around it leaves, and each has its own state: a pressed button in a widget is recessed, the widget
+stays raised. Squares and gutters come from [`desktop/ui/grid.h`](../desktop/ui/grid.h), which knows
+nothing of borders; [metro.md](metro.md#squares) describes them.
+
 ## Checked
 
 `desktop/tests/test_relief.cpp` paints and measures every pixel of nested surfaces at depths 1, 2,
 4 and 8 and scales 1, 1.25, 1.5, 2 and 3, and that hovering, pressing and focusing move nothing.
+`test_grid.cpp` does the same for tiles and the controls in them.
 `desktop/tests/session.py` checks the same on real sessions of different sizes.

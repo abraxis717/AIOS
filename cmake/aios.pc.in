@@ -6,5 +6,5 @@ Name: AIOS
 Description: Portable native execution runtime
 Version: @PROJECT_VERSION@
 Libs: -L${libdir} -laios
-Libs.private: -pthread -lm
+Libs.private: -pthread -lm @AIOS_DL@
 Cflags: -I${includedir}

@@ -8,6 +8,12 @@
 #define F(t,m) #t "." #m,offsetof(t,m)
 typedef struct {const char *name;size_t value;} entry;
 static const entry layout[]={
+    {S(aios_device)},{S(aios_domain)},{S(aios_domain_info)},{S(aios_engine_info)},
+    {S(aios_device_info)},{F(aios_device_info,identity)},{F(aios_device_info,unified)},{F(aios_device_info,domain)},
+    {S(aios_device_limits)},{F(aios_device_limits,interval_ns)},{F(aios_device_limits,unmeasured)},
+    {S(aios_device_entitlement)},{F(aios_device_entitlement,operations)},{S(aios_device_sample)},{F(aios_device_sample,load_permille)},
+    {S(aios_device_status)},{F(aios_device_status,sample)},{F(aios_device_status,live)},{F(aios_device_status,begun)},
+    {F(aios_device_status,shortfall_bytes)},{S(aios_domain_status)},{F(aios_domain_status,known)},{F(aios_domain_status,peak_bytes)},
     {S(aios_drone)},{F(aios_drone,generation)},{F(aios_drone,registry_id)},
     {S(aios_request)},{F(aios_request,serial)},{F(aios_request,slot)},
     {S(aios_lane_view)},{F(aios_lane_view,lane)},{F(aios_lane_view,width)},{F(aios_lane_view,attempt)},
@@ -44,7 +50,7 @@ static const entry layout[]={
     {F(aios_service_config,connected)},{F(aios_service_config,ended)},{F(aios_service_config,disconnected)},
     {F(aios_service_config,user)},
     {S(aios_service_stats)},{F(aios_service_stats,calls)},{F(aios_service_stats,pieces)},{F(aios_service_stats,violations)},
-    {S(aios_profile)},{S(aios_tuning)},{NULL,0}
+    {S(aios_setup)},{F(aios_setup,shared)},{NULL,0}
 };
 const entry *native_layout(void);
 int native_sum(void *,aios_lane_view *);

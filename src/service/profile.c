@@ -6,13 +6,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef enum {U32,U64,REAL,FLAG} kind;
-typedef struct {aios_profile p;aios_tuning t;} settings;
+typedef enum {U32,U64,REAL,FLAG,WORD} kind;
+typedef struct {aios_profile p;aios_tuning t;aios_placement_config l;} settings;
+/* In the order of aios_placement_policy. */
+static const char *const placements[]={"system","processors","cores","node"};
 static const struct field {
     const char *path;size_t at;kind kind;double low,high,unit;
 } fields[]={
 #define F(path,member,kind,low,high,unit) {path,offsetof(settings,p.member),kind,low,high,unit}
 #define T(path,member,kind,low,high,unit) {path,offsetof(settings,t.member),kind,low,high,unit}
+#define L(path,member,kind,low,high,unit) {path,offsetof(settings,l.member),kind,low,high,unit}
     F("lanes",lanes,U32,1,64,1),
     F("contexts",contexts,U32,1,65536,1),
     F("queue.ready",queue_capacity,U32,1,1048576,1),
@@ -39,8 +42,11 @@ static const struct field {
     T("sampling.watch_ms",watch_ns,U64,0,1000,1e6),
     T("sampling.pressure_events",pressure_events,FLAG,0,1,1),
     T("memory.trim_after_ms",trim_after_ns,U64,0,3600000,1e6),
+    L("cpu.placement",policy,WORD,0,0,1),
+    L("cpu.reserved_processors",reserved_processors,U32,0,4095,1),
 #undef F
 #undef T
+#undef L
 };
 #define FIELDS (sizeof(fields)/sizeof(fields[0]))
 
@@ -84,18 +90,10 @@ static int valid_name(const char *s) {
     size_t n=strlen(s);
     return n>0 && n<=32 && strspn(s,"abcdefghijklmnopqrstuvwxyz0123456789-")==n;
 }
-int aios_profile_parse(const char *text,size_t length,aios_profile *out,char *error,size_t size) {
-    return aios_profile_parse_tuned(text,length,out,NULL,error,size);
-}
-int aios_profile_parse_tuned(const char *text,size_t length,aios_profile *out,aios_tuning *tuning,
-                             char *error,size_t size) {
-    if(error && size)*error=0;
-    if(!text || !out || (tuning && tuning->size!=sizeof(*tuning)))return AIOS_INVALID;
+static int read_all(const char *text,size_t length,settings *out,char *error,size_t size) {
     json *j=aios_json_parse(text,length,error,size);
     if(!j)return AIOS_INVALID;
-    settings s;memset(&s,0,sizeof(s));int rc=AIOS_OK;
-    s.p=*out;
-    if(tuning)s.t=*tuning;else aios_tuning_defaults(&s.t);
+    settings s=*out;int rc=AIOS_OK;
     if(j->type!=JSON_OBJECT)rc=complain(error,size,j->line,"profile","must be an object");
     /* Unknown names are errors, so that a typing mistake cannot pass unnoticed. */
     for(const json *a=rc==AIOS_OK?j->child:NULL;a && rc==AIOS_OK;a=a->next) {
@@ -125,6 +123,13 @@ int aios_profile_parse_tuned(const char *text,size_t length,aios_profile *out,ai
             else {uint32_t b=v->type==JSON_TRUE;memcpy(at,&b,sizeof(b));}
             continue;
         }
+        if(f->kind==WORD) {
+            uint32_t w=0;const uint32_t words=sizeof(placements)/sizeof(placements[0]);
+            while(w<words && (v->type!=JSON_STRING || strcmp(v->text,placements[w])))w++;
+            if(w==words)rc=complain(error,size,v->line,f->path,"must be \"system\", \"processors\", \"cores\" or \"node\"");
+            else memcpy(at,&w,sizeof(w));
+            continue;
+        }
         (void)snprintf(range,sizeof(range),"must be a%s number from %.15g to %.15g",f->kind==REAL?"":" whole",f->low,f->high);
         if(v->type!=JSON_NUMBER || !(v->number>=f->low && v->number<=f->high) ||
            (f->kind!=REAL && floor(v->number)<v->number)){rc=complain(error,size,v->line,f->path,range);continue;}
@@ -143,7 +148,30 @@ int aios_profile_parse_tuned(const char *text,size_t length,aios_profile *out,ai
     if(rc==AIOS_OK && aios_json_path(j,"sampling.idle_interval_ms") && s.t.idle_interval_ns &&
        (s.t.idle_interval_ns<s.p.sample_interval_ns || s.p.sample_validity_ns<2*s.t.idle_interval_ns))
         rc=complain(error,size,0,"sampling.idle_interval_ms","must be 0, or from interval_ms to half of validity_ms");
+    if(rc==AIOS_OK && s.l.reserved_processors && s.l.policy==AIOS_PLACE_SYSTEM)
+        rc=complain(error,size,0,"cpu.reserved_processors","has no effect without cpu.placement");
     aios_json_free(j);
+    if(rc==AIOS_OK)*out=s;
+    return rc;
+}
+/* The same with the text of a file, from the call that takes text. */
+#define FROM_FILE(path,call) do { \
+        size_t n;char *text=aios_json_read_file(path,&n,error,size); \
+        if(!text)return AIOS_REFUSED; \
+        const int rc=(call); \
+        free(text);return rc; \
+    } while(0)
+int aios_profile_parse(const char *text,size_t length,aios_profile *out,char *error,size_t size) {
+    return aios_profile_parse_tuned(text,length,out,NULL,error,size);
+}
+int aios_profile_parse_tuned(const char *text,size_t length,aios_profile *out,aios_tuning *tuning,
+                             char *error,size_t size) {
+    if(error && size)*error=0;
+    if(!text || !out || (tuning && tuning->size!=sizeof(*tuning)))return AIOS_INVALID;
+    settings s;memset(&s,0,sizeof(s));
+    s.p=*out;aios_placement_defaults(&s.l);
+    if(tuning)s.t=*tuning;else aios_tuning_defaults(&s.t);
+    const int rc=read_all(text,length,&s,error,size);
     if(rc!=AIOS_OK)return rc;
     *out=s.p;
     if(tuning)*tuning=s.t;
@@ -154,8 +182,24 @@ int aios_profile_load(const char *path,aios_profile *out,char *error,size_t size
 }
 int aios_profile_load_tuned(const char *path,aios_profile *out,aios_tuning *tuning,char *error,size_t size) {
     if(!path || !out)return AIOS_INVALID;
-    size_t n;char *text=aios_json_read_file(path,&n,error,size);
-    if(!text)return AIOS_REFUSED;
-    int rc=aios_profile_parse_tuned(text,n,out,tuning,error,size);
-    free(text);return rc;
+    FROM_FILE(path,aios_profile_parse_tuned(text,n,out,tuning,error,size));
+}
+int aios_setup_defaults(aios_setup *s,uint32_t size) {
+    if(!s || size!=sizeof(*s))return AIOS_INVALID;   /* a later version fills in as much as there is */
+    memset(s,0,sizeof(*s));
+    s->size=size;
+    aios_profile_defaults(&s->profile);aios_tuning_defaults(&s->tuning);aios_placement_defaults(&s->placement);
+    return AIOS_OK;
+}
+int aios_setup_parse(const char *text,size_t length,aios_setup *out,char *error,size_t size) {
+    if(error && size)*error=0;
+    if(!text || !out || out->size!=sizeof(*out) || out->tuning.size!=sizeof(out->tuning))return AIOS_INVALID;
+    settings s={out->profile,out->tuning,out->placement};
+    const int rc=read_all(text,length,&s,error,size);
+    if(rc==AIOS_OK){out->profile=s.p;out->tuning=s.t;out->placement=s.l;}
+    return rc;
+}
+int aios_setup_load(const char *path,aios_setup *out,char *error,size_t size) {
+    if(!path || !out)return AIOS_INVALID;
+    FROM_FILE(path,aios_setup_parse(text,n,out,error,size));
 }

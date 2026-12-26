@@ -29,15 +29,22 @@ jobs:
         run: |
           mkdir -p "$AIOS_BUILD_DIR"
           sudo --preserve-env=AIOS_BUILD_DIR,AIOS_BUILDER_TOOLS make builder
-      - name: Build the packages, with their tests
+      - name: Build the packages; the unit tests of runtime and desktop run in it
         run: sudo --preserve-env=AIOS_BUILD_DIR make packages
-      - name: Install, use and remove them; sessions on virtual displays
+      # Two paths at the same time, each with a result of its own below.
+      - name: Use what was built
+        id: use
         run: |
           sudo --preserve-env=AIOS_BUILD_DIR make packages-check-only > install.log 2>&1 & install=$!
-          sudo --preserve-env=AIOS_BUILD_DIR make desktop-check && desktop=0 || desktop=$?
+          sudo --preserve-env=AIOS_BUILD_DIR make desktop-check > desktop.log 2>&1 && desktop=0 || desktop=$?
           wait $install && installed=0 || installed=$?
-          cat install.log
-          exit $((desktop || installed))
+          printf 'installed=%s\ndesktop=%s\n' "$installed" "$desktop" >> "$GITHUB_OUTPUT"
+      - name: "Arch packaging: install, use and remove"
+        if: always() && steps.use.outcome == 'success'
+        run: cat install.log; exit ${{ steps.use.outputs.installed }}
+      - name: "Desktop environment: sessions on virtual displays"
+        if: always() && steps.use.outcome == 'success'
+        run: cat desktop.log; exit ${{ steps.use.outputs.desktop }}
       - name: Collect
         if: always()
         run: |

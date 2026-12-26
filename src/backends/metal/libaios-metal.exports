@@ -1,0 +1,8 @@
+_aios_backend_library_1
+_aios_metal_backend
+_aios_metal_create
+_aios_metal_describe
+_aios_metal_destroy
+_aios_metal_handle
+_aios_metal_import_host
+_aios_metal_watch

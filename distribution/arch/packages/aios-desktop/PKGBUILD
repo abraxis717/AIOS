@@ -1,6 +1,6 @@
 # The desktop. It does not link the runtime: it reads what running instances serve.
 pkgname=aios-desktop
-pkgver=0.9.0
+pkgver=0.10.0
 pkgrel=1
 pkgdesc='Desktop with a shell, a relief style, a launcher and a chat window for a local service'
 arch=(x86_64)

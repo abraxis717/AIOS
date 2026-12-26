@@ -36,7 +36,7 @@ int main(int argc, char **argv) {
         const auto l = Config::load(d);
         CHECK(l.value == Config::defaults(d) && l.problems.isEmpty() && !l.recovered);
         // Another version of the format is refused, not guessed at.
-        CHECK(!Config::check(d, {{"format", 2}}).isEmpty());
+        CHECK(!Config::check(d, {{"format", 9}}).isEmpty());
     }
     // Layers: system, then user, then session.
     const QString user = Config::path("desktop", Config::User), system = t.path() + "/XDG_CONFIG_DIRS/aios/desktop.json", session = Config::path("desktop", Config::Session);
@@ -82,6 +82,23 @@ int main(int argc, char **argv) {
     CHECK(!Config::restore("../..", &e)); CHECK(!Config::restore("none", &e)); CHECK(contents(user) != now);
     CHECK(Config::setUser("desktop", "taskbar.height", QJsonValue::Undefined, &e)); CHECK(!Config::load("desktop").value.isEmpty()); CHECK(at(Config::load("desktop").value, "taskbar.height") == 28);
     CHECK(Config::reset("desktop", &kept, &e)); CHECK(contents(user) == "missing"); Config::markGood("desktop"); CHECK(!QFile::exists(Config::stateDirectory() + "/last-known-good/desktop.json"));
+
+    // Metro: tiles that lie on each other or beside the page are named, and nothing of them is used.
+    auto page = [](const char *tiles) { return QJsonObject{{"pages", QJsonDocument::fromJson("[{\"name\":\"x\",\"tiles\":" + QByteArray(tiles) + "}]").array()}}; };
+    CHECK(Config::check("metro", page(R"([{"app":"a.desktop","size":[1,1],"at":[7,0]},{"widget":"clock","size":[2,2],"interval_ms":1000,"at":[0,0]},{"app":"b.desktop","size":[6,1]},{"app":"c.desktop"}])")).isEmpty());
+    for (const auto &[tiles, where] : {std::pair{R"([{"app":"a.desktop","size":[2,2],"at":[0,0]},{"app":"b.desktop","size":[1,1],"at":[1,1]}])", "pages[0].tiles[1].at: lies on tiles[0]"},
+                                       {R"([{"app":"a.desktop","size":[2,1],"at":[7,0]}])", "pages[0].tiles[0].at: reaches beyond the 8 columns of a page"}, {R"([{"app":"a.desktop","size":[1,1],"at":[-1,0]}])", ".at[0]"}, {R"([{"app":"a.desktop","size":[0,1]}])", ".size[0]"},
+                                       {R"([{"app":"a.desktop","size":[7,1]}])", ".size[0]"}, {R"([{"app":"a.desktop","size":[1]}])", ".size"}, {R"([{"app":"a.desktop","size":[1,1],"at":[1.5,0]}])", ".at[0]"}}) {
+        const QStringList p = Config::check("metro", page(tiles)); if (!CHECK(p.size() == 1 && p[0].contains(where))) QTextStream(stderr) << tiles << ": " << p.join(" | ") << '\n';
+        put(Config::path("metro", Config::User), QJsonDocument(page(tiles)).toJson()); l = Config::load("metro"); CHECK(l.problems.size() == 1 && l.value == Config::defaults("metro"));
+    }
+    CHECK(Config::check("metro", {{"columns", 5}, {"pages", page(R"([{"app":"a.desktop","size":[6,1]}])")["pages"]}}).value(0).endsWith("wider than the 5 columns of a page"));
+    // Files from before there were squares go on working, and are written in the new format from then on.
+    put(Config::path("metro", Config::User), R"({"format":1,"mode":"fullscreen","tile":{"width":120,"height":72,"gap":6},"pages":[{"name":"Mine","tiles":[{"app":"a.desktop","size":[2,1]}]}]})");
+    l = Config::load("metro"); CHECK(l.problems.isEmpty() && !l.recovered); CHECK(at(l.value, "tile.size") == 120 && at(l.value, "tile.gap") == 6 && at(l.value, "tile.adapt") == true && l.value["format"] == 2 && !l.value.contains("mode")); CHECK(l.value["pages"].toArray().size() == 1);
+    CHECK(Config::setUser("metro", "columns", 6, &e)); CHECK(!contents(Config::path("metro", Config::User)).contains("width")); CHECK(Config::load("metro").problems.isEmpty());
+    for (const char *odd : {R"({"tile":{"width":"x"}})", R"({"format":3})", R"({"format":2,"mode":"panel"})", R"({"tile":{"height":[1]}})"}) { put(Config::path("metro", Config::User), odd); CHECK(Config::load("metro").problems.size() >= 1); }
+    CHECK(Config::reset("metro", &kept, &e));
 
     // Presets: the shipped ones are valid; what they set can be taken back, but not what a person set since.
     const QString none = t.path() + "/none";

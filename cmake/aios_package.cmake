@@ -5,9 +5,9 @@ include(GNUInstallDirs)
 set(AIOS_ABI 1)   # AIOS_ABI_VERSION in include/aios/api.h
 set(AIOS_ALL_SOURCES ${AIOS_CORE_SOURCES}
   src/platform/posix/platform_posix.c src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c
-  src/platform/common/host_math.c src/platform/common/host_source.c
-  src/platform/linux/linux_parse.c src/platform/linux/linux_host.c src/platform/linux/linux_notify.c
-  src/service/version.c src/service/json.c src/service/profile.c src/service/diagnostics.c src/service/instance.c
+  src/platform/common/host_math.c src/platform/common/host_source.c src/platform/common/topology.c
+  src/platform/linux/linux_parse.c src/platform/linux/linux_host.c src/platform/linux/linux_notify.c src/platform/linux/linux_topology.c
+  src/service/version.c src/service/json.c src/service/profile.c src/service/diagnostics.c src/service/backend_library.c src/service/instance.c
   src/service/service.c src/service/client.c)
 
 add_library(aios_shared SHARED ${AIOS_ALL_SOURCES})
@@ -21,8 +21,8 @@ endforeach()
 set_target_properties(aios_shared PROPERTIES EXPORT_NAME aios VERSION ${AIOS_ABI}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_PATCH}
   SOVERSION ${AIOS_ABI} LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/abi/libaios.map)
 target_link_options(aios_shared PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/abi/libaios.map")
-target_link_libraries(aios_shared PRIVATE Threads::Threads m)
-target_link_libraries(aios_static PUBLIC Threads::Threads m)
+target_link_libraries(aios_shared PRIVATE Threads::Threads m ${CMAKE_DL_LIBS})
+target_link_libraries(aios_static PUBLIC Threads::Threads m ${CMAKE_DL_LIBS})
 
 add_executable(aiosctl tools/aiosctl.c src/service/json.c)
 target_link_libraries(aiosctl PRIVATE aios_shared m)
@@ -33,7 +33,11 @@ target_compile_definitions(aiosctl PRIVATE AIOS_DATADIR="${CMAKE_INSTALL_FULL_DA
 include(CMakePackageConfigHelpers)
 write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/AIOSConfigVersion.cmake COMPATIBILITY SameMajorVersion)
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/AIOSConfig.cmake
-  "include(CMakeFindDependencyMacro)\nfind_dependency(Threads)\ninclude(\"\${CMAKE_CURRENT_LIST_DIR}/AIOSTargets.cmake\")\n")
+  "include(CMakeFindDependencyMacro)\nfind_dependency(Threads)\ninclude(\"\${CMAKE_CURRENT_LIST_DIR}/AIOSTargets.cmake\")\n# Adapters that are installed: AIOS::cuda, AIOS::vulkan.\nforeach(adapter cuda vulkan)\n  include(\"\${CMAKE_CURRENT_LIST_DIR}/AIOS-\${adapter}Targets.cmake\" OPTIONAL)\nendforeach()\n")
+set(AIOS_DL "")
+foreach(library IN LISTS CMAKE_DL_LIBS)
+  string(APPEND AIOS_DL "-l${library}")
+endforeach()
 configure_file(cmake/aios.pc.in ${CMAKE_CURRENT_BINARY_DIR}/aios.pc @ONLY)
 set(package_dir ${CMAKE_INSTALL_LIBDIR}/cmake/AIOS)
 install(TARGETS aios_shared EXPORT AIOSTargets LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -73,10 +77,13 @@ if(BUILD_TESTING)
   set_tests_properties(service local_service PROPERTIES TIMEOUT 300)
   add_test(NAME abi_exports COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
     -DLIB=$<TARGET_FILE:aios_shared> -DNM=${CMAKE_NM} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi_exports.cmake)
+  add_executable(aios_devices_served tests/support/devices_served.c)
+  target_link_libraries(aios_devices_served PRIVATE aios_shared)
+  target_compile_options(aios_devices_served PRIVATE ${AIOS_WARNINGS})
   add_test(NAME aiosctl COMMAND ${CMAKE_COMMAND} -DCTL=$<TARGET_FILE:aiosctl> -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
-    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/aiosctl_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/aiosctl_check.cmake)
+    -DDEVICES=$<TARGET_FILE:aios_devices_served> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/aiosctl_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/aiosctl_check.cmake)
   # The integration examples and the Python binding, as programs of their own.
-  foreach(example integration/main external/graph external/revocation external/service external/client)
+  foreach(example integration/main external/graph external/revocation external/service external/client external/devices)
     string(REGEX REPLACE "/main$|external/" "" name ${example})
     add_executable(aios_example_${name} examples/${example}.c)
     target_link_libraries(aios_example_${name} PRIVATE aios_shared)
@@ -85,6 +92,14 @@ if(BUILD_TESTING)
   add_test(NAME example_integration COMMAND aios_example_integration $<TARGET_FILE:aios_shared>)
   add_test(NAME example_graph COMMAND aios_example_graph)
   add_test(NAME example_revocation COMMAND aios_example_revocation)
+  add_library(aios_spare MODULE examples/external/adapter.c)
+  target_include_directories(aios_spare PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(aios_spare PRIVATE Threads::Threads)
+  target_compile_options(aios_spare PRIVATE ${AIOS_WARNINGS})
+  add_test(NAME example_devices COMMAND aios_example_devices $<TARGET_FILE:aios_spare>)
+  set_tests_properties(example_devices PROPERTIES PASS_REGULAR_EXPRESSION "there and back: the same.*1 device besides" FAIL_REGULAR_EXPRESSION "NOT the same;status")
+  add_test(NAME example_no_devices COMMAND aios_example_devices none-such)
+  set_tests_properties(example_no_devices PROPERTIES PASS_REGULAR_EXPRESSION "without: none-such.*0 devices besides")
   add_test(NAME example_local_service COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/example_service.sh
     $<TARGET_FILE:aios_example_service> $<TARGET_FILE:aios_example_client> $<TARGET_FILE:aiosctl>)
   set_tests_properties(example_local_service PROPERTIES TIMEOUT 300)
@@ -93,10 +108,10 @@ if(BUILD_TESTING)
   set(AIOS_FIXTURE qualification/external)
   add_executable(external_fixture ${AIOS_FIXTURE}/main.c ${AIOS_FIXTURE}/host.c ${AIOS_FIXTURE}/model.c
     ${AIOS_FIXTURE}/resources.c ${AIOS_FIXTURE}/contexts.c ${AIOS_FIXTURE}/dependencies.c
-    ${AIOS_FIXTURE}/governance.c ${AIOS_FIXTURE}/service.c ${AIOS_FIXTURE}/measure.c ${AIOS_FIXTURE}/soak.c)
+    ${AIOS_FIXTURE}/governance.c ${AIOS_FIXTURE}/service.c ${AIOS_FIXTURE}/measure.c ${AIOS_FIXTURE}/devices.c ${AIOS_FIXTURE}/soak.c)
   target_link_libraries(external_fixture PRIVATE aios_shared Threads::Threads m)
   target_compile_options(external_fixture PRIVATE ${AIOS_WARNINGS})
-  foreach(stage resources contexts dependencies governance service matrix)
+  foreach(stage resources contexts dependencies governance service matrix devices device_matrix)
     add_test(NAME external_${stage} COMMAND external_fixture ${stage})
     set_tests_properties(external_${stage} PROPERTIES TIMEOUT 300)
   endforeach()
@@ -106,7 +121,7 @@ if(BUILD_TESTING)
     target_include_directories(aios_python_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_compile_options(aios_python_native PRIVATE ${AIOS_WARNINGS})
     add_test(NAME python COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_python.py
-      $<TARGET_FILE:aios_shared> $<TARGET_FILE:aios_python_native>)
+      $<TARGET_FILE:aios_shared> $<TARGET_FILE:aios_python_native> $<TARGET_FILE:aios_spare>)
     # An instrumented library needs its runtime in the interpreter first, and the
     # interpreter itself keeps memory until it ends.
     if(CMAKE_C_FLAGS MATCHES "fsanitize=(address|thread)")

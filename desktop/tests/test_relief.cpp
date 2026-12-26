@@ -3,6 +3,7 @@
 #include "../ui/style.h"
 #include "../ui/surface.h"
 #include "check.h"
+#include "pixels.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -22,43 +23,6 @@
 #include <QToolButton>
 #include <QtTest/QTest>
 using namespace aios;
-static int device(double v, double scale) { return int(std::lround(v * scale)); }
-static QRgb colour(const QColor &c) { return c.rgb(); }
-struct Edge { QRgb light, dark; };
-static Edge edge(Relief r, int line) {
-    const Theme &t = Theme::current();
-    const bool out = r != Relief::Recessed;
-    if (line == 0) return out ? Edge{colour(t.light), colour(t.dark)} : Edge{colour(t.dark), colour(t.light)};
-    return out ? Edge{colour(t.highlight), colour(t.shadow)} : Edge{colour(t.shadow), colour(t.highlight)};
-}
-// The border of r is exactly what the relief says: whole lines, equal on all sides.
-static bool bordered(const QImage &i, const QRect &r, Relief relief, int w) {
-    for (int line = 0; line < 2; line++) {
-        const Edge e = edge(relief, line);
-        const QRect o = r.adjusted(line * w, line * w, -line * w, -line * w);
-        for (int n = 0; n < w; n++) {
-            for (int x = o.left() + w; x <= o.right() - w; x++) if (i.pixel(x, o.top() + n) != e.light || i.pixel(x, o.bottom() - n) != e.dark) return false;
-            for (int y = o.top() + w; y <= o.bottom() - w; y++) if (i.pixel(o.left() + n, y) != e.light || i.pixel(o.right() - n, y) != e.dark) return false;
-        }
-    }
-    return true;
-}
-static QImage shot(QWidget *w, double scale) {
-    QImage i(QSize(device(w->width(), scale), device(w->height(), scale)), QImage::Format_RGB32);
-    i.setDevicePixelRatio(scale); i.fill(Theme::current().desktop);
-    w->render(&i);
-    return i;
-}
-static bool gray(const QImage &i) {
-    for (int y = 0; y < i.height(); y++) for (int x = 0; x < i.width(); x++) { const QRgb c = i.pixel(x, y); if (qRed(c) != qGreen(c) || qGreen(c) != qBlue(c)) return false; }
-    return true;
-}
-static void hover(QWidget *w, bool on) {
-    // As the window system would tell it.
-    w->setAttribute(Qt::WA_UnderMouse, on);
-    QHoverEvent h(on ? QEvent::HoverEnter : QEvent::HoverLeave, on ? QPointF(3, 3) : QPointF(-1, -1), QPointF(), on ? QPointF(-1, -1) : QPointF(3, 3));
-    QCoreApplication::sendEvent(w, &h);
-}
 static void nesting(int depth, double scale) {
     const int w = std::max(1, int(scale));
     QWidget top; auto *l = new QVBoxLayout(&top); l->setContentsMargins(0, 0, 0, 0);

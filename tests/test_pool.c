@@ -593,7 +593,66 @@ static void test_shutdown(void) {
     job j;job_init(&j,LEAVE_ALL);submit(&g,0,&j,0);idle(&g);finish(&g);
     CHECK(j.scratch_bytes==4096);
 }
+/* Tasks whose work goes on somewhere else: they end when that says so, and only then. */
+static void test_external(void) {
+    rig g;rig_config c=config(2,4);rig_open(&g,&c);
+    rig_capacity(&g,2);
+    aios_pool_external_stats x;
+    static job j[6];
+    for(int i=0;i<6;i++){job_init(&j[i],LEAVE_ALL);j[i].result=AIOS_TASK_SUBMITTED;}
+    /* Not without having said so. */
+    aios_task_id plain=submit(&g,0,&j[0],0);(void)plain;idle(&g);
+    CHECK(atomic_load(&j[0].outcome)==AIOS_TASK_FAILED && atomic_load(&j[0].code)==AIOS_INVALID);
+    aios_task_id a=submit(&g,0,&j[1],AIOS_TASK_EXTERNAL|AIOS_TASK_ORDERED);
+    AWAIT(state(&g,a)==AIOS_TASK_STATE_SUBMITTED);
+    job after;job_init(&after,LEAVE_ALL);
+    aios_task_id b=submit(&g,0,&after,AIOS_TASK_ORDERED);
+    CHECK(rig_stats(&g).running==0 && executing(&g)==0 && state(&g,b)==AIOS_TASK_STATE_HELD);     /* no lane is held */
+    CHECK(aios_pool_resume(g.pool,a)==AIOS_BUSY || aios_pool_resume(g.pool,a)==AIOS_INVALID);
+    CHECK(aios_pool_cancel(g.pool,a)==AIOS_BUSY && atomic_load(&j[1].done)==0);
+    CHECK(aios_registry_retire(g.registry,g.context[0])==AIOS_BUSY);
+    CHECK(aios_pool_finish(g.pool,a,(aios_task_outcome)3,0)==AIOS_INVALID && aios_pool_finish(g.pool,b,AIOS_TASK_COMPLETED,0)==AIOS_INVALID);
+    CHECK(aios_pool_finish(g.pool,a,AIOS_TASK_FAILED,-9)==AIOS_OK);
+    CHECK(atomic_load(&j[1].done)==1 && atomic_load(&j[1].outcome)==AIOS_TASK_FAILED && atomic_load(&j[1].code)==-9);
+    CHECK(aios_pool_finish(g.pool,a,AIOS_TASK_COMPLETED,0)==AIOS_STALE);
+    idle(&g);
+    CHECK(atomic_load(&after.outcome)==AIOS_TASK_COMPLETED);          /* it had been waiting for the first */
+    /* The end comes before the callback has returned: once, and after the callback. */
+    job_init(&j[2],0);j[2].result=AIOS_TASK_SUBMITTED;
+    a=submit(&g,1,&j[2],AIOS_TASK_EXTERNAL);
+    AWAIT(atomic_load(&j[2].entered)==1);
+    CHECK(aios_pool_finish(g.pool,a,AIOS_TASK_COMPLETED,0)==AIOS_OK && atomic_load(&j[2].done)==0);
+    CHECK(aios_pool_finish(g.pool,a,AIOS_TASK_COMPLETED,0)==AIOS_BUSY);
+    atomic_store(&j[2].open,1);
+    idle(&g);
+    CHECK(atomic_load(&j[2].done)==1 && atomic_load(&j[2].outcome)==AIOS_TASK_COMPLETED);
+    /* Told for a run that then did something else: forgotten with that run. */
+    job_init(&j[3],0);j[3].result=AIOS_TASK_DEFER;
+    a=submit(&g,1,&j[3],AIOS_TASK_EXTERNAL|AIOS_TASK_DEFERRABLE);
+    AWAIT(atomic_load(&j[3].entered)==1);
+    CHECK(aios_pool_finish(g.pool,a,AIOS_TASK_COMPLETED,0)==AIOS_OK);
+    atomic_store(&j[3].open,1);
+    AWAIT(state(&g,a)==AIOS_TASK_STATE_DEFERRED);
+    CHECK(atomic_load(&j[3].done)==0 && aios_pool_finish(g.pool,a,AIOS_TASK_COMPLETED,0)==AIOS_BUSY);
+    j[3].result=AIOS_TASK_SUBMITTED;atomic_store(&j[3].open,LEAVE_ALL);
+    CHECK(aios_pool_resume(g.pool,a)==AIOS_OK);
+    AWAIT(state(&g,a)==AIOS_TASK_STATE_SUBMITTED);
+    CHECK(atomic_load(&j[3].done)==0 && aios_pool_finish(g.pool,a,AIOS_TASK_CANCELLED,0)==AIOS_OK);
+    CHECK(atomic_load(&j[3].outcome)==AIOS_TASK_CANCELLED);
+    /* Closing the pool does not end what somebody else is doing. */
+    a=submit(&g,2,&j[4],AIOS_TASK_EXTERNAL);b=submit(&g,3,&j[5],AIOS_TASK_EXTERNAL);
+    AWAIT(state(&g,a)==AIOS_TASK_STATE_SUBMITTED && state(&g,b)==AIOS_TASK_STATE_SUBMITTED);
+    CHECK(aios_pool_get_external_stats(g.pool,&x)==AIOS_OK && x.outstanding==2 && x.submitted==x.finished+2 && x.peak==2);
+    CHECK(aios_pool_close(g.pool,AIOS_POOL_CANCEL)==AIOS_BUSY && aios_pool_wait_idle(g.pool,1000000)==AIOS_BUSY);
+    CHECK(aios_pool_destroy(g.pool)==AIOS_BUSY);
+    CHECK(aios_pool_finish(g.pool,b,AIOS_TASK_COMPLETED,0)==AIOS_OK && aios_pool_finish(g.pool,a,AIOS_TASK_COMPLETED,0)==AIOS_OK);
+    CHECK(atomic_load(&j[4].outcome)==AIOS_TASK_COMPLETED && atomic_load(&j[5].outcome)==AIOS_TASK_COMPLETED);
+    CHECK(aios_pool_get_external_stats(g.pool,&x)==AIOS_OK && !x.outstanding && x.submitted==x.finished);
+    CHECK(aios_pool_finish(NULL,a,AIOS_TASK_COMPLETED,0)==AIOS_INVALID && aios_pool_get_external_stats(g.pool,NULL)==AIOS_INVALID);
+    finish(&g);
+}
 int main(void) {
+    test_external();
     test_arguments();test_reuse();test_capacity();test_carried_lane();test_expiry();test_refused_claim();test_recovery_fans_out();
     test_prohibited_is_quiet();
     test_backpressure();test_independent_progress();test_resume_race();test_ordering();

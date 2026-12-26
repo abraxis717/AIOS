@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Decides whether CI must qualify HEAD. Prints required=true, or required=false
-# when a commit with byte-identical buildable source already passed on both
-# platforms. Anything uncertain means true.
+# when a commit with byte-identical buildable source already passed every
+# job. Anything uncertain means true.
 #
 # Documentation, receipts, the desktop and the distribution are not source of the
 # runtime; everything else is, including the runtime's workflows and the
 # qualification script itself. The desktop has a workflow of its own.
 set -u
-jobs=("qualify (ubuntu-24.04 x86_64)" "qualify (archlinux container x86_64)")
+jobs=("qualify (ubuntu-24.04 x86_64)" "qualify (archlinux container x86_64)" "processors only" "simulated devices"
+    "CUDA adapter with an imitation" "Vulkan adapter with an imitation and software")
 digest() {
     git ls-tree -r "$1" | grep -vE $'\t(docs/|README\\.md$|CLAUDE\\.md$|desktop/|distribution/|Makefile$|config/defaults/|config/presets/|config/schemas/(desktop|metro|chat)|\\.github/workflows/(desktop|image)|qualification/[^/]*_receipt\\.json$)' |
         sha256sum | cut -d' ' -f1

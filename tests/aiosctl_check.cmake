@@ -24,7 +24,7 @@ function(expect code pattern)   # arguments of aiosctl...
   math(EXPR n "${checks} + 1")
   set(checks ${n} PARENT_SCOPE)
 endfunction()
-expect(0 "libaios 0\\.9\\.0, ABI 1" version)
+expect(0 "libaios 0\\.10\\.0, ABI 1" version)
 expect(2 "usage:")
 expect(2 "usage:" nonsense)
 expect(3 "no instance is attached" status)
@@ -39,7 +39,10 @@ expect(0 "live\\.json: valid" config validate "${ROOT}/config/profiles/live.json
   "${ROOT}/config/profiles/balanced.json" "${ROOT}/config/profiles/high-throughput.json" "${ROOT}/config/profiles/low-latency.json" "${ROOT}/config/profiles/conservative.json")
 file(WRITE "${WORK}/bad.json" "{\n  \"lanes\": 0\n}\n")
 expect(1 "bad\\.json: line 2: lanes: must be a whole number from 1 to 64" config validate "${WORK}/bad.json")
-expect(0 "Profile workstation\n.*Lanes +8" config show workstation)
+expect(0 "Profile workstation\n.*Lanes +8.*Lanes run +where the system puts them" config show workstation)
+file(WRITE "${WORK}/placed.json" "{\"name\": \"placed\", \"cpu\": {\"placement\": \"processors\", \"reserved_processors\": 1}}\n")
+expect(0 "Lanes run +on all allowed processors, but 1" config show "${WORK}/placed.json")
+expect(0 "Logical processors +[0-9]+ online of [0-9]+, [0-9]+ for this process\n +Cores .*Memory node.*Processor time" processors)
 expect(1 "no profile \"none\"" config show none)
 expect(0 "Instance \"demo\" in this process.*closed cleanly" demo --profile live --seconds 0.3)
 # An instance in another process, seen from here.
@@ -51,6 +54,19 @@ if(NOT rc EQUAL 0)
   fail("watching an instance: ${rc}\n${out}${err}")
 endif()
 math(EXPR checks "${checks} + 1")
+# Devices that a program has registered: what they say, and what they do not.
+if(DEVICES)
+  execute_process(COMMAND sh -c "mkfifo \"$3/in\" && { \"$1\" <\"$3/in\" >\"$3/out\" & }; exec 3>\"$3/in\"; until grep -q ready \"$3/out\"; do sleep 0.05; done; \"$2\" devices; echo lose >&3; sleep 0.6; \"$2\" devices; echo quit >&3; wait $!"
+      sh "${DEVICES}" "${CTL}" "${run}" RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+  foreach(what "Devices +3 with the processor; 1 operations" "Simulated accelerator\n +Kind +simulated, no hardware, through simulated\n +State +available"
+      "Measured +[0-9.]+ s ago\n +Entitlement +16 operations" "Unified memory +no\n +Memory +device\n +physical +1\\.0 GiB\n +estimated available +[0-9.]+ MiB\n +granted +512\\.0 MiB\n +allocated +64\\.0 MiB\n +registered +16\\.0 MiB"
+      "Simulated, shared memory.*Unified memory +yes\n +Memory +unified\n +physical +unknown\n +estimated available +unknown" "State +gone.*Entitlement +none in force")
+    if(NOT rc EQUAL 0 OR NOT out MATCHES "${what}")
+      fail("devices: ${rc}, wanted '${what}'\n${out}${err}")
+    endif()
+    math(EXPR checks "${checks} + 1")
+  endforeach()
+endif()
 # Without a usable runtime directory it runs all the same, and says what is missing.
 string(REPEAT "x" 100 long)
 file(MAKE_DIRECTORY "${run}/${long}")

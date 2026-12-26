@@ -1,8 +1,14 @@
-# Four small applications that use an installed runtime; docs/external-integration.md.
+# Small applications that use an installed runtime (docs/external-integration.md), and an
+# adapter for a device (docs/device-adapters.md).
 cmake_minimum_required(VERSION 3.18)
 project(aios_external_examples LANGUAGES C)
-find_package(AIOS 0.9 REQUIRED)
-foreach(name graph revocation service client)
+find_package(AIOS 0.10 REQUIRED)
+find_package(Threads REQUIRED)
+foreach(name graph revocation service client devices)
   add_executable(${name} ${name}.c)
   target_link_libraries(${name} PRIVATE AIOS::aios)
 endforeach()
+# It needs the headers of the runtime and not its library.
+add_library(aios-spare MODULE adapter.c)
+target_include_directories(aios-spare PRIVATE $<TARGET_PROPERTY:AIOS::aios,INTERFACE_INCLUDE_DIRECTORIES>)
+target_link_libraries(aios-spare PRIVATE Threads::Threads)

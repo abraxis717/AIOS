@@ -1,6 +1,7 @@
 #include "calendar.h"
 #include <QHBoxLayout>
 #include <QLocale>
+#include <algorithm>
 #include <functional>
 namespace aios {
 namespace {
@@ -10,17 +11,18 @@ struct Days : QWidget {
     void paintEvent(QPaintEvent *) override { QPainter p(this); paintMonth(p, rect(), month(), QDate::currentDate(), false); }
 };
 }
-void paintMonth(QPainter &p, const QRect &r, const QDate &month, const QDate &today, bool title) {
+void paintMonth(QPainter &p, const QRect &r, const QDate &month, const QDate &today, bool title, int pixels) {
     const Theme &t = Theme::current();
     const QLocale l;
     const QDate first(month.year(), month.month(), 1);
     const int before = (first.dayOfWeek() - l.firstDayOfWeek() + 7) % 7;
     const int rows = 7 + (title ? 1 : 0), h = r.height() / rows, w = r.width() / 7;
     const int left = r.left() + (r.width() - 7 * w) / 2;
-    int y = r.top();
+    int y = r.top() + (r.height() - rows * h) / 2;
+    if (pixels) pixels = std::clamp(std::min(h - 3, w / 2), 6, pixels);
     p.setPen(t.text);
-    if (title) { p.setFont(t.font(true)); p.drawText(QRect(r.left(), y, r.width(), h), Qt::AlignCenter, l.toString(month, "MMMM yyyy")); y += h; }
-    p.setFont(t.font());
+    if (title) { p.setFont(t.font(true, pixels)); p.drawText(QRect(r.left(), y, r.width(), h), Qt::AlignCenter, l.toString(month, "MMMM yyyy")); y += h; }
+    p.setFont(t.font(false, pixels));
     for (int d = 0; d < 7; d++) {
         p.drawText(QRect(left + d * w, y, w, h), Qt::AlignCenter, l.dayName((l.firstDayOfWeek() - 1 + d) % 7 + 1, QLocale::ShortFormat).left(2));
     }
@@ -30,7 +32,7 @@ void paintMonth(QPainter &p, const QRect &r, const QDate &month, const QDate &to
         const QRect cell(left + at % 7 * w, y + at / 7 * h, w, h);
         const bool now = QDate(month.year(), month.month(), d) == today;
         if (now) paintRelief(&p, cell, Relief::Recessed, 1);
-        p.setFont(t.font(now)); p.setPen(t.text);
+        p.setFont(t.font(now, pixels)); p.setPen(t.text);
         p.drawText(cell, Qt::AlignCenter, QString::number(d));
     }
 }

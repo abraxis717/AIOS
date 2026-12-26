@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
-project(AIOS VERSION 0.9.0 LANGUAGES C)
+project(AIOS VERSION 0.10.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
@@ -23,6 +23,12 @@ set(AIOS_CORE_SOURCES
   src/core/async.c
   src/core/exchange.c
   src/core/pool.c
+  src/core/device.c
+  src/core/device_policy.c
+  src/core/device_memory.c
+  src/core/device_queue.c
+  src/core/device_fence.c
+  src/core/simulated.c
 )
 add_library(aios_core STATIC ${AIOS_CORE_SOURCES})
 target_include_directories(aios_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -54,12 +60,13 @@ target_compile_options(aios_host_normalize PRIVATE ${AIOS_WARNINGS})
 # The host collector itself. Optional: the core never depends on it.
 set(AIOS_HOST_SOURCE)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  set(AIOS_HOST_SOURCE src/platform/linux/linux_host.c src/platform/linux/linux_notify.c)
+  set(AIOS_HOST_SOURCE src/platform/linux/linux_host.c src/platform/linux/linux_notify.c
+    src/platform/linux/linux_topology.c)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-  set(AIOS_HOST_SOURCE src/platform/darwin/darwin_host.c)
+  set(AIOS_HOST_SOURCE src/platform/darwin/darwin_host.c src/platform/darwin/darwin_topology.c)
 endif()
 if(AIOS_HOST_SOURCE)
-  add_library(aios_host STATIC ${AIOS_HOST_SOURCE} src/platform/common/host_source.c)
+  add_library(aios_host STATIC ${AIOS_HOST_SOURCE} src/platform/common/host_source.c src/platform/common/topology.c)
   target_link_libraries(aios_host PUBLIC aios_posix aios_host_normalize)
   target_compile_options(aios_host PRIVATE ${AIOS_WARNINGS})
   if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
@@ -84,6 +91,7 @@ if(BUILD_TESTING)
     AIOS_CALLOC=aios_test_calloc AIOS_FREE=aios_test_free
     AIOS_REGISTRY_GENERATION_LIMIT=4u AIOS_RESOURCE_GENERATION_LIMIT=4u
     AIOS_EXCHANGE_GENERATION_LIMIT=4u AIOS_EXCHANGE_SEQUENCE_LIMIT=20u AIOS_LANE_GENERATION_LIMIT=1000u
+    AIOS_DEVICE_GENERATION_LIMIT=6u
     AIOS_PUBLISH_FAULT=aios_test_publish_fault)
   target_compile_options(aios_core_faultinject PRIVATE ${AIOS_WARNINGS})
 
@@ -128,6 +136,10 @@ if(BUILD_TESTING)
   aios_add_test(integration aios_posix tests/support/test_rig.c)
   aios_add_test(exchange aios_posix tests/support/test_rig.c)
   aios_add_test(exchange_stress aios_posix tests/support/test_rig.c)
+  aios_add_test(device aios_posix tests/support/test_rig.c tests/support/device_rig.c)
+  foreach(suite device_queue device_policy device_stress heterogeneous)
+    aios_add_test(${suite} aios_posix tests/support/test_rig.c tests/support/device_rig.c)
+  endforeach()
   aios_add_test(abi aios_posix)
   aios_add_test(timing aios_posix)
   aios_add_test(runtime_timing aios_posix)
@@ -154,11 +166,12 @@ if(BUILD_TESTING)
   endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     aios_add_test(host_linux aios_host)
+    aios_add_test(topology aios_host tests/support/test_rig.c)
     aios_add_test(live_contraction aios_host)
     aios_add_test(live_governance aios_host)
     set_tests_properties(live_contraction live_governance PROPERTIES RUN_SERIAL ON)
     # The measuring programs (docs/optimization). Only the soak is a test, and short here.
-    foreach(program bench fragmentation governance scale soak)
+    foreach(program bench devices fragmentation governance placement scale soak)
       add_executable(aios_${program} benchmarks/${program}.c)
       target_link_libraries(aios_${program} PRIVATE aios_host Threads::Threads)
       target_compile_options(aios_${program} PRIVATE ${AIOS_WARNINGS})
@@ -170,8 +183,8 @@ if(BUILD_TESTING)
   endif()
   aios_add_test(fault_injection aios_core_faultinject tests/support/fault_alloc.c)
   # The adapters are compiled in: linking aios_posix would bring the normal core.
-  foreach(suite pool_faults memory_faults)
-    aios_add_test(${suite} aios_core_faultinject tests/support/test_rig.c
+  foreach(suite pool_faults memory_faults device_faults)
+    aios_add_test(${suite} aios_core_faultinject tests/support/test_rig.c tests/support/device_rig.c
       tests/support/fault_alloc.c src/platform/posix/platform_posix.c
       src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c)
   endforeach()
@@ -179,9 +192,10 @@ if(BUILD_TESTING)
   # Every public header compiles on its own as strict C11, and as C++ when a
   # C++ compiler is available.
   set(header_sources)
-  foreach(header api async client context control diagnostics exchange fms host instance ledger memory pool resource service version)
-    set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/${header}.c)
-    file(WRITE ${source}.in "#include \"aios/${header}.h\"\nint aios_header_${header};\n")
+  foreach(header api async backend client context control device diagnostics exchange fms host instance ledger memory pool resource service simulated topology version backends/cuda backends/metal backends/vulkan)
+    string(REPLACE "/" "_" name ${header})
+    set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/${name}.c)
+    file(WRITE ${source}.in "#include \"aios/${header}.h\"\nint aios_header_${name};\n")
     configure_file(${source}.in ${source} COPYONLY)
     list(APPEND header_sources ${source})
   endforeach()
@@ -194,7 +208,7 @@ if(BUILD_TESTING)
     enable_language(CXX)
     set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/all.cpp)
     file(WRITE ${source}.in
-      "#include \"aios/api.h\"\n#include \"aios/async.h\"\n#include \"aios/context.h\"\n#include \"aios/exchange.h\"\n#include \"aios/control.h\"\n#include \"aios/memory.h\"\n#include \"aios/resource.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\n#include \"aios/ledger.h\"\n#include \"aios/pool.h\"\n#include \"aios/instance.h\"\n#include \"aios/service.h\"\n#include \"aios/version.h\"\nint aios_headers_cxx;\n")
+      "#include \"aios/api.h\"\n#include \"aios/async.h\"\n#include \"aios/context.h\"\n#include \"aios/exchange.h\"\n#include \"aios/control.h\"\n#include \"aios/device.h\"\n#include \"aios/memory.h\"\n#include \"aios/resource.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\n#include \"aios/ledger.h\"\n#include \"aios/pool.h\"\n#include \"aios/instance.h\"\n#include \"aios/service.h\"\n#include \"aios/simulated.h\"\n#include \"aios/topology.h\"\n#include \"aios/version.h\"\n#include \"aios/backends/cuda.h\"\n#include \"aios/backends/metal.h\"\n#include \"aios/backends/vulkan.h\"\nint aios_headers_cxx;\n")
     configure_file(${source}.in ${source} COPYONLY)
     add_library(aios_header_check_cxx OBJECT ${source})
     target_include_directories(aios_header_check_cxx PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -220,4 +234,23 @@ if(BUILD_TESTING)
   endforeach()
   set_tests_properties(portability_symbols_forbidden PROPERTIES
     PASS_REGULAR_EXPRESSION "core needs external symbol: pthread_create")
+endif()
+
+if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin)$")
+  include(cmake/aios_backends.cmake)
+endif()
+
+# Which part a test is about: ctest -L '^devices$'. "runtime" is all that needs no device.
+if(BUILD_TESTING)
+  get_property(tests DIRECTORY PROPERTY TESTS)
+  foreach(test IN LISTS tests)
+    if(test MATCHES "(cuda|vulkan|metal)")
+      set(label ${CMAKE_MATCH_1})
+    elseif(test MATCHES "device|heterogeneous|backend")
+      set(label devices)
+    else()
+      set(label runtime)
+    endif()
+    set_tests_properties(${test} PROPERTIES LABELS ${label})
+  endforeach()
 endif()

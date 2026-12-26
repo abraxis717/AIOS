@@ -12,6 +12,28 @@
 #include <QTemporaryDir>
 #include <QtTest/QTest>
 static QByteArray contents(const QString &f) { QFile x(f); return x.open(QIODevice::ReadOnly) ? x.readAll() : QByteArray("missing"); }
+// What is not known is said to be, and never shown as zero.
+static void computing() {
+    Telemetry::Sample s; auto value = [](const Compute &c, const QString &k) { for (const auto &[a, b] : c.all) if (a == k) return b; return QString("no such row"); };
+    QList<Compute> r = compute(s); CHECK(r.size() == 1 && r[0].name == "This computer" && r[0].used < 0);
+    CHECK(value(r[0], "Memory, physical") == "not known" && value(r[0], "Memory, estimated available") == "not known" && value(r[0], "Processors, estimated available") == "not known"); CHECK(r[0].brief[0].endsWith("measuring...") && r[0].brief[1] == "Memory: not measured");
+    s.valid = true; s.cpu = 0.25; s.memoryTotal = 4ull << 30; s.memoryAvailable = 3ull << 30;
+    s.instances << QJsonDocument::fromJson(R"({"format":1,"name":"a","pid":7,"entitlement":{"permitted":1,"lanes":2},"lanes":{"executing":1},"accounts":{"budget_bytes":1048576,"total":{"committed":0}},"devices":{"list":[
+        {"name":"host","backend":"","class":"cpu"},
+        {"name":"Full","backend":"x","class":"discrete","state":"available","reason":"granted","pressure":"warning","unified":0,"sample_age_ms":125,"live":1,"permitted":1,"operations":16,"outstanding":3,"waiting":2,"load_permille":500,
+         "domains":[{"kind":"device","total_bytes":8589934592,"available_bytes":6442450944,"budget_bytes":4294967296,"allocated_bytes":1073741824,"registered_bytes":536870912,"in_flight_bytes":0},{"kind":"pinned","budget_bytes":0,"allocated_bytes":0,"registered_bytes":0}]},
+        {"name":"Silent","backend":"x","class":"integrated","state":"unknown","reason":"no measurement","pressure":"unknown","live":0,"permitted":0,"operations":0,"outstanding":0,"waiting":0,"domains":[{"kind":"unified","budget_bytes":0,"allocated_bytes":0,"registered_bytes":0}]},
+        {"name":"Old","backend":"x","class":"simulated","state":"gone","reason":"device lost","pressure":"unknown","unified":1,"sample_age_ms":61000,"live":0,"permitted":0,"operations":0,"outstanding":1,"waiting":0,"domains":[]}]}})").object();
+    r = compute(s); CHECK(r.size() == 4 && r[1].name == "Full" && r[1].of == "a.7");
+    CHECK(value(r[0], "a.7, granted entitlement") == "2 lanes, 1 at work" && value(r[0], "a.7, allocated by the runtime") == "0 B of 1.0 MiB" && value(r[0], "Memory, estimated available") == "3.0 GiB" && qFuzzyCompare(r[0].used, 0.25));
+    CHECK(value(r[1], "Own memory, physical") == "8.0 GiB" && value(r[1], "Own memory, estimated available") == "6.0 GiB" && value(r[1], "Own memory, granted entitlement") == "4.0 GiB" && value(r[1], "Own memory, allocated by the runtime") == "1.0 GiB" && value(r[1], "Own memory, registered from outside") == "512.0 MiB");
+    CHECK(value(r[1], "Pinned memory, physical") == "not known" && value(r[1], "Pinned memory, allocated by the runtime") == "0 B");
+    CHECK(value(r[1], "Entitlement") == "16 operations at a time" && value(r[1], "Operations under way, waiting") == "3, 2" && value(r[1], "Load") == "50 %" && value(r[1], "Pressure") == "warning" && value(r[1], "Measured") == "0.1 s ago" && value(r[1], "Memory is the computer's own") == "no" && qFuzzyCompare(r[1].used, 0.25));
+    CHECK(value(r[2], "Load") == "not known" && value(r[2], "Pressure") == "not known" && value(r[2], "Measured") == "never" && value(r[2], "Entitlement") == "none in force" && value(r[2], "Memory is the computer's own") == "not known" && value(r[2], "Shared memory, physical") == "not known" && r[2].used < 0 && r[2].brief[1] == "Memory: not known");
+    CHECK(value(r[3], "Measured") == "61 s ago" && value(r[3], "Kind") == "simulated, no hardware" && r[3].brief[0] == "gone, device lost, measured 61 s ago" && value(r[3], "Memory is the computer's own") == "yes" && r[3].used < 0);
+    for (const auto &c : r) for (const auto &[k, v] : c.all) CHECK(!k.isEmpty() && !v.isEmpty());
+    const Processors &p = processors(); CHECK(p.logical >= 1 && p.usable > 0 && p.usable <= p.logical);
+}
 int main(int argc, char **argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QTemporaryDir t;
@@ -51,7 +73,7 @@ int main(int argc, char **argv) {
             std::function<void(const QJsonObject &, const QString &)> walk = [&](const QJsonObject &o, const QString &path) {
                 for (auto it = o.begin(); it != o.end(); ++it) {
                     const QString p = path.isEmpty() ? it.key() : path + "." + it.key();
-                    if (p == "format" || p == "$schema" || p == "mode" || p == "pages" || p == "desktop") continue;     // the last three have controls of their own
+                    if (p == "format" || p == "$schema" || p == "pages" || p == "desktop.icons") continue;     // the last two have controls of their own
                     if (it->isObject() && !it->toObject().isEmpty()) walk(it->toObject(), p); else if (!s.findChild<QWidget *>(d + "." + p)) check(false, qPrintable(d + "." + p + " has no control"), __FILE__, __LINE__); else checks++;
                 }
             };
@@ -65,13 +87,14 @@ int main(int argc, char **argv) {
 
     // System Properties shows measured values, and says when nothing is attached.
     Properties p("runtime"); static_cast<QWidget &>(p).show(); auto *tabs = p.findChild<QTabWidget *>("tabs"); names.clear(); for (int i = 0; i < tabs->count(); i++) names << tabs->tabText(i);
-    CHECK(names == QStringList({"General", "Hardware", "Resources", "Runtime", "Display", "About"})); CHECK(tabs->currentIndex() == 3);
+    CHECK(names == QStringList({"General", "Hardware", "Devices", "Resources", "Runtime", "Display", "About"})); CHECK(tabs->currentIndex() == 4);
     auto *state = p.findChild<QLabel *>("runtime-state"); CHECK(within(5000, [&] { return state->text().startsWith("No runtime is attached"); })); CHECK(!p.findChild<QTreeWidget *>("runtime-values")->isVisible());
     // A runtime appears, is measured again and again, and goes.
     QDir().mkpath(t.path() + "/XDG_RUNTIME_DIR/aios"); QLocalServer runtime; int asked = 0; QObject::connect(&runtime, &QLocalServer::newConnection, [&] { auto *s = runtime.nextPendingConnection(); asked++; s->write("{\"format\":1,\"name\":\"made-up\",\"pid\":7,\"version\":\"0.7.0\",\"uptime_ms\":" + QByteArray::number(asked * 1000) + "}"); s->disconnectFromServer(); });
     CHECK(runtime.listen(t.path() + "/XDG_RUNTIME_DIR/aios/made-up.7.sock")); CHECK(within(6000, [&] { return state->text().startsWith("Attached to made-up.7"); })); CHECK(within(9000, [&] { return asked >= 3; }));
     CHECK(p.findChild<QTreeWidget *>("runtime-values")->topLevelItem(0)->text(1) != "1 s"); runtime.close(); CHECK(within(6000, [&] { return state->text().startsWith("No runtime is attached"); }));
-    tabs->setCurrentIndex(0); CHECK(Telemetry::get().idle()); tabs->setCurrentIndex(2); CHECK(!Telemetry::get().idle()); p.hide();
+    tabs->setCurrentIndex(0); CHECK(Telemetry::get().idle()); tabs->setCurrentIndex(3); CHECK(!Telemetry::get().idle()); tabs->setCurrentIndex(1); CHECK(Telemetry::get().idle()); tabs->setCurrentIndex(2); CHECK(!Telemetry::get().idle()); p.hide();
+    computing();
     CHECK(facts::general().size() >= 7); bool processor = false; for (const auto &d : facts::devices()) processor |= d.kind == "Processor" && !d.name.isEmpty(); CHECK(processor);
     return report("desktop_apps");
 }

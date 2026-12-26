@@ -11,7 +11,8 @@ the callbacks compute, and it limits only memory obtained from it, not that of t
 whole process or host.
 
 Arch Linux x86_64 is the primary target and macOS a supported host. The core
-depends on neither. There is no GPU or Python requirement.
+depends on neither. There is no GPU, driver or Python requirement; adapters for devices are
+libraries of their own, for whoever wants one.
 
 ## Build and run
 
@@ -56,9 +57,12 @@ disks of the computer alone. It has run in QEMU only, not on physical hardware.
 | [docs/deployment.md](docs/deployment.md) | parts, owners, boundaries |
 | [docs/arch-packages.md](docs/arch-packages.md) | packages: build, install, use the library |
 | [docs/live-image.md](docs/live-image.md), [docs/usb-deployment.md](docs/usb-deployment.md) | the image; USB sticks and persistence |
+| [docs/heterogeneous-architecture.md](docs/heterogeneous-architecture.md), [docs/devices.md](docs/devices.md), [docs/topology.md](docs/topology.md) | accelerators: who decides what, memory, queues, fences; processors and placement |
+| [docs/device-adapters.md](docs/device-adapters.md), [docs/cuda.md](docs/cuda.md), [docs/vulkan.md](docs/vulkan.md), [docs/metal.md](docs/metal.md) | adapters: write one, and the three that exist |
+| [docs/device-qualification.md](docs/device-qualification.md), [docs/physical-devices.md](docs/physical-devices.md) | what has been shown about devices and what not; testing yours |
 | [docs/profiles.md](docs/profiles.md), [docs/runtime-configuration.md](docs/runtime-configuration.md) | which settings for what; profiles, `aiosctl`, limits by the kernel |
 | [docs/desktop.md](docs/desktop.md) | the desktop: settings, logo, recovery |
-| [docs/relief-style.md](docs/relief-style.md), [docs/metro.md](docs/metro.md), [docs/chat.md](docs/chat.md) | its look, launcher, and chat window for a service of yours |
+| [docs/relief-style.md](docs/relief-style.md), [docs/metro.md](docs/metro.md), [docs/logo.md](docs/logo.md), [docs/chat.md](docs/chat.md) | its look, launcher, logo, and chat window for a service of yours |
 
 ## Design
 
@@ -74,6 +78,8 @@ disks of the computer alone. It has run in QEMU only, not on physical hardware.
 | Shared resources | `aios/resource.h` | Immutable data, references, rights |
 | Async service | `aios/async.h` | Bounded requests and completions ([more](docs/async.md)) |
 | Exchange | `aios/exchange.h` | Channels and versioned publications ([more](docs/communication.md)) |
+| Devices | `aios/device.h`, `aios/backend.h` | Memory domains, queues, operations, fences and entitlements of accelerators ([more](docs/devices.md)) |
+| Topology | `aios/topology.h` | Processors, nodes, classes; optional placement ([more](docs/topology.md)); Linux |
 | Host collectors | `aios/host.h` | Linux and Darwin measurements ([differences](docs/platforms.md)) |
 | Local services | `aios/service.h`, `aios/client.h` | A versioned protocol for other processes ([more](docs/local-services.md)); Linux |
 
@@ -115,7 +121,8 @@ installed library, [`examples/rust_consumer`](examples/rust_consumer) and
 
 **Not production qualified.** See [docs/qualification.md](docs/qualification.md)
 for what was verified where. Not covered: parity with the historical unpublished
-sources, any external application, accelerators, macOS for the current sources, memory
+sources, any external application, accelerators as hardware (all was shown with simulations,
+imitations and one software driver), macOS for the current sources, memory
 limits beyond the runtime's own, and the live system on physical computers.
 [docs/optimization](docs/optimization/README.md) says what S8 made smaller and faster, by how much,
 what was tried and rejected, and how it was measured. To test on a computer of yours:

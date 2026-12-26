@@ -1,15 +1,17 @@
 # The portable runtime. No graphical, accelerator or network dependency.
+# The adapters for devices are packages of their own, which nothing else wants. They hold
+# nothing of a driver, need none to be built, and look for one when a program asks them.
 # Built by distribution/arch/scripts/packages.sh, which makes the source archive
 # from this repository; its digest is in the package manifest instead of here.
 pkgbase=aios-runtime
-pkgname=(aios-runtime aios-runtime-devel aios-tools aios-python)
-pkgver=0.9.0
+pkgname=(aios-runtime aios-runtime-devel aios-tools aios-python aios-cuda aios-vulkan)
+pkgver=0.10.0
 pkgrel=1
 pkgdesc='Portable native execution runtime'
 arch=(x86_64)
 url='https://github.com/abraxis717/AIOS'
 license=('LicenseRef-AIOS-none')   # the project has not chosen one; not for redistribution
-makedepends=(cmake python)
+makedepends=(cmake python vulkan-headers)
 options=(staticlibs !lto !debug)
 source=("aios-$pkgver.tar.gz")
 sha256sums=('SKIP')
@@ -27,6 +29,7 @@ package_aios-runtime() {
     pkgdesc='Portable native execution runtime: shared library'
     depends=(glibc)
     provides=(libaios.so)
+    optdepends=('aios-cuda: use NVIDIA devices' 'aios-vulkan: use devices with a Vulkan driver')
     DESTDIR="$pkgdir" cmake --install build --component runtime
     notice
 }
@@ -36,7 +39,7 @@ package_aios-runtime-devel() {
     optdepends=('cmake: find_package(AIOS)' 'pkgconf: pkg-config aios')
     DESTDIR="$pkgdir" cmake --install build --component devel
     notice
-    install -Dm644 -t "$pkgdir/usr/share/doc/aios" "aios-$pkgver"/docs/{external-integration,local-services,integration-performance,abi,abi-contracts,runtime,memory,async,communication,governance}.md
+    install -Dm644 -t "$pkgdir/usr/share/doc/aios" "aios-$pkgver"/docs/{external-integration,local-services,integration-performance,abi,abi-contracts,heterogeneous-architecture,topology,devices,device-adapters,runtime,memory,async,communication,governance}.md
     install -Dm644 -t "$pkgdir/usr/share/doc/aios/examples" "aios-$pkgver"/examples/{minimal,services}_runtime.c
     # Each of these is a project of its own that needs only the installed packages.
     (cd "aios-$pkgver/examples" && find external integration rust_consumer python_consumer -type f -exec install -Dm644 {} "$pkgdir/usr/share/doc/aios/examples/{}" \;)
@@ -44,11 +47,27 @@ package_aios-runtime-devel() {
 package_aios-python() {
     pkgdesc='Use the AIOS runtime from Python: one module of ctypes'
     arch=(any)
-    depends=("aios-runtime>=0.9" python)
+    depends=("aios-runtime>=0.10" python)
     local site; site=$(python -c 'import site; print(site.getsitepackages()[0])')
     install -Dm644 -t "$pkgdir$site" "aios-$pkgver/bindings/python/aios.py"
     python -m compileall -q -s "$pkgdir" -p / "$pkgdir$site"
     notice
+}
+package_aios-cuda() {
+    pkgdesc='Adapter of the AIOS runtime for NVIDIA devices; the driver is not included'
+    depends=("aios-runtime=$pkgver-$pkgrel" glibc)
+    optdepends=('nvidia-utils: libcuda and libnvidia-ml, without which it finds no device')
+    DESTDIR="$pkgdir" cmake --install build --component cuda
+    notice
+    install -Dm644 -t "$pkgdir/usr/share/doc/aios" "aios-$pkgver"/docs/{cuda,physical-devices}.md
+}
+package_aios-vulkan() {
+    pkgdesc='Adapter of the AIOS runtime for devices with a Vulkan driver'
+    depends=("aios-runtime=$pkgver-$pkgrel" glibc vulkan-icd-loader)
+    optdepends=('vulkan-driver: for your device, without which it finds none')
+    DESTDIR="$pkgdir" cmake --install build --component vulkan
+    notice
+    install -Dm644 -t "$pkgdir/usr/share/doc/aios" "aios-$pkgver"/docs/vulkan.md
 }
 package_aios-tools() {
     pkgdesc='Diagnostics and utilities for the AIOS runtime'

@@ -395,7 +395,8 @@ static void outdated(void) {
     CHECK(no_connection("test","no capacity")==AIOS_REFUSED);
     MUST(clock_gettime(CLOCK_MONOTONIC,&from)==0);
     CHECK((double)(from.tv_sec-to.tv_sec)+(double)(from.tv_nsec-to.tv_nsec)/1e9<1.0);
-    CHECK(stats().refused==2*c.connections+2 && atomic_load(&seen.connected)==2);
+    AWAIT(stats().refused==2*c.connections+2);          /* counted after the answer has been sent */
+    CHECK(atomic_load(&seen.connected)==2);
     rig_capacity(&g,g.lanes);
     withdraw(0);
 }

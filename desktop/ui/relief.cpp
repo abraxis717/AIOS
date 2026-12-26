@@ -42,7 +42,7 @@ static QFont make(const QString &family, int pixels, bool bold) {
     f.setHintingPreference(QFont::PreferFullHinting);
     return f;
 }
-QFont Theme::font(bool bold) const { return make(family, pixels, bold); }
+QFont Theme::font(bool bold, int size) const { return make(family, size ? size : pixels, bold); }
 QFont Theme::fixedFont() const { return make(monospace, pixels + 1, false); }
 
 QRect devicePixels(const QPainter &p, const QRectF &r) {

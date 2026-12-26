@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPixmapCache>
 #include <QProcess>
 #include <QPushButton>
 #include <QScreen>
@@ -30,8 +31,11 @@ QStringList Shell::reload() {
     Applications::fresh();
     const auto d = Config::load("desktop"), m = Config::load("metro"), c = Config::load("chat");
     recovered_ = d.recovered || m.recovered || c.recovered;
-    if (d.value != config_) {
-        config_ = d.value;
+    // What Start opens is asked when it is pressed; nothing on the screen depends on it.
+    auto seen = [](QJsonObject c) { QJsonObject s = c["start"].toObject(); s.remove("mode"); c["start"] = s; return c; };
+    const bool same = seen(d.value) == seen(config_);
+    config_ = d.value;
+    if (!same) {
         Theme::current() = Theme::from(config_);
         qApp->setPalette(Theme::current().palette());
         qApp->setFont(Theme::current().font());
@@ -39,7 +43,7 @@ QStringList Shell::reload() {
         build();
     }
     metroConfig_ = m.value;
-    if (metro_) metro_->configure(metroConfig_);
+    if (metro_) metro_->configure(metroConfig_, markIcon(at(config_, "start.logo").toString(), 24));
     if (d.problems.isEmpty()) Config::markGood("desktop");
     if (m.problems.isEmpty()) Config::markGood("metro");
     return d.problems + m.problems + c.problems;
@@ -53,7 +57,8 @@ Metro *Shell::metro() {
         connect(metro_.get(), &Metro::closed, this, [this] { if (auto *s = taskbar_->startButton()) s->setChecked(false); rest_.start(); });
         connect(metro_.get(), &Metro::failed, this, [this](const QString &e) { showProblems({e}, false); });
         connect(metro_.get(), &Metro::configureRequested, this, [this] { QString e; const DesktopEntry *s = Applications::get().find("aios-settings.desktop"); if (!s || !QProcess::startDetached("aios-settings", {"--page", "metro"})) showProblems({"the settings are not installed"}, false); });
-        metro_->configure(metroConfig_);
+        connect(metro_.get(), &Metro::startMenuRequested, this, [this] { X11::get().whenKeyboardIsFree([this] { startMenu(); }); });
+        metro_->configure(metroConfig_, markIcon(at(config_, "start.logo").toString(), 24));
     }
     return metro_.get();
 }
@@ -63,6 +68,7 @@ void Shell::forget() {
     // A menu or a question of it may still be on its way out.
     if (QApplication::activePopupWidget() || QApplication::activeModalWidget()) return rest_.start();
     metro_.reset();
+    QPixmapCache::clear();       // Qt would keep its pictures, and the next Metro makes its own
 }
 void Shell::build() {
     taskbar_.reset(); desktop_.reset();
@@ -71,7 +77,11 @@ void Shell::build() {
     connect(desktop_.get(), &Desktop::launch, this, &Shell::launch);
     connect(desktop_.get(), &Desktop::menuRequested, this, &Shell::desktopMenu);
     connect(taskbar_.get(), &Taskbar::launch, this, &Shell::launch);
-    connect(taskbar_.get(), &Taskbar::startRequested, this, &Shell::startMenu, Qt::QueuedConnection);
+    connect(taskbar_.get(), &Taskbar::startRequested, this, &Shell::start, Qt::QueuedConnection);
+    if (auto *s = taskbar_->startButton()) {
+        connect(s, &QAbstractButton::clicked, this, [this, s] { s->setChecked(menu_ || metroOpen()); });
+        connect(s, &ReliefButton::menuRequested, this, &Shell::startChoice);
+    }
     connect(taskbar_.get(), &Taskbar::menuRequested, this, &Shell::desktopMenu);
     desktop_->show(); taskbar_->show();
 }
@@ -107,10 +117,34 @@ void Shell::launch(const QString &id) {
     QString error = "\"" + id + "\" is not installed";
     if (!e || !Applications::launch(*e, &error)) showProblems({error}, false);
 }
+void Shell::start() {
+    if (menu_) { menu_->close(); return; }
+    if (metroOpen()) { metro_->hide(); return; }
+    if (at(config_, "start.mode") == "metro") metro()->open(); else startMenu();
+}
+void Shell::chooseStart(const QString &mode) {
+    QString e;
+    if (!Config::factory() && !Config::setUser("desktop", "start.mode", mode, &e)) return showProblems({e}, false);
+    QJsonObject s = config_["start"].toObject(); s["mode"] = mode; config_["start"] = s;
+    if (!Config::factory()) Config::markGood("desktop");
+}
+// Both ways of starting something can always be had here, whichever Start itself opens.
+void Shell::startChoice(const QPoint &p) {
+    QMenu m; m.setObjectName("start-choice");
+    const QString mode = at(config_, "start.mode").toString();
+    m.addAction(icon("aios-applications"), "Open the &menu", this, [this] { X11::get().whenKeyboardIsFree([this] { startMenu(); }); });
+    m.addAction(icon("aios-metro"), "&Open Metro", this, [this] { metro()->open(); });
+    m.addSeparator();
+    for (const auto &[text, value] : {std::pair{"&Start opens the menu", "menu"}, {"S&tart opens Metro", "metro"}}) {
+        const QString v = value;
+        QAction *a = m.addAction(text, this, [this, v] { chooseStart(v); }); a->setCheckable(true); a->setChecked(mode == v);
+    }
+    m.exec(p - QPoint(0, m.sizeHint().height()));
+}
 void Shell::startMenu() {
     auto *start = taskbar_->startButton();
     if (menu_) { menu_->close(); return; }
-    if (metroOpen()) { metro_->hide(); return; }
+    if (metroOpen()) metro_->hide();
     Applications &a = Applications::fresh();
     auto *m = new QMenu; menu_ = m; m->setObjectName("start-menu"); m->setAttribute(Qt::WA_DeleteOnClose); m->setToolTipsVisible(true);
     auto entry = [&](QMenu *in, const DesktopEntry *e) {
@@ -149,6 +183,7 @@ void Shell::startMenu() {
 }
 void Shell::desktopMenu(const QPoint &p) {
     QMenu m; m.setObjectName("desktop-menu");
+    m.addAction(icon("aios-applications"), "&Start menu", this, [this] { X11::get().whenKeyboardIsFree([this] { startMenu(); }); });
     m.addAction(icon("aios-metro"), "&Metro", [this] { metro()->open(); });
     m.addAction(icon("aios-terminal"), "&Terminal", [this] { QString e; if (!Applications::launchTerminal({}, &e)) showProblems({e}, false); });
     m.addAction("Show &desktop", [] { X11::get().toggleDesktop(); });
@@ -179,7 +214,8 @@ QString Shell::command(const QString &line) {
     QString error;
     if (what == "reload") { const QStringList p = reload(); return p.isEmpty() ? "ok" : "error: not everything could be used\n" + p.join('\n'); }
     if (what == "state") return QString::fromUtf8(QJsonDocument(state()).toJson(QJsonDocument::Compact));
-    if (what == "start") X11::get().whenKeyboardIsFree([this] { startMenu(); });
+    if (what == "start") X11::get().whenKeyboardIsFree([this] { start(); });
+    else if (what == "menu") X11::get().whenKeyboardIsFree([this] { startMenu(); });
     else if (what == "metro") QTimer::singleShot(0, this, [this, rest] { if (metroOpen() && rest.isEmpty()) metro_->hide(); else metro()->open(rest); });
     else if (what == "search") QTimer::singleShot(0, this, [this] { metro()->open({}, true); });
     else if (what == "show-desktop") X11::get().toggleDesktop();
@@ -209,6 +245,8 @@ QJsonObject Shell::state() const {
     QJsonArray windows;
     for (const auto &w : X11::get().windows()) windows << QJsonObject{{"title", w.title}, {"class", w.name}, {"active", w.active}, {"minimized", w.minimized}};
     const Telemetry &t = Telemetry::get();
-    return {{"surfaces", all}, {"windows", windows}, {"recovered", recovered_}, {"factory", Config::factory()}, {"measurements", double(t.count())}, {"measuring", !t.idle()},
+    QJsonArray screens;
+    for (const QScreen *s : qApp->screens()) { const QRect r = s->geometry(); screens << QJsonObject{{"name", s->name()}, {"at", QJsonArray{r.x(), r.y(), r.width(), r.height()}}, {"primary", s == qApp->primaryScreen()}}; }
+    return {{"screens", screens}, {"start", at(config_, "start.mode")}, {"surfaces", all}, {"windows", windows}, {"recovered", recovered_}, {"factory", Config::factory()}, {"measurements", double(t.count())}, {"measuring", !t.idle()},
             {"scale", qApp->devicePixelRatio()}, {"version", AIOS_DESKTOP_VERSION}};
 }

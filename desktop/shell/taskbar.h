@@ -44,4 +44,3 @@ private:
     QHash<xcb_window_t, aios::ReliefButton *> buttons_;
     qint64 calendarClosed_ = 0;
 };
-QString findLogo(const QString &configured);

@@ -6,9 +6,38 @@
 Needs the installed desktop, fvwm3, Xvfb and xdotool. Every scenario has a display, a
 home and a runtime directory of its own. Screenshots and measurements go to OUTPUT.
 """
-import argparse, concurrent.futures, json, math, os, pathlib, re, shutil, signal, socket, subprocess, sys, tempfile, time, traceback
+import argparse, builtins, concurrent.futures, json, math, os, pathlib, re, shutil, signal, socket, subprocess, sys, tempfile, time, traceback
 
 LIGHT, HIGHLIGHT, SHADOW, DARK, SURFACE, TEAL = (255,) * 3, (223,) * 3, (128,) * 3, (64,) * 3, (192,) * 3, (0, 128, 128)
+
+
+XORG = '/usr/lib/Xorg'
+DUMMY = '/usr/lib/xorg/modules/drivers/dummy_drv.so'
+TWO = """Section "Device"
+ Identifier "d"
+ Driver "dummy"
+ VideoRam 262144
+EndSection
+Section "Monitor"
+ Identifier "m"
+ HorizSync 5-1000
+ VertRefresh 5-200
+EndSection
+Section "Screen"
+ Identifier "s"
+ Device "d"
+ Monitor "m"
+ DefaultDepth 24
+ SubSection "Display"
+  Depth 24
+  Virtual %d %d
+  Modes "%dx%d"
+ EndSubSection
+EndSection
+Section "ServerFlags"
+ Option "AutoAddDevices" "false"
+EndSection
+"""
 
 
 class Picture:
@@ -45,7 +74,7 @@ class Picture:
 class Session:
     checks = 0
 
-    def __init__(self, name, size=(1024, 768), scale=1, files=None, config=None, arguments=(), depth=24):
+    def __init__(self, name, size=(1024, 768), scale=1, files=None, config=None, arguments=(), depth=24, second=None):
         self.name, self.size, self.scale, self.failures, self.metrics = name, size, scale, [], {}
         self.home = pathlib.Path(tempfile.mkdtemp(prefix='aios-session-'))
         self.run_directory = self.home / 'run'
@@ -60,12 +89,20 @@ class Session:
         for f, t in (files or {}).items():
             self.write(f, t)
         read, write = os.pipe()
-        self.x = subprocess.Popen(['Xvfb', '-displayfd', str(write), '-screen', '0', '%dx%dx%d' % (*size, depth), '-crtcs', '1@%dx%d' % size, '-nolisten', 'tcp'], pass_fds=[write], stderr=subprocess.DEVNULL)
+        server = ['Xvfb', '-screen', '0', '%dx%dx%d' % (*size, depth), '-crtcs', '1@%dx%d' % size]
+        if second:                      # Xvfb has one display only
+            self.write('x.conf', TWO % (size[0] + second[0], max(size[1], second[1]), *size))
+            server = [XORG, '-config', str(self.home / 'x.conf'), '-logfile', str(self.home / 'x.log'), '-noreset', '-novtswitch', '-sharevts', '+iglx']
+        self.x = subprocess.Popen([*server, '-displayfd', str(write), '-nolisten', 'tcp'], pass_fds=[write], stderr=subprocess.DEVNULL)
         os.close(write)
         number = os.fdopen(read).readline().strip()
         if not number:
-            raise RuntimeError('Xvfb does not start')
+            raise RuntimeError('the X server does not start')
         self.env['DISPLAY'] = ':' + number
+        if second:
+            mode = '%dx%d' % second
+            self.run('xrandr', '--addmode', 'DUMMY1', mode)
+            self.run('xrandr', '--output', 'DUMMY1', '--mode', mode, '--pos', '%dx0' % size[0])
         self.extra = []
         began = time.monotonic()
         self.log = open(self.home / 'log', 'w')
@@ -100,8 +137,8 @@ class Session:
     def run(self, *command, **k):
         return subprocess.run(command, env=self.env, capture_output=True, text=True, timeout=30, **k)
 
-    def start(self, *command):
-        p = subprocess.Popen(command, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    def start(self, *command, stdin=False):
+        p = subprocess.Popen(command, env=self.env, stdin=subprocess.PIPE if stdin else None, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         self.extra.append(p)
         return p
 
@@ -347,7 +384,9 @@ def shell():
     s.move(600, 400)
     time.sleep(0.2)
     chosen = s.look()
-    s.key('Down')
+    # What lies between depends on what is installed.
+    column = sorted(r[1] for k, r in s.surface('desktop')['parts'].items() if k.startswith('icon:') and r[0] == icon[0])
+    s.key(*['Down'] * (column.index(settings[1]) - column.index(icon[1])))
     time.sleep(0.2)
     moved = s.look()
     s.check(chosen.crop(icon) != moved.crop(icon) and chosen.crop(settings) != moved.crop(settings), 'the arrow keys move from icon to icon')
@@ -379,40 +418,130 @@ def shell():
     return s
 
 
+LIME, BRUNSWICK = (0xBF, 0xFF, 0), (0x1B, 0x4D, 0x3E)      # in the cube
+SQUARES = (112, 8, 8)                       # the factory layout: side, gutter, columns
+
+
+def cells(s, r, grid):
+    """Column, row, columns, rows of a rectangle of the desktop's own units on Metro's grid."""
+    side, gap, x, y = grid
+    return [(r[0] - x) / (side + gap), (r[1] - y) / (side + gap), (r[2] + gap) / (side + gap), (r[3] + gap) / (side + gap)]
+
+
+def squares(s, tiles):
+    """Side, gutter and origin of the grid that these tiles are on; None if they are on none."""
+    side = min(min(r[2], r[3]) for r in tiles)
+    for gap in range(1, 40):
+        x, y = min(r[0] for r in tiles), min(r[1] for r in tiles)
+        if all(v == int(v) and v >= 0 for r in tiles for v in cells(s, r, (side, gap, x, y))):
+            return side, gap, x, y
+
+
+def tiles_of(s, prefix='tile:'):
+    return {k[len(prefix):]: r for k, r in (s.surface('metro') or {'parts': {}})['parts'].items() if k.startswith(prefix)}
+
+
+def raised_squares(s, v, what):
+    """All tiles are on one grid of squares, do not touch, and stand out in whole pixels."""
+    t = tiles_of(s)
+    grid = squares(s, list(t.values()))
+    if not s.check(t and grid, f'{what}: all tiles are whole squares and gutters: {t}'):
+        return None
+    s.check(any(r[2] == r[3] == grid[0] for r in t.values()), f'{what}: an application is a square of {grid[0]}')
+    s.check(all(v.bordered(s.device(r), True, width=int(s.scale)) for r in t.values()), f'{what}: every tile is raised')
+    if s.scale == int(s.scale) or grid[0] * s.scale == int(grid[0] * s.scale):
+        s.check(len({s.device(r)[2] for r in t.values() if r[2] == grid[0]}) == 1, f'{what}: all of one span are equal in pixels')
+    rs = list(t.values())
+    s.check(not any(a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3] for i, a in enumerate(rs) for b in rs[:i]), f'{what}: none lies on another')
+    return grid
+
+
 def metro():
     s = Session('metro')
+    w, h = s.size
+    s.settled()
+    before = s.look('desktop-before-metro')
     s.click(s.part('taskbar', 'start'))
     s.until(lambda: s.surface('start-menu'))
+    began = time.monotonic()
     s.click(s.part('start-menu', 'Metro'))
     m = s.until(lambda: s.surface('metro'))
-    s.check(m, 'Metro opens from the Start menu')
-    time.sleep(0.3)
-    s.move(900, 100)
+    s.metrics['metro_open_by_mouse_ms'] = round(1000 * (time.monotonic() - began))
+    s.check(m and m['at'] == [0, 0, w, h], f'Metro opens from the Start menu, over the whole display: {m and m["at"]}')
+    time.sleep(0.4)
+    s.move(w - 20, h // 2 + 200)
     v = s.look('metro')
-    s.check(v.bordered(s.part('taskbar', 'start'), False), 'Start is recessed while it is open')
-    tile = s.part('metro', 'tile:aios-settings.desktop')
-    s.check(v.bordered(tile, True), 'tiles are raised')
-    before = s.surface('metro')
+    s.check(v.bordered([0, m['parts']['metro-close'][1] - 6, w, h - m['parts']['metro-close'][1] + 6], True), 'nothing is seen of the taskbar')
+    s.check(s.surface('taskbar')['at'] == [0, h - 28, w, 28], 'which is as it was')
+    grid = raised_squares(s, v, 'at rest')
+    s.check(grid[:2] == SQUARES[:2], f'of the configured size: {grid}')
+    tiles = tiles_of(s)
+    span = {k: tuple(cells(s, r, grid)[2:]) for k, r in tiles.items()}
+    s.check(span['clock'] == (2, 1) and span['calendar'] == (2, 2) and span['devices'] == (2, 2) and span['aios-settings.desktop'] == (1, 1), f'spans: {span}')
+    s.check(v.at(tiles['clock'][0] + tiles['clock'][2] + 3, tiles['clock'][1] + 20) == TEAL, 'between them is the desktop\'s colour')
+    tile, neighbour = s.part('metro', 'tile:aios-settings.desktop'), s.part('metro', 'tile:aios-properties.desktop')
+    parts = lambda: {k: r for k, r in s.surface('metro')['parts'].items()}
+    before_parts = parts()
     s.over(tile)
-    v1 = s.look()
-    s.check(v1.at(tile[0] + 4, tile[1] + 4) == HIGHLIGHT and v.at(tile[0] + 4, tile[1] + 4) == SURFACE, 'a tile under the pointer is lighter')
+    v1 = s.look('metro-tile-hovered')
+    s.check(v1.at(tile[0] + 4, tile[1] + 4) == HIGHLIGHT and v.at(tile[0] + 4, tile[1] + 4) == SURFACE and v1.bordered(tile, True), 'a tile under the pointer is lighter, and raised')
+    s.check(all(r == g == b for r, g, b in v1.colours(tile)), 'without colour')
     s.button(True)
-    s.check(s.look().bordered(tile, False), 'pressed it is recessed')
-    s.move(900, 100)
+    v2 = s.look('metro-tile-pressed')
+    s.check(v2.bordered(tile, False), 'pressed it is recessed')
+    s.check(v2.crop(neighbour) == v.crop(neighbour) and parts() == before_parts, 'and nothing else moves or changes')
+    s.move(w - 20, h // 2 + 200)
+    s.key('Escape')
     s.button(False)
-    s.check(s.surface('metro')['parts'] == before['parts'], 'nothing moved')
-    # Rearranging by mouse is saved.
-    order = lambda: [t.get('app') or t.get('widget') for t in json.loads(s.run('aios-config', 'show', 'metro', 'pages').stdout)[0]['tiles']]
+    s.check(s.surface('metro') and parts() == before_parts, 'Escape takes back what was begun')
+    # A widget has controls of its own, in a title bar of its own.
+    on, calendar = s.part('metro', 'on:calendar'), s.part('metro', 'tile:calendar')
+    s.over(on)
+    s.button(True)
+    v3 = s.look('metro-nested-control')
+    s.check(v3.bordered(on, False, lines=1) and v3.bordered(calendar, True), 'a control in a widget is pressed, the widget is not')
+    s.button(False)
+    s.move(w - 20, h // 2 + 200)
+    time.sleep(0.2)
+    v4 = s.look()
+    s.check(v4.crop(calendar) != v.crop(calendar) and parts() == before_parts, 'the next month, on the same place')
+    s.check(s.surface('metro'), 'and nothing was started')
+    s.click(s.part('metro', 'back:calendar'))
+    # Rearranging by mouse is saved. Dropped on a tile, it takes its turn.
+    pages = lambda: json.loads(s.run('aios-config', 'show', 'metro', 'pages').stdout)
+    order = lambda: [t.get('app') or t.get('widget') for t in pages()[0]['tiles']]
+
+    def drag(name, x, y):
+        r = s.part('metro', name)
+        s.over(r)
+        s.button(True)
+        for i in range(1, 9):
+            s.move(r[0] + r[2] // 2 + (x - r[0] - r[2] // 2) * i // 8, r[1] + r[3] // 2 + (y - r[1] - r[3] // 2) * i // 8)
+            time.sleep(0.03)
+        v = s.look()
+        s.button(False)
+        return v
+
     first = order()
     target = s.part('metro', 'tile:clock')
-    s.over(tile)
-    s.button(True)
-    for i in range(1, 9):
-        s.move(tile[0] + (target[0] - tile[0]) * i // 8 + 20, tile[1] + (target[1] - tile[1]) * i // 8 + 20)
-        time.sleep(0.03)
-    s.button(False)
+    drag('tile:aios-settings.desktop', target[0] + 60, target[1] + 60)
     s.check(s.until(lambda: order() != first) and order()[0] == 'aios-settings.desktop' and sorted(order()) == sorted(first), f'dragging a tile moves it: {order()}')
     s.check(not s.window('Settings'), 'without starting it')
+    # Dropped where nothing is, it stays there, and so does everything else.
+    t = tiles_of(s)
+    x, y = grid[2] + 7 * 120 + 56, grid[3] + 3 * 120 + 56
+    v = drag('tile:aios-settings.desktop', x, y)
+    s.check(v.bordered([grid[2] + 7 * 120, grid[3] + 3 * 120, 112, 112], False) or v.at(grid[2] + 7 * 120 + 1, grid[3] + 3 * 120 + 1) != TEAL, 'its place is shown')
+    s.check(s.until(lambda: any(q.get('at') == [7, 3] for q in pages()[0]['tiles'])), 'a free place is kept')
+    now = tiles_of(s)
+    s.check({k: r for k, r in now.items() if k != 'aios-settings.desktop'} == {k: r for k, r in t.items() if k != 'aios-settings.desktop'}, 'and nothing else moves')
+    raised_squares(s, s.look('metro-arranged'), 'arranged')
+    # By keyboard: the arrows choose, with Ctrl they move, Return starts.
+    s.click([w - 6, h // 2, 2, 2], 3)
+    menu = s.until(lambda: s.surface('metro-page-menu'))
+    if s.check(menu, 'the background of a page has a menu'):
+        s.click(menu['parts']['Line up all tiles'])
+        s.check(s.until(lambda: not any('at' in q for q in pages()[0]['tiles'])), 'which lines up everything again')
     # Unpinning, by the tile's menu.
     s.click(s.part('metro', 'tile:aios-settings.desktop'), 3)
     menu = s.until(lambda: next((x for x in s.state()['surfaces'] if 'Unpin' in x['parts']), None))
@@ -427,15 +556,20 @@ def metro():
     menu = s.until(lambda: next((x for x in s.state()['surfaces'] if 'Pin to page' in x['parts']), None))
     if s.check(menu, 'an application has a menu'):
         s.click(menu['parts']['Pin to page'])
-        pages = s.until(lambda: next((x for x in s.state()['surfaces'] if 'System' in x['parts'] and 'page:System' not in x['parts']), None))
-        s.check(pages, 'with the pages')
-        s.click(pages['parts']['Main'])
+        choice = s.until(lambda: next((x for x in s.state()['surfaces'] if 'System' in x['parts'] and 'page:System' not in x['parts']), None))
+        s.check(choice, 'with the pages')
+        s.click(choice['parts']['Main'])
         s.check(s.until(lambda: order()[-1:] == ['aios-settings.desktop']), 'pinning')
     s.key('Escape')
     s.check(s.until(lambda: s.surface('metro') and s.part('metro', 'tile:clock')), 'Escape ends the search first')
-    # All applications, and a category.
+    # All applications, and a category: squares again.
     s.click(s.part('metro', 'page:All applications'))
     s.check(s.until(lambda: s.part('metro', 'result:aios-chat.desktop')), 'all applications')
+    s.move(w - 20, h // 2 + 200)
+    time.sleep(0.2)
+    v = s.look('metro-applications')
+    results = tiles_of(s, 'result:')
+    s.check(all(r[2] == r[3] == 112 for r in results.values()) and all(v.bordered(s.device(r), True) for r in results.values() if r[1] + r[3] < h - 40), f'are squares: {results}')
     s.click(s.part('metro', 'category:System Utilities'))
     s.check(s.until(lambda: s.part('metro', 'result:aios-properties.desktop') and not s.part('metro', 'result:aios-chat.desktop')), 'one category')
     # Factory layout, after a question; the former one is kept.
@@ -455,33 +589,304 @@ def metro():
     n = s.state()
     time.sleep(2.5)
     s.check(not n['measuring'] and s.state()['measurements'] == n['measurements'], 'closed, nothing is measured')
-    # Starting something closes it.
+    # Opened and closed again, everything is as it was, to the last pixel.
+    s.move(w // 2, h // 3)
+    s.click([w // 2, h // 3, 2, 2])
+    before = s.settled()
     s.key('ctrl+alt+m')
     s.check(s.until(lambda: s.surface('metro')), 'Ctrl+Alt+M opens it')
+    s.key('Escape')
+    s.check(s.until(lambda: not s.surface('metro')), 'Escape goes back to the desktop')
+    s.check(s.settled().data == before.data, 'which is as it was, the taskbar with it')
+    # By keyboard alone. It opens on the page that was seen last, unless one is named.
+    s.key('ctrl+alt+m')
+    s.check(s.until(lambda: s.part('metro', 'tile:lanes')), 'Metro remembers its page')
+    s.key('Escape')
+    s.until(lambda: not s.surface('metro'))
+    s.run('aios-shellctl', 'metro', 'Main')
+    s.until(lambda: s.surface('metro'))
+    time.sleep(0.3)
+    s.look('metro-focus')
+    s.key('ctrl+Down')
+    s.check(s.until(lambda: order() != first or any('at' in q for q in pages()[0]['tiles'])), 'Ctrl and an arrow move the tile that has the keyboard')
+    s.key('Page_Down')
+    s.check(s.until(lambda: s.part('metro', 'tile:lanes')), 'Page Down goes to the next page')
+    s.key('Page_Up')
+    s.check(s.until(lambda: s.part('metro', 'tile:clock')), 'and Page Up back')
+    # Starting something closes it.
     s.run('xdotool', 'type', 'properties')
     time.sleep(0.2)
     s.key('Return')
     s.check(s.until(lambda: s.window('System Properties'), 10) and not s.surface('metro'), 'Return starts the first hit')
     s.key('alt+F4')
-    # Changed from outside: only valid changes take effect.
-    s.check(s.run('aios-config', 'set', 'metro', 'mode', 'fullscreen').returncode == 0, 'mode can be set')
+    s.until(lambda: not s.window('System Properties'))
+    # Changed from outside: only valid changes take effect, while it is open too.
+    s.run('aios-config', 'reset', 'metro')
     s.run('aios-shellctl', 'reload')
     s.run('aios-shellctl', 'metro', 'Main')
-    s.check(s.until(lambda: s.surface('metro') and s.surface('metro')['at'] == [0, 0, 1024, 768]), 'full screen')
-    s.look('metro-fullscreen')
+    s.check(s.until(lambda: s.part('metro', 'tile:clock')), 'opened from a terminal')
+    s.check(s.run('aios-config', 'set', 'metro', 'tile', '{"size": 80, "gap": 16, "adapt": false}').returncode == 0, 'another size, from a terminal')
+    began = time.monotonic()
+    s.run('aios-shellctl', 'reload')
+    s.metrics['metro_reload_ms'] = round(1000 * (time.monotonic() - began))
+    s.check(s.until(lambda: s.part('metro', 'tile:aios-chat.desktop')[2:] == [80, 80]), 'is seen at once')
+    s.move(w - 20, h // 2 + 200)
+    time.sleep(0.3)
+    grid = raised_squares(s, s.look('metro-small-tiles'), 'of another size')
+    s.check(grid and grid[:2] == (80, 16), f'as configured: {grid}')
+    overlapping = '[{"name":"x","tiles":[{"app":"a.desktop","size":[2,2],"at":[0,0]},{"app":"b.desktop","size":[1,1],"at":[1,1]}]}]'
+    r = s.run('aios-config', 'set', 'metro', 'pages', overlapping)
+    s.check(r.returncode != 0 and 'lies on' in r.stdout + r.stderr, 'tiles on each other are refused')
     s.run('aios-shellctl', 'metro')
-    s.write('.config/aios/metro.json', '{"tile": {"width": 9999}}')
+    s.write('.config/aios/metro.json', '{"format": 2, "pages": %s}' % overlapping)
     r = s.run('aios-shellctl', 'reload')
-    s.check(r.returncode != 0 and 'tile.width' in r.stdout + r.stderr, 'a mistake is named')
-    s.check(s.state()['recovered'], 'and the last working version stays in force')
+    s.check(r.returncode != 0 and 'lies on tiles[0]' in r.stdout + r.stderr, 'and named if a file has them')
+    s.check(s.state()['recovered'], 'the last working version stays in force')
     s.run('aios-shellctl', 'metro')
-    s.check(s.until(lambda: s.surface('metro') and s.surface('metro')['at'] == [0, 0, 1024, 768]), f'which is seen: {s.surface("metro")}')
+    s.check(s.until(lambda: s.part('metro', 'tile:aios-chat.desktop')) == [*s.part('metro', 'tile:aios-chat.desktop')[:2], 80, 80], 'which is seen')
     s.key('Escape')
     s.check(s.run('aios-config', 'reset', 'metro').returncode == 0 and s.run('aios-shellctl', 'reload').returncode == 0, 'resetting from the command line')
     s.start('aios-settings', '--page', 'metro')
     s.check(s.until(lambda: s.window('Settings'), 10), 'the tiles can be configured')
     time.sleep(0.5)
     s.look('metro-configuration')
+    s.end()
+    return s
+
+
+def start():
+    """What Start opens is a setting; the other way is never far, and nothing is started anew."""
+    s = Session('start')
+    w, h = s.size
+    pid = lambda: next((int(q.name) for q in pathlib.Path('/proc').glob('[0-9]*') if comm(q) == 'aios-shell' and mine(q, s)), 0)
+    shell_pid = pid()
+
+    def opens(what, how):
+        how()
+        s.check(s.until(lambda: s.surface(what)), f'{what} opens')
+        other = 'metro' if what == 'start-menu' else 'start-menu'
+        s.check(not s.surface(other), f'and not {other}')
+
+    def closed():
+        s.key('Escape')
+        s.check(s.until(lambda: not s.surface('metro') and not s.surface('start-menu')), 'Escape closes it')
+        time.sleep(0.2)
+
+    button = s.part('taskbar', 'start')
+    s.check(s.state()['start'] == 'menu', 'the menu is the factory setting')
+    opens('start-menu', lambda: s.click(button))
+    closed()
+    # Right click on Start: both, and which of them Start opens.
+    s.click(button, 3)
+    m = s.until(lambda: s.surface('start-choice'))
+    if s.check(m, 'Start has a menu of its own'):
+        s.look('start-choice')
+        s.click(m['parts']['Start opens Metro'])
+    s.check(s.until(lambda: s.state()['start'] == 'metro'), 'Metro is chosen')
+    s.check(json.loads(s.run('aios-config', 'show', 'desktop', 'start.mode').stdout or '0') == 'metro', 'in the file too')
+    time.sleep(0.3)
+    opens('metro', lambda: s.click(button))
+    s.check(s.surface('metro')['at'] == [0, 0, w, h], 'on the whole display')
+    s.check(s.until(lambda: s.surface('metro')) and (time.sleep(0.4) or s.surface('metro')), 'and stays after the button is let go')
+    closed()
+    for key in ('ctrl+Escape', 'Super_L'):
+        opens('metro', lambda: s.key(key))
+        s.key(key)
+        s.check(s.until(lambda: not s.surface('metro')), f'{key} closes it again')
+        time.sleep(0.2)
+    # The menu, while Start opens Metro.
+    opens('start-menu', lambda: s.run('aios-shellctl', 'menu'))
+    s.check('Metro' in s.surface('start-menu')['parts'], 'it has Metro')
+    closed()
+    opens('start-menu', lambda: s.key('ctrl+alt+s'))
+    closed()
+    opens('metro', lambda: s.click(button))
+    opens('start-menu', lambda: s.click(s.part('metro', 'metro-menu')))
+    at = s.surface('start-menu')['at']
+    s.check(at[2] < w // 3 and at[1] + at[3] == h - 28, f'small, on the taskbar: {at}')
+    closed()
+    s.click([w // 2, h // 2, 2, 2], 3)
+    m = s.until(lambda: s.surface('desktop-menu'))
+    s.check(m and {'Start menu', 'Metro'} <= set(m['parts']), 'the desktop has both')
+    s.key('Escape')
+    s.until(lambda: not s.surface('desktop-menu'))
+    # From a terminal, and back.
+    s.run('aios-config', 'set', 'desktop', 'start.mode', 'menu')
+    s.run('aios-shellctl', 'reload')
+    s.check(s.state()['start'] == 'menu', 'set from a terminal')
+    opens('start-menu', lambda: s.click(button))
+    closed()
+    s.check(s.run('aios-config', 'set', 'desktop', 'start.mode', 'panel').returncode != 0, 'anything else is refused')
+    s.check(pid() == shell_pid, 'and it was the same shell all the time')
+    s.end()
+    return s
+
+
+def displays():
+    """Metro and the icons at every size and scale: squares, and the whole display."""
+    all = []
+
+    def one(size, scale):
+        s = Session(f'metro-{size[0]}x{size[1]}-{scale}', size, scale)
+        s.run('aios-shellctl', 'metro', 'Main')
+        m = s.until(lambda: s.surface('metro'))
+        d = s.top(m['at'])
+        s.check(d[:2] == [0, 0] and all_close(d[2:], size, 1), f'the whole display: {d}')
+        time.sleep(0.5)
+        s.move(size[0] - 3, size[1] // 2)
+        v = s.settled()
+        s.look(f'metro-{size[0]}x{size[1]}' + (f'-at-{scale}' if scale != 1 else ''))
+        grid = raised_squares(s, v, f'{size} at {scale}')
+        parts = m['parts']
+        inside = [s.device(parts[k]) for k in ('metro-search', 'metro-close', 'metro-menu', 'page:All applications')]
+        s.check(all_inside(inside, [0, 0, *size]) and not any(a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3] for i, a in enumerate(inside) for b in inside[:i]), 'every control is on it')
+        if grid:
+            by = min(m['at'][2] / 1024, m['at'][3] / 768)
+            s.check(abs(grid[0] - max(48, 112 * by)) <= 4, f'squares grow with the display: {grid[0]}')
+            s.metrics['side'] = grid[0]
+        s.key('Escape')
+        s.check(s.until(lambda: not s.surface('metro')), 'and back')
+        # The icons: squares too, highlighted as a whole.
+        time.sleep(0.3)
+        icons = [r for k, r in s.surface('desktop')['parts'].items() if k.startswith('icon:')]
+        s.check(squares(s, icons) and builtins.all(r[2] == r[3] for r in icons), f'the icons are squares: {icons}')
+        icon = s.part('desktop', 'icon:aios-properties.desktop')
+        s.over(icon)
+        v = s.look('desktop-icon-highlight' if size == (1024, 768) else None)
+        s.check(icon[2] == icon[3] and v.bordered(icon, True, width=int(scale)), 'and so is the highlight')
+        s.end()
+        return s
+
+    cases = [((800, 600), 1), ((1024, 768), 1), ((1280, 720), 1), ((1920, 1080), 1), ((2560, 1440), 1), ((768, 1366), 1), ((3440, 1440), 1),
+             ((1280, 720), 1.25), ((1366, 768), 1.5), ((1920, 1080), 2), ((2560, 1440), 2), ((2560, 1440), 3)]
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        all = list(pool.map(lambda c: one(*c), cases))
+    all[0].checks = sum(s.checks for s in all)
+    all[0].failures = [f'{s.name}: {f}' for s in all for f in s.failures]
+    return all[0]
+
+
+def devices():
+    """What programs have registered is seen in System Properties and in Metro, and what is not known is said to be."""
+    program = helpers / 'devices'           # simulated ones, of a real runtime
+    if not program.exists():
+        return None
+    s = Session('devices', files={'.config/aios/metro.json': json.dumps({'format': 2, 'pages': [{'name': 'x', 'tiles': [
+        {'widget': 'devices', 'size': [2, 2], 'interval_ms': 1000}, {'widget': 'devices', 'size': [4, 2], 'interval_ms': 1000}, {'widget': 'devices', 'size': [1, 1], 'interval_ms': 1000}]}]})})
+    w, h = s.size
+    s.start('aios-properties', '--tab', 'devices')
+    s.check(s.until(lambda: s.window('System Properties'), 10), 'System Properties opens')
+    time.sleep(2.5)
+    s.look('devices-none')
+    s.key('alt+F4')
+    s.until(lambda: not s.window('System Properties'))
+    # Nothing of this makes a runtime or loads an adapter in the shell.
+    shell = next(q for q in pathlib.Path('/proc').glob('[0-9]*') if comm(q) == 'aios-shell' and mine(q, s))
+    p = s.start(program, stdin=True)
+    s.check(p.stdout.readline() == 'ready\n', 'a runtime with two devices')
+
+    def tell(what):
+        p.stdin.write(what + '\n')
+        p.stdin.flush()
+        return p.stdout.readline() == 'done\n'
+
+    s.run('aios-shellctl', 'metro')
+    s.until(lambda: s.surface('metro'))
+    on = s.until(lambda: s.part('metro', 'on:devices'))
+    time.sleep(1.5)
+    s.move(w - 20, h - 100)
+    before = {k: r for k, r in s.surface('metro')['parts'].items()}
+    first = s.look('devices-widget-computer')
+    s.click(on)
+    s.move(w - 20, h - 100)
+    time.sleep(0.3)
+    second = s.look('devices-widget')
+    tile = s.part('metro', 'tile:devices')
+    s.check(first.crop(tile) != second.crop(tile), 'the widget goes on to the next device')
+    s.click(s.part('metro', 'on:devices'))
+    s.move(w - 20, h - 100)
+    time.sleep(0.3)
+    s.check(s.look('devices-widget-shared').crop(tile) != second.crop(tile), 'and to the one after that')
+    s.check(before == {k: r for k, r in s.surface('metro')['parts'].items()}, 'without moving anything')
+    raised_squares(s, s.look(), 'whatever they show')
+    s.key('Escape')
+    s.until(lambda: not s.surface('metro'))
+    maps = (shell / 'maps').read_text()
+    s.check('libaios.so' not in maps and 'libaios-cuda' not in maps and 'libaios-vulkan' not in maps and 'nvidia' not in maps, 'the shell has loaded no runtime and no driver for it')
+    n = s.state()['measurements']
+    time.sleep(2.5)
+    s.check(s.state()['measurements'] == n and not s.state()['measuring'], 'nothing is measured while nobody looks')
+    s.start('aios-properties', '--tab', 'devices')
+    s.check(s.until(lambda: s.window('System Properties'), 10), 'System Properties opens')
+    time.sleep(2.5)
+    s.look('devices-computer')
+    computer = s.look()
+    s.key('Tab')                            # to the first control of the page
+    s.key('Down')
+    time.sleep(0.4)
+    accelerator = s.look('devices-accelerator')
+    s.key('Down')
+    time.sleep(0.4)
+    s.check(len({v.data for v in (computer, accelerator, s.look('devices-shared'))}) == 3, 'one after the other')
+    s.key('Up')
+    time.sleep(0.4)
+    s.check(tell('lose'), 'the first device is lost')
+    time.sleep(3)
+    s.look('devices-lost')
+    s.check(p.poll() is None and s.window('System Properties'), 'and everything goes on')
+    p.stdin.write('quit\n')
+    p.stdin.flush()
+    s.check(s.until(lambda: p.poll() == 0, 5), 'the runtime ends in order')
+    time.sleep(2.5)
+    s.look('devices-left')
+    s.key('alt+F4')
+    s.end()
+    return s
+
+
+def two_displays():
+    """Metro is on the display where it is asked for, and on no other."""
+    if not (os.path.exists(XORG) and os.path.exists(DUMMY)):
+        return None
+    s = Session('two-displays', (1024, 768), second=(800, 600))
+    left, right = [0, 0, 1024, 768], [1024, 0, 800, 600]
+    s.check(sorted(d['at'] for d in s.state()['screens']) == [left, right], f'there are two: {s.state()["screens"]}')
+    s.check(s.surface('taskbar')['at'] == [0, 740, 1024, 28], 'the taskbar is on the primary one')
+
+    def opened(x, y, how):
+        s.move(x, y)
+        time.sleep(0.2)
+        how()
+        m = s.until(lambda: s.surface('metro'))
+        time.sleep(0.4)
+        return m and m['at']
+
+    key = lambda: s.key('ctrl+alt+m')
+    s.check(opened(1400, 300, key) == right, 'the one with the pointer')
+    v = s.look('metro-second-display')
+    raised_squares(s, v, 'on the second display')
+    s.check(v.bordered([0, 740, 1024, 28], True, lines=1) and v.at(500, 400) == TEAL, 'the other one stays as it is')
+    s.key('Escape')
+    s.until(lambda: not s.surface('metro'))
+    s.check(opened(300, 300, key) == left, 'and now the first')
+    s.check(s.look().at(1400, 300) == TEAL, 'the second is left alone')
+    s.key('Escape')
+    s.until(lambda: not s.surface('metro'))
+    for name, at in (('primary', left), ('DUMMY1', right), ('none-such', right)):
+        s.run('aios-config', 'set', 'metro', 'display', name)
+        s.run('aios-shellctl', 'reload')
+        s.check(opened(1400, 300, lambda: s.run('aios-shellctl', 'metro')) == at, f'display "{name}"')
+        if name != 'DUMMY1':
+            s.key('Escape')
+            s.until(lambda: not s.surface('metro'))
+        else:                           # it is switched off while Metro is on it, and comes back
+            s.run('xrandr', '--output', 'DUMMY1', '--off')
+            s.check(s.until(lambda: s.surface('metro') and s.surface('metro')['at'] == left), 'Metro moves to the one that is left')
+            s.check(s.until(lambda: len(s.state()['screens']) == 1), 'which is the only one')
+            s.key('Escape')
+            s.check(s.until(lambda: not s.surface('metro')), 'and closes there')
+            s.run('xrandr', '--output', 'DUMMY1', '--mode', '800x600', '--pos', '1024x0')
+            s.check(s.until(lambda: len(s.state()['screens']) == 2), 'the second one is back')
     s.end()
     return s
 
@@ -516,7 +921,12 @@ def recovery():
     s.run('aios-config', 'set', 'desktop', 'start.logo', '/nonexistent.png')
     s.run('aios-shellctl', 'reload')
     time.sleep(0.3)
-    s.check((0, 0, 0) in s.look().colours(s.part('taskbar', 'start')), 'a missing one is replaced by the shipped one')
+    v = s.look('start-logo')
+    start = s.part('taskbar', 'start')
+    s.check({LIME, BRUNSWICK, (255, 255, 255), (0, 0, 0)} <= set(v.colours(start)) and (255, 0, 0) not in v.colours(start), 'a missing one is replaced by the shipped one')
+    green = [(x, y) for x in range(start[0], start[0] + start[2]) for y in range(start[1], start[1] + start[3]) if v.at(x, y) == LIME]
+    left, top = min(x for x, _ in green) - 4, start[1] + 6
+    s.check(v.bordered(start, True) and all(v.at(x, y) == SURFACE for x, y in ((left, top), (left + 19, top), (left, top + 19))), 'around it is the button')
     # Order, height and colours are configuration too.
     s.run('aios-config', 'set', 'desktop', 'taskbar.order', '["chat","tasks","start"]')
     s.run('aios-config', 'set', 'desktop', 'theme.palette.desktop_background', '#336699')
@@ -539,13 +949,20 @@ def recovery():
     s.check(s.run('aios-config', 'show', 'desktop', 'taskbar.order').stdout.count('"') == 6, 'the person\'s settings are still there')
     s.end()
     # A session with factory settings from the beginning, and a notice for whoever uses it.
-    s2 = Session('safe-session', files={'.config/aios/desktop.json': '{"taskbar": {"height": 50}}', 'run/aios-session/notice': 'Nothing is kept.\nReasons.'}, arguments=['--factory'])
+    s2 = Session('safe-session', files={'.config/aios/desktop.json': '{"taskbar": {"height": 50}}', '.config/aios/metro.json': '{"format": 2, "pages": [{"name": "Mine", "tiles": [{"app": "aios-chat.desktop", "size": [3, 3]}]}]}', 'run/aios-session/notice': 'Nothing is kept.\nReasons.'}, arguments=['--factory'])
     s2.check(s2.until(lambda: s2.window('Notice')), 'a notice for the session is shown')
     s2.check(s2.until(lambda: s2.window('Notice')['active']), 'and has the keyboard')
     time.sleep(0.2)
     s2.look('notice')
     s2.check(not (s2.run_directory / 'aios-session/notice').exists(), 'once')
     s2.check(s2.state()['factory'] and s2.surface('taskbar')['at'][3] == 28, 'a safe session ignores the person\'s files')
+    s2.window('Notice') and s2.key('alt+F4')
+    s2.run('aios-shellctl', 'metro')
+    s2.check(s2.until(lambda: s2.surface('metro')) and s2.surface('metro')['at'] == [0, 0, *s2.size], 'Metro covers the display')
+    time.sleep(0.4)
+    grid = raised_squares(s2, s2.look('metro-factory-layout'), 'as shipped')
+    tiles = tiles_of(s2)
+    s2.check(grid and {'aios-chat.desktop', 'aios-properties.desktop', 'aios-settings.desktop'} < set(tiles) and tiles['aios-chat.desktop'][2:] == [grid[0]] * 2, 'with the shipped layout, not the person\'s')
     s2.check(not (s2.home / '.local/state/aios').exists(), 'and writes none')
     s2.end()
     s.checks += s2.checks
@@ -854,7 +1271,7 @@ def service():
     return s
 
 
-scenarios = {f.__name__: f for f in (shell, metro, recovery, keyboard, chat, service, scales, idle)}
+scenarios = {f.__name__: f for f in (shell, metro, start, displays, two_displays, devices, recovery, keyboard, chat, service, scales, idle)}
 if __name__ == '__main__':
     a = argparse.ArgumentParser()
     a.add_argument('output')
@@ -870,6 +1287,8 @@ if __name__ == '__main__':
     def one(name):
         try:
             s = scenarios[name]()
+            if not s:
+                return name, 0, [], {'result': 'NOT_TESTED'}
             return name, s.checks, s.failures, s.metrics
         except Exception:
             traceback.print_exc()
@@ -879,7 +1298,7 @@ if __name__ == '__main__':
     metrics = {}
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
         for name, n, bad, m in pool.map(one, a.only.split(',')):
-            print(f'SCENARIO={name} ASSERTIONS={n} RESULT={"FAIL" if bad else "PASS"}', flush=True)
+            print(f'SCENARIO={name} ASSERTIONS={n} RESULT={"FAIL" if bad else m.get("result", "PASS")}', flush=True)
             checks, failures = checks + n, failures + len(bad)
             metrics[name] = m
     (out / 'measurements.json').write_text(json.dumps(metrics, indent=1) + '\n')

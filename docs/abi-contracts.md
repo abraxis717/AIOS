@@ -138,21 +138,25 @@ those pages.
 
 ## Devices
 
-There is no device interface, and none is needed to use a device:
+Since 0.10 there is an interface for them, in `device.h`; [devices.md](devices.md) has its
+contracts. It is optional: a device can still be used without it, as an external resource
+and a deferrable request whose completion handler calls `aios_async_resume`. What that way
+lacks is a budget for the memory of the device, an entitlement that follows its state, and
+the certainty that a request does not end while the device still uses its memory.
 
-- **Its memory** is registered as above. `spec.type` tells the application's own kinds
-  apart, `aios_reference_pin` holds a buffer in place during a transfer.
-- **Its work** is a deferrable request: `run` starts the operation and returns
-  `AIOS_TASK_DEFER`, the device's completion handler calls `aios_async_resume`, and the
-  second run collects the result. No lane is occupied meanwhile, and a resume that comes
-  early is remembered.
-- **Its capacity** is the application's: a service with `capacity` equal to the queue
-  depth of the device gives the backpressure.
+| Object | Made by | Ended by |
+|---|---|---|
+| `aios_devices` | `aios_devices_create`, `aios_instance_devices` | `aios_devices_destroy`, the close of the instance |
+| device | the adapter, at `attach` and `scan` | `detach`, or `remove` after its loss |
+| queue | `create` or `adopt` | `destroy`; the native queue only if it was created |
+| allocation | `create`, `adopt` or `share`, one handle each | `release`, or the end of its owner; the memory after the last handle and the last operation |
+| operation | `begin` | itself, when the device is done |
+| fence | `create` or `import` | `release`, once it is over |
 
-What this leaves out is a budget for device memory and samples of a device's load that
-the governor would act upon. That needs new resource classes, a sample with more than
-one kind of memory, and a device to qualify it with. It is deferred, not begun: an
-interface that has never met a device would only fix the wrong things.
+An adapter is a table of functions, `aios_backend`, that starts with its own size and a
+version, so that a later library can tell the tables of earlier adapters from its own. This
+one takes exactly its own and answers `AIOS_INVALID` to others.
+[device-adapters.md](device-adapters.md) goes through the functions.
 
 ## Languages
 
@@ -183,6 +187,10 @@ compares every structure it declares with the C headers.
   scratch fails with `BufferError`, because the next callback will write there.
 - **Errors.** Every status is an exception of its own class with the number in `status`;
   what a callback raises is raised again by `Request.result`.
+- **Devices.** `Runtime.load_backend` and `Runtime.devices` show what there is, what is
+  known about it and what is granted; what is not known is `None`. Queues, fences and
+  operations have no Python side: work on a device begins on a lane, in a native callback,
+  which gets `Runtime.devices_handle` and `Device.handle`.
 - **Cost.** In the test machine a request with a native callback takes 8 µs from `submit`
   to `result`, one with a Python callback 73 µs, or 58 µs each in batches: a worker
   enters the interpreter anew for every callback. Pieces of work in Python should be

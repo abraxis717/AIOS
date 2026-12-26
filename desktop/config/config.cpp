@@ -4,8 +4,10 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRect>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <algorithm>
 #include <cmath>
 
 namespace aios {
@@ -102,6 +104,31 @@ bool known(const QString &domain, QString *error) {
     *error = "there is no configuration \"" + domain + "\"; there are " + Config::domains().join(", ");
     return false;
 }
+// What a schema cannot say: tiles that have a place are on the page, and not on another.
+QStringList layout(const QJsonObject &metro) {
+    QStringList out;
+    const int columns = metro["columns"].toInt();
+    const QJsonArray pages = metro["pages"].toArray();
+    for (qsizetype i = 0; i < pages.size(); i++) {
+        QList<QPair<qsizetype, QRect>> taken;
+        const QJsonArray tiles = pages[i].toObject()["tiles"].toArray();
+        for (qsizetype j = 0; j < tiles.size(); j++) {
+            const QJsonObject t = tiles[j].toObject(); const QString name = QString("pages[%1].tiles[%2]").arg(i).arg(j);
+            const QJsonArray s = t["size"].toArray(), p = t["at"].toArray();
+            const QRect r(p[0].toInt(), p[1].toInt(), s[0].toInt(1), s[1].toInt(1));
+            if (r.width() > columns) { out << name + QString(".size: wider than the %1 columns of a page").arg(columns); continue; }
+            if (p.isEmpty()) continue;
+            if (r.right() >= columns) { out << name + QString(".at: reaches beyond the %1 columns of a page").arg(columns); continue; }
+            const auto other = std::find_if(taken.cbegin(), taken.cend(), [&](const auto &o) { return o.second.intersects(r); });
+            if (other != taken.cend()) out << name + QString(".at: lies on tiles[%1]").arg(other->first); else taken.append({j, r});
+        }
+    }
+    return out;
+}
+QStringList mistakes(const QString &domain, const QJsonObject &value) {
+    const QStringList p = validate(value, Config::schema(domain));
+    return p.isEmpty() && domain == "metro" ? layout(value) : p;
+}
 // Everything below the user's layer.
 QJsonObject base(const QString &domain, QStringList *problems = nullptr) {
     QJsonObject v = Config::defaults(domain), layer;
@@ -109,8 +136,8 @@ QJsonObject base(const QString &domain, QStringList *problems = nullptr) {
     const QString file = Config::path(domain, Config::System);
     if (file.isEmpty()) return v;
     QStringList p;
-    if (!Config::read(file, &layer, &error)) p << error;
-    else p = validate(overlay(v, layer), Config::schema(domain));
+    if (!Config::readLayer(domain, file, &layer, &error)) p << error;
+    else p = mistakes(domain, overlay(v, layer));
     if (p.isEmpty()) return overlay(v, layer);
     if (problems) for (const QString &s : p) *problems << (s == error ? s : file + ": " + s);
     return v;
@@ -166,7 +193,7 @@ QJsonObject Config::defaults(const QString &domain) {
     // The program carries a copy, so a damaged or missing file cannot stop the desktop.
     if (!factory()) {
         const QJsonObject o = shipped(path(domain, Defaults));
-        if (!o.isEmpty() && validate(o, schema(domain)).isEmpty()) return o;
+        if (!o.isEmpty() && mistakes(domain, o).isEmpty()) return o;
     }
     return shipped(":/aios/defaults/" + domain + ".json");
 }
@@ -187,19 +214,40 @@ bool Config::read(const QString &file, QJsonObject *out, QString *error) {
     *out = d.object();
     return true;
 }
-QStringList Config::check(const QString &domain, const QJsonObject &layer) { return validate(overlay(base(domain), layer), schema(domain)); }
+// Until 0.9 Metro had cells of any shape and a mode. What such a file says about its size
+// is kept as well as squares can; Metro always takes the whole display now.
+static QJsonObject upgraded(QJsonObject metro) {
+    QJsonObject t = metro.value("tile").toObject();      // not [], which would add it
+    const bool shape = t.contains("width") || t.contains("height");
+    if (metro.value("format").toInt(1) != 1 || !(shape || metro.contains("mode") || metro.contains("format"))) return metro;
+    if (metro.contains("format")) metro["format"] = 2;
+    metro.remove("mode");
+    if (shape) {
+        const QJsonValue w = t.take("width"), h = t.take("height");
+        if ((w.isDouble() || w.isUndefined()) && (h.isDouble() || h.isUndefined())) t["size"] = std::clamp(std::max(w.toInt(), h.toInt()), 64, 240);
+        else { t["width"] = w; t["height"] = h; }          // to be complained about
+        metro["tile"] = t;
+    }
+    return metro;
+}
+bool Config::readLayer(const QString &domain, const QString &file, QJsonObject *out, QString *error) {
+    if (!read(file, out, error)) return false;
+    if (domain == "metro") *out = upgraded(*out);
+    return true;
+}
+QStringList Config::check(const QString &domain, const QJsonObject &layer) { return mistakes(domain, overlay(base(domain), layer)); }
 Config::Loaded Config::load(const QString &domain) {
     Loaded r;
     if (factory()) { r.value = defaults(domain); return r; }
     const QJsonObject below = base(domain, &r.problems);
-    const QJsonObject rules = schema(domain);
     r.value = below;
     auto lay = [&](const QString &file, QStringList *problems) {
         QJsonObject layer; QString error;
         if (file.isEmpty()) return true;
-        if (!read(file, &layer, &error)) { if (problems) *problems << error; return false; }
+        if (!readLayer(domain, file, &layer, &error)) { if (problems) *problems << error; return false; }
+        if (layer.isEmpty()) return true;                  // what is below has been checked
         const QJsonObject v = overlay(r.value, layer);
-        const QStringList p = validate(v, rules);
+        const QStringList p = mistakes(domain, v);
         if (problems) for (const QString &s : p) *problems << file + ": " + s;
         if (p.isEmpty()) r.value = v;
         return p.isEmpty();
@@ -225,7 +273,7 @@ bool Config::writeUser(const QString &domain, const QJsonObject &layer, QString 
 }
 bool Config::setUser(const QString &domain, const QString &dotted, const QJsonValue &v, QString *error) {
     QJsonObject layer;
-    if (!known(domain, error) || !read(userFile(domain), &layer, error)) return false;
+    if (!known(domain, error) || !readLayer(domain, userFile(domain), &layer, error)) return false;
     std::function<QJsonObject(QJsonObject, QStringList)> put = [&](QJsonObject o, QStringList keys) {
         const QString k = keys.takeFirst();
         if (!keys.isEmpty()) o[k] = put(o.value(k).toObject(), keys);
@@ -261,7 +309,7 @@ bool Config::restore(const QString &name, QString *error) {
         const QString file = stateDirectory() + "/backups/" + name + '/' + d + ".json";
         QJsonObject o;
         if (!QFile::exists(file)) continue;
-        if (!read(file, &o, error)) return false;
+        if (!readLayer(d, file, &o, error)) return false;
         const QStringList p = check(d, o);
         if (!p.isEmpty()) { *error = file + ": " + p.join('\n'); return false; }
         layers[d] = o;
@@ -290,7 +338,7 @@ bool Config::usePreset(const QString &name, QString *kept, QString *error) {
     for (const QString &d : domains()) {
         if (!o.contains(d)) continue;
         QJsonObject mine;
-        if (!read(userFile(d), &mine, error)) return false;
+        if (!readLayer(d, userFile(d), &mine, error)) return false;
         layers[d] = overlay(mine, o[d].toObject());
         const QStringList p = check(d, layers[d]);
         if (!p.isEmpty()) { *error = d + ": " + p.join('\n'); return false; }
@@ -317,7 +365,7 @@ bool Config::leavePreset(const QString &name, QStringList *own, QString *error) 
     for (const QString &d : domains()) {
         QJsonObject mine;
         if (!o.contains(d)) continue;
-        if (!read(userFile(d), &mine, error)) return false;
+        if (!readLayer(d, userFile(d), &mine, error)) return false;
         if (mine.isEmpty()) continue;
         const QJsonObject rest = without(mine, o[d].toObject(), d + '.');
         if (rest.isEmpty() ? !QFile::remove(userFile(d)) : !writeUser(d, rest, error)) {
@@ -331,7 +379,7 @@ bool Config::restoreLastGood(const QString &domain, QString *error) {
     QJsonObject o;
     if (!known(domain, error)) return false;
     if (!QFile::exists(lastGood(domain))) { *error = "no working version of " + domain + " was kept; the defaults apply after: reset " + domain; return false; }
-    return read(lastGood(domain), &o, error) && writeUser(domain, o, error);
+    return readLayer(domain, lastGood(domain), &o, error) && writeUser(domain, o, error);
 }
 bool Config::reset(const QString &domain, QString *kept, QString *error) {
     kept->clear();

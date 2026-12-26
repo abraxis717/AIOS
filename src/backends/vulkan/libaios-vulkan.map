@@ -1,0 +1,17 @@
+AIOS_VULKAN_1 {
+  global:
+    aios_backend_library_1;
+    aios_vulkan_backend;
+    aios_vulkan_create;
+    aios_vulkan_describe;
+    aios_vulkan_destroy;
+    aios_vulkan_fence;
+    aios_vulkan_handles;
+    aios_vulkan_import_host;
+    aios_vulkan_lend_device;
+    aios_vulkan_submit;
+    aios_vulkan_timeline;
+    aios_vulkan_unwrap_queue;
+    aios_vulkan_wrap_queue;
+  local: *;
+};

@@ -43,7 +43,7 @@ signals:
     void menuRequested(const QPoint &);
 private:
     void place();
-    int bottom_;
+    int bottom_, side_, gap_;                // of the squares, as configured
     WId background_;
     std::unique_ptr<QWindow> frame_;         // the background as Qt sees it, for the icons to lie in
     std::unique_ptr<DesktopIcons> icons_;

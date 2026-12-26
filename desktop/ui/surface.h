@@ -6,6 +6,8 @@
 #include <QWidget>
 
 namespace aios {
+// The words on at most so many lines of this width. What is too much ends in "...".
+QStringList wrapped(const QString &, const QFontMetrics &, int width, int lines);
 class Surface : public QWidget {
     Q_OBJECT
 public:
@@ -30,7 +32,8 @@ public:
     void setLines(int n) { lines_ = n; updateGeometry(); update(); }
     void setBold(bool b) { bold_ = b; updateGeometry(); update(); }
     void setAlignment(Qt::Alignment a) { align_ = a; update(); }
-    void setStacked(bool s) { stacked_ = s; updateGeometry(); update(); }   // icon above text
+    void setStacked(bool s) { stacked_ = s; updateGeometry(); update(); }   // icon above text, on as many lines as there is room for
+    void setPixels(int n) { pixels_ = n; updateGeometry(); update(); }      // of the text; 0: the theme's
     Relief shown() const;
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -39,11 +42,12 @@ signals:
 protected:
     void paintEvent(QPaintEvent *) override;
     void contextMenuEvent(QContextMenuEvent *) override;
+    void keyPressEvent(QKeyEvent *) override;      // Return does what Space does
     void enterEvent(QEnterEvent *) override { update(); }
     void leaveEvent(QEvent *) override { update(); }
     virtual void paintContent(QPainter &, const QRect &);
 private:
-    Relief rest_; int lines_ = ReliefLines; bool bold_ = false, stacked_ = false;
+    Relief rest_; int lines_ = ReliefLines, pixels_ = 0; bool bold_ = false, stacked_ = false;
     Qt::Alignment align_ = Qt::AlignLeft;
 };
 }

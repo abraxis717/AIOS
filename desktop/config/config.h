@@ -33,6 +33,8 @@ public:
 
     // One layer's file. false with an error if it is unreadable or no object; a missing one is empty.
     static bool read(const QString &file, QJsonObject *out, QString *error);
+    // The same for one of a domain, in the present format whatever it was written in.
+    static bool readLayer(const QString &domain, const QString &file, QJsonObject *out, QString *error);
     // Problems that the file would cause as the user's layer.
     static QStringList check(const QString &domain, const QJsonObject &layer);
     // Replaces the user's file if the result is valid.

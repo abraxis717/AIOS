@@ -9,7 +9,7 @@ file(GLOB sources "${ROOT}/include/aios/*.h" "${ROOT}/src/core/*.[ch]")
 set(allowed_includes "<limits.h>" "<math.h>" "<stdatomic.h>" "<stddef.h>" "<stdint.h>"
     "<stdlib.h>" "<string.h>" "\"internal.h\"" "\"aios/api.h\"" "\"aios/fms.h\""
     "\"aios/ledger.h\"" "\"aios/pool.h\"" "\"aios/context.h\"" "\"aios/control.h\"" "\"aios/async.h\"" "\"aios/exchange.h\"" "\"aios/memory.h\""
-    "\"aios/resource.h\"" "\"aios/host.h\"" "\"aios/diagnostics.h\"" "\"aios/client.h\"" "\"aios/instance.h\"" "\"extent.h\"")
+    "\"aios/resource.h\"" "\"aios/host.h\"" "\"aios/diagnostics.h\"" "\"aios/client.h\"" "\"aios/instance.h\"" "\"extent.h\"" "\"aios/backend.h\"" "\"aios/device.h\"" "\"aios/simulated.h\"" "\"aios/topology.h\"" "\"device_layer.h\"")
 foreach(path IN LISTS sources)
   math(EXPR files_checked "${files_checked} + 1")
   file(STRINGS "${path}" lines REGEX "^[ \t]*#[ \t]*(include|if|ifdef|ifndef|elif)")
@@ -40,7 +40,7 @@ if(CHECK_SYMBOLS)
   endif()
   # Everything the core may need from outside itself: allocation, memory moves
   # and compiler support. No threads, clocks, files or printing.
-  set(allowed_symbols calloc free memset memcpy memmove memcmp bzero __bzero
+  set(allowed_symbols calloc free memset memcpy memmove memcmp strcmp bzero __bzero
       __stack_chk_fail __stack_chk_guard _GLOBAL_OFFSET_TABLE_ __memcpy_chk
       __memset_chk __memmove_chk)
   string(REPLACE "\n" ";" lines "${out}")

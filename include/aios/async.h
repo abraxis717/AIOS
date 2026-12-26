@@ -40,7 +40,7 @@ typedef struct {
     /* Handed over by a successful submission and back by the completion. */
     void *user;
     uint32_t width;
-    uint32_t flags;                /* AIOS_TASK_ORDERED, AIOS_TASK_DEFERRABLE */
+    uint32_t flags;                /* AIOS_TASK_ORDERED, _DEFERRABLE, _EXTERNAL */
     /* Runs allowed for a request that defers or yields; when they are used up it
        fails with AIOS_OVERFLOW. 0: no limit. */
     uint32_t max_attempts;
@@ -112,7 +112,8 @@ int aios_async_get_stats(aios_async *,aios_async_stats *);
 /* Stops submission. CANCEL also cancels everything that is not running, none of which
  * starts any more, and asks the rest to stop. AIOS_BUSY while requests are pending or completions untaken. */
 int aios_async_close(aios_async *,aios_pool_close_mode);
-/* Before the pool. AIOS_BUSY unless closed, with every completion taken. */
+/* Before the pool. AIOS_BUSY unless closed, with every completion taken. Waits for a
+ * notify that has not returned yet. */
 int aios_async_destroy(aios_async *);
 #ifdef __cplusplus
 }

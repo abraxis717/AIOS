@@ -63,7 +63,7 @@ static int read_file(const char *path,char *text,size_t size) {
     text[got]=0;
     return n!=0?-1:0;
 }
-static int read_text(const char *dir,const char *name,char *text,size_t size) {
+int aios_linux_read(const char *dir,const char *name,char *text,size_t size) {
     char path[PATH_MAX_BYTES*2];
     int n=snprintf(path,sizeof(path),"%s/%s",dir,name);
     return n<0 || (size_t)n>=sizeof(path)?-1:read_file(path,text,size);
@@ -89,7 +89,7 @@ static void worst(group_state *g,aios_pressure level) {
 }
 static void read_pressure(const char *dir,const char *name,group_state *g) {
     char text[TEXT_MAX_BYTES];uint32_t some,full;
-    int rc=read_text(dir,name,text,sizeof(text));
+    int rc=aios_linux_read(dir,name,text,sizeof(text));
     if(rc==1)return;
     /* An absent PSI file is a normal kernel configuration. A read that fails
        with EOPNOTSUPP means PSI is compiled in but disabled. */
@@ -107,18 +107,18 @@ static void read_group_level(const char *dir,group_state *g) {
     uint64_t limit=UINT64_MAX,value;int unlimited;
     const char *limits[2]={"memory.max","memory.high"};
     for(int i=0;i<2;i++){
-        int rc=read_text(dir,limits[i],text,sizeof(text));
+        int rc=aios_linux_read(dir,limits[i],text,sizeof(text));
         if(rc==1)continue;
         if(rc!=0 || aios_linux_parse_limit(text,&value,&unlimited)!=0){g->broken=1;continue;}
         if(!unlimited && value<limit)limit=value;
     }
     if(limit!=UINT64_MAX){
         uint64_t current=0,inactive=0;
-        if(read_text(dir,"memory.current",text,sizeof(text))!=0 ||
+        if(aios_linux_read(dir,"memory.current",text,sizeof(text))!=0 ||
            aios_linux_parse_limit(text,&current,&unlimited)!=0 || unlimited)g->broken=1;
         else {
             /* Working set: inactive file pages are reclaimable. */
-            if(read_text(dir,"memory.stat",text,sizeof(text))==0 &&
+            if(aios_linux_read(dir,"memory.stat",text,sizeof(text))==0 &&
                aios_linux_parse_key(text,"inactive_file",&inactive)==0)
                 current=current>inactive?current-inactive:0;
             uint64_t headroom=limit>current?limit-current:0;
@@ -126,7 +126,7 @@ static void read_group_level(const char *dir,group_state *g) {
             g->memory_limited=1;
         }
     }
-    int rc=read_text(dir,"cpu.max",text,sizeof(text));
+    int rc=aios_linux_read(dir,"cpu.max",text,sizeof(text));
     if(rc!=1){
         double cores;
         if(rc!=0 || aios_linux_parse_cpu_max(text,&cores,&unlimited)!=0)g->broken=1;
@@ -139,7 +139,7 @@ static void read_group_level(const char *dir,group_state *g) {
 /* Limits apply hierarchically: walk from our cgroup up to the root. */
 static void read_groups(const aios_host_sampler *s,group_state *g) {
     char text[TEXT_MAX_BYTES],relative[PATH_MAX_BYTES/2],dir[PATH_MAX_BYTES];
-    if(read_text(s->signal_root,"self/cgroup",text,sizeof(text))!=0 ||
+    if(aios_linux_read(s->signal_root,"self/cgroup",text,sizeof(text))!=0 ||
        aios_linux_parse_cgroup_path(text,relative,sizeof(relative))!=0)return;
     if(strstr(relative,".."))relative[1]=0;        /* outside our namespace root */
     int n=snprintf(dir,sizeof(dir),"%s%s",s->group_root,relative);
@@ -201,7 +201,7 @@ int aios_host_sampler_create(const aios_platform *p,const aios_host_config *c,
 /* Available memory, tightened by the limits in g. 0 or -1. */
 static int read_memory(const aios_host_sampler *s,const group_state *g,uint64_t *available) {
     char text[TEXT_MAX_BYTES];uint64_t kib=0;
-    if(read_text(s->signal_root,"meminfo",text,sizeof(text))!=0 ||
+    if(aios_linux_read(s->signal_root,"meminfo",text,sizeof(text))!=0 ||
        aios_linux_parse_key(text,"MemAvailable",&kib)!=0)return -1;
     *available=aios_host_sat_mul(kib,1024);
     if(g->memory_limited && g->memory_headroom<*available)*available=g->memory_headroom;
@@ -274,7 +274,7 @@ int aios_host_sampler_sample(aios_host_sampler *s,aios_resource_sample *out,
         else self_ns=(uint64_t)ts.tv_sec*1000000000ull+(uint64_t)ts.tv_nsec;
     }
     if(cpu_ok && g.cpu_limited &&
-       (read_text(g.quota_dir,"cpu.stat",text,sizeof(text))!=0 ||
+       (aios_linux_read(g.quota_dir,"cpu.stat",text,sizeof(text))!=0 ||
         aios_linux_parse_key(text,"usage_usec",&group_usec)!=0))group_usec=0;
 
     /* Counters that have not advanced are not a new measurement. Say so and

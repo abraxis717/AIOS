@@ -30,7 +30,7 @@ static void soak(void){stage_soak(seconds);}
 static const struct {const char *name;void (*run)(void);} stages[]={
     {"resources",stage_resources},{"contexts",stage_contexts},{"dependencies",stage_dependencies},
     {"governance",stage_governance},{"service",stage_service},
-    {"matrix",stage_matrix},{"latency",stage_latency},{"soak",soak}};
+    {"matrix",stage_matrix},{"devices",stage_devices},{"device_matrix",stage_device_matrix},{"latency",stage_latency},{"soak",soak}};
 #define STAGES (sizeof(stages)/sizeof(*stages))
 int main(int n,char **a) {
     int chosen=0;
@@ -56,8 +56,9 @@ int main(int n,char **a) {
         (void)fflush(stdout);
     }
     report(",\n\"requests\": {\"accepted\": %" PRIu64 ", \"completed\": %" PRIu64 ", \"failed\": %" PRIu64 ", \"cancelled\": %" PRIu64
-           ", \"duplicates\": %" PRIu64 "}, \"peak_rss\": %" PRIu64 "\n}\n",requests.accepted,requests.completed,requests.failed,requests.cancelled,
-           requests.duplicates,measure().peak_rss);
+           ", \"duplicates\": %" PRIu64 "},\n\"device_work\": {\"submitted\": %" PRIu64 ", \"completed\": %" PRIu64 ", \"failed\": %" PRIu64
+           ", \"lost\": %" PRIu64 "}, \"peak_rss\": %" PRIu64 "\n}\n",requests.accepted,requests.completed,requests.failed,requests.cancelled,
+           requests.duplicates,device_work.submitted,device_work.completed,device_work.failed,device_work.lost,measure().peak_rss);
     if(out && fclose(out)!=0){perror("report");return 2;}
     return 0;
 }

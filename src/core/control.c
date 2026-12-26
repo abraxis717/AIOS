@@ -27,6 +27,7 @@ struct aios_control {
     aios_control_pace pace;aios_control_pace_stats pacing;
     uint64_t acquisitions;                    /* as of the latest cycle */
     int executing;                            /* something ran since the one before */
+    int elsewhere;                            /* a device has something to do, or somebody waits for one */
     int asked;uint32_t early;                 /* somebody waits for this sample; how often there was none yet */
     uint64_t allocations,quiet_since;         /* no allocation since then */
     uint64_t newest;                          /* time of the latest sample published */
@@ -186,7 +187,7 @@ unfinished:
 static void rest(aios_control *c) {
     aios_counters n;uint32_t executing=0;
     if(aios_authority_snapshot(c->authority,NULL,&n,&executing)==AIOS_OK) {
-        c->executing=executing || n.acquisitions!=c->acquisitions;
+        c->executing=executing || c->elsewhere || n.acquisitions!=c->acquisitions;
         c->acquisitions=n.acquisitions;
     }
     aios_memory_stats m;
@@ -206,9 +207,20 @@ static int publish_stats(aios_control *c) {
     c->stats=c->work;c->paced=c->pacing;c->pace=c->wanted;
     return unlock(c,AIOS_OK);
 }
+/* After the host, whose pressure counts for devices that use its memory. A runtime
+   without devices has nothing to look for here. */
+static void devices(aios_control *c) {
+    c->elsewhere=0;
+    aios_devices *d=aios_devices_visit(c->authority);
+    if(!d)return;
+    (void)aios_devices_observe(d);
+    c->elsewhere=aios_devices_outstanding(d)!=0;
+    aios_devices_leave(c->authority);
+}
 static int cycle(aios_control *c) {
     c->work.cycles++;
     observe(c);
+    devices(c);
     follow(c);
     exhaustion(c);
     rest(c);

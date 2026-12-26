@@ -6,14 +6,17 @@
 #include "aios/async.h"
 #include "aios/context.h"
 #include "aios/control.h"
+#include "aios/device.h"
 #include "aios/exchange.h"
 #include "aios/fms.h"
 #include "aios/host.h"
+#include "aios/instance.h"
 #include "aios/ledger.h"
 #include "aios/memory.h"
 #include "aios/pool.h"
 #include "aios/resource.h"
 #include "aios/service.h"
+#include "aios/simulated.h"
 #include "support/aios_test.h"
 #include <stddef.h>
 
@@ -71,11 +74,34 @@ SIZE(aios_service_state,24);SIZE(aios_service_info,176);AT(aios_service_info,pro
 AT(aios_service_info,capabilities,144);SIZE(aios_client_config,32);SIZE(aios_client_event,40);
 AT(aios_client_event,data,24);SIZE(aios_peer,24);SIZE(aios_call_info,96);AT(aios_call_info,request,64);
 SIZE(aios_service_config,112);AT(aios_service_config,serve,72);SIZE(aios_service_stats,112);
+/* Added in S10. */
+SIZE(aios_native,16);SIZE(aios_domain_info,32);SIZE(aios_engine_info,8);SIZE(aios_device_info,328);
+SIZE(aios_device_sample,80);SIZE(aios_copy_end,40);SIZE(aios_backend_copy,88);SIZE(aios_backend,136);
+SIZE(aios_device,16);SIZE(aios_domain,16);SIZE(aios_queue,16);SIZE(aios_allocation,16);SIZE(aios_operation,16);
+SIZE(aios_fence,16);SIZE(aios_devices_config,64);SIZE(aios_device_limits,72);SIZE(aios_device_entitlement,80);
+SIZE(aios_device_status,288);SIZE(aios_domain_status,136);SIZE(aios_queue_spec,32);SIZE(aios_queue_info,96);
+SIZE(aios_allocation_spec,88);SIZE(aios_foreign_memory,40);SIZE(aios_allocation_info,80);
+SIZE(aios_fence_result,8);SIZE(aios_allocation_use,24);SIZE(aios_operation_spec,136);
+SIZE(aios_operation_result,72);SIZE(aios_transfer_end,32);SIZE(aios_transfer,72);SIZE(aios_operation_info,64);
+SIZE(aios_devices_stats,280);SIZE(aios_simulated_device,352);SIZE(aios_simulation_config,48);
+SIZE(aios_simulated_work,40);SIZE(aios_simulated_condition,56);SIZE(aios_simulation_stats,176);
+SIZE(aios_pool_external_stats,24);AT(aios_device_info,identity,80);AT(aios_device_info,domain,136);
+AT(aios_device_info,engine,264);AT(aios_device_sample,epoch,72);AT(aios_backend,count,24);
+AT(aios_backend,notify,128);AT(aios_devices_config,host,56);AT(aios_device_entitlement,operations,64);
+AT(aios_device_status,sample,80);AT(aios_device_status,begun,200);AT(aios_domain_status,known,40);
+AT(aios_allocation_spec,device,72);AT(aios_operation_spec,uses,56);AT(aios_operation_spec,lane,96);
+AT(aios_operation_spec,done,120);AT(aios_operation_result,code,36);AT(aios_transfer,bytes,64);
+AT(aios_devices_stats,outstanding,232);AT(aios_simulated_device,operation_ns,328);
+SIZE(aios_topology_config,24);SIZE(aios_topology_info,120);AT(aios_topology_info,known,64);
+AT(aios_topology_info,quota_cores,104);SIZE(aios_processor,24);SIZE(aios_topology_node,32);
+SIZE(aios_processor_class,28);SIZE(aios_placement_config,16);SIZE(aios_placement_info,32);
+SIZE(aios_setup,232);AT(aios_setup,profile,8);AT(aios_setup,tuning,176);AT(aios_setup,placement,216);
 #endif
 _Static_assert(AIOS_ABI_VERSION==1u,"ABI version");
 _Static_assert(AIOS_OK==0 && AIOS_REFUSED==1 && AIOS_BUSY==2 && AIOS_INVALID==-1 &&
                AIOS_STALE==-2 && AIOS_FOREIGN==-3 && AIOS_OVERFLOW==-4 &&
                AIOS_NOMEM==-5 && AIOS_INTERNAL==-6,"status values");
+_Static_assert(AIOS_LOST==-7 && AIOS_EXPIRED==-8,"status values of S10");
 _Static_assert(AIOS_PRESSURE_UNKNOWN==0 && AIOS_PRESSURE_NORMAL==1 &&
                AIOS_PRESSURE_WARNING==2 && AIOS_PRESSURE_CRITICAL==4,"pressure values");
 _Static_assert(AIOS_SAMPLE_INVALID==0 && AIOS_SAMPLE_PENDING==1 &&
@@ -86,6 +112,15 @@ _Static_assert(AIOS_MEMORY_SHARED_IMMUTABLE==0 && AIOS_MEMORY_PRIVATE_CONTEXT==1
                AIOS_MEMORY_COMMUNICATION==4 && AIOS_MEMORY_CLASSES==4,"memory classes");
 _Static_assert(AIOS_TASK_DONE==0 && AIOS_TASK_DEFER==1 && AIOS_TASK_YIELD==2 &&
                AIOS_TASK_COMPLETED==0 && AIOS_TASK_FAILED==1 && AIOS_TASK_CANCELLED==2,"task values");
+_Static_assert(AIOS_MEMORY_DEVICE==5 && AIOS_TASK_SUBMITTED==3 && AIOS_TASK_STATE_SUBMITTED==6 &&
+               AIOS_FMS_UNAVAILABLE==11 && AIOS_FMS_LOST==12 && AIOS_BACKEND_VERSION==1u &&
+               AIOS_OPERATION_COMPUTE==1 && AIOS_OPERATION_TRANSFER==2 && AIOS_OPERATION_WAIT==1u &&
+               AIOS_ALLOCATION_PRIVATE==1 && AIOS_ALLOCATION_SHARED==2 && AIOS_ALLOCATION_SCRATCH==3 &&
+               AIOS_TRANSFER_TO_DEVICE==1 && AIOS_TRANSFER_WITHIN==4 && AIOS_DEVICE_AVAILABLE==1 &&
+               AIOS_DEVICE_GONE==3,"device values");
+_Static_assert(AIOS_TOPOLOGY_CORES==1u && AIOS_TOPOLOGY_PACKAGES==2u && AIOS_TOPOLOGY_MEMORY==4u && AIOS_TOPOLOGY_KINDS==8u &&
+               AIOS_TOPOLOGY_ALLOWED==16u && AIOS_TOPOLOGY_LISTED==32u && AIOS_PLACE_SYSTEM==0 && AIOS_PLACE_PROCESSORS==1 &&
+               AIOS_PLACE_CORES==2 && AIOS_PLACE_NODE==3,"topology values");
 _Static_assert(AIOS_SERVICE_PROTOCOL==1u && AIOS_CLIENT_PIECE==1 && AIOS_CLIENT_END==2 && AIOS_CLIENT_STATE==3 &&
                AIOS_CALL_DONE==0 && AIOS_CALL_FAILED==1 && AIOS_CALL_CANCELLED==2 && AIOS_CALL_EXPIRED==3 &&
                AIOS_CALL_REFUSED==4 && AIOS_CALL_LOST==5 && AIOS_SERVICE_READY==1 && AIOS_SERVICE_WAITING==2 &&

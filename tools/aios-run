@@ -4,17 +4,18 @@
 # what an AIOS runtime inside the command limits by itself, which sees these limits
 # and stays below them.
 #
-# Needs systemd's user manager and cgroup v2, no privileges.
+# Needs systemd's user manager and cgroup v2, no privileges; --processors alone needs neither.
 set -euo pipefail
 usage() { cat <<'U'
-usage: aios-run [--memory SIZE] [--cpus N] [--processes N] [--] COMMAND [ARGS...]
+usage: aios-run [--memory SIZE] [--cpus N] [--processes N] [--processors LIST] [--] COMMAND [ARGS...]
   --memory SIZE     at most this much memory, for example 512M or 2G; no swap
-  --cpus N          at most N processors, for example 1.5
+  --cpus N          at most the time of N processors, for example 1.5
   --processes N     at most N processes and threads
+  --processors LIST only on these processors, for example 2-5,8
   --show            print what would be run
 U
 }
-properties=(); show=0
+properties=(); on=(); show=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --memory) [[ "${2:-}" =~ ^[1-9][0-9]*[KMGT]?$ ]] || { echo "aios-run: --memory needs a size such as 512M" >&2; exit 2; }
@@ -24,6 +25,8 @@ while [ $# -gt 0 ]; do
             properties+=(-p "CPUQuota=$percent%"); shift 2;;
         --processes) [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { echo "aios-run: --processes needs a whole number" >&2; exit 2; }
             properties+=(-p "TasksMax=$2"); shift 2;;
+        --processors) [[ "${2:-}" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]] || { echo "aios-run: --processors needs a list such as 2-5,8" >&2; exit 2; }
+            on=(taskset -c "$2"); shift 2;;
         --show) show=1; shift;;
         -h|--help) usage; exit 0;;
         --) shift; break;;
@@ -32,8 +35,13 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ $# -gt 0 ] || { usage >&2; exit 2; }
-command=(systemd-run --user --scope --quiet --collect "${properties[@]}" -- "$@")
+command=("${on[@]}" "$@")
+if [ ${#properties[@]} -gt 0 ] || [ ${#on[@]} -eq 0 ]; then
+    command=(systemd-run --user --scope --quiet --collect "${properties[@]}" -- "${command[@]}")
+fi
 if [ $show = 1 ]; then printf '%q ' "${command[@]}"; echo; exit 0; fi
+[ ${#on[@]} -eq 0 ] || command -v taskset >/dev/null || { echo "aios-run: taskset (util-linux) is missing" >&2; exit 1; }
+[ "${command[0]}" = systemd-run ] || exec "${command[@]}"
 command -v systemd-run >/dev/null || { echo "aios-run: systemd-run is missing; limits cannot be set" >&2; exit 1; }
 [ -f /sys/fs/cgroup/cgroup.controllers ] || { echo "aios-run: no cgroup v2 here; limits cannot be set" >&2; exit 1; }
 exec "${command[@]}"

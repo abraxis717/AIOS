@@ -5,6 +5,7 @@ desktops of the late nineties and contains no code, image, font or icon of any o
 
 - [relief-style.md](relief-style.md): how surfaces are drawn
 - [metro.md](metro.md): the launcher and its widgets
+- [logo.md](logo.md): the cube, its origin, and how to replace it
 - [chat.md](chat.md): the chat window and services for it
 
 ![The live system in QEMU: file manager, and a terminal with aiosctl doctor](images/live-desktop.png)
@@ -28,8 +29,9 @@ instances serve ([runtime-configuration.md](runtime-configuration.md)).
 
 | | |
 |---|---|
-| Super or Ctrl+Esc | Start menu |
-| Ctrl+Alt+M, Ctrl+Alt+D, Ctrl+Alt+T | Metro, show desktop, terminal |
+| Super or Ctrl+Esc | what Start opens: the menu, or Metro if you chose so |
+| Ctrl+Alt+S, Ctrl+Alt+M | the Start menu, Metro |
+| Ctrl+Alt+D, Ctrl+Alt+T | show desktop, terminal |
 | Alt+Tab, Alt+F4 | next window, close |
 | Alt+Space, Alt+F7 to F10 | window menu; move, size, minimize, maximize |
 
@@ -63,21 +65,14 @@ Useful values, all in `desktop.json`; the schemas in `/usr/share/aios/schemas` d
 | `theme.scale` | 1 to 4 for everything; from the next session |
 | `taskbar.height`, `taskbar.order` | parts from left to right: `start` `quick` `tasks` `tray` `clock` `chat` |
 | `taskbar.quick_launch`, `start.shortcuts` | desktop entries |
+| `start.mode` | what Start opens: `menu` or `metro` ([metro.md](metro.md#what-start-opens)) |
 | `start.label`, `start.logo` | |
 | `clock.hours`, `.seconds`, `.date`, `.format` | 12 or 24; `format` replaces them, for example `ddd HH:mm` |
 | `desktop.icons` | name, icon, and what it opens |
+| `desktop.grid` | side of the square of an icon, and the gap between two |
 
-**The Start logo** is an ordinary PNG file, any size, with transparency. It is scaled without
-smoothing. No program has to be rebuilt:
-
-```sh
-mkdir -p ~/.local/share/aios
-cp my-logo.png ~/.local/share/aios/start-logo.png
-aios-config reload
-```
-
-For everybody: replace `/usr/share/aios/desktop/start-logo.png`. For another name or place set
-`start.logo` to it. `aios-theme logo FILE SIZE` makes the shipped one again.
+**The logo** is an ordinary PNG file. Copy yours to `~/.local/share/aios/start-logo.png` and run
+`aios-config reload`; nothing has to be rebuilt. [logo.md](logo.md) has the details.
 
 ## System Properties
 
@@ -85,6 +80,23 @@ For everybody: replace `/usr/share/aios/desktop/start-logo.png`. For another nam
 
 What the computer is, and what the kernel and running AIOS instances report. It changes
 nothing. What cannot be read says "not reported" instead of a guess.
+
+*Devices* shows what computes here: this computer, and every device that a running program has
+registered with its AIOS runtime. Of each, five things are kept apart, because they are not the same:
+
+| | |
+|---|---|
+| physical | what is built in |
+| estimated available | what nobody used when it was last measured; *Measured* says when that was |
+| granted entitlement | what the runtime may use now |
+| allocated by the runtime | what it has in use |
+| registered from outside | memory that a program brought along, outside the entitlement |
+
+![Devices, with a simulated accelerator of a test program](images/devices.png)
+
+What nobody has measured is "not known", never zero. The desktop starts no driver to fill this page. It
+asks the programs that run, once for all windows and widgets, and only while one of them can be
+seen. Without any device there is still this computer. The Metro widget `devices` shows the same in short.
 
 ## What it costs
 

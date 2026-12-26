@@ -41,13 +41,14 @@ in_root "$root" bash -c 'cd /tmp/examples/rust_consumer && CARGO_HOME=/tmp/cargo
     ldd target/release/aios-rust-consumer | grep -q "libaios.so.1 => /usr/lib/libaios.so.1"'
 ok "Rust program runs over the C ABI"
 in_root "$root" /tmp/examples/rust_consumer/target/release/graph; ok "a Rust application with dependent steps and a table of its own"
+in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror -shared -fPIC -pthread examples/external/adapter.c -o spare.so && examples/rust_consumer/target/release/devices ./spare.so'; ok "a Rust application uses an adapter that was built against the installed headers"
 in_root "$root" bash -c 'cd /tmp && cmake -S examples/integration -B i >/dev/null && cmake --build i >/dev/null && ./i/integration /usr/lib/libc.so.6 /usr/share/aios/profiles/live.json'
 ok "an application with a loop, data and algorithm of its own uses the installed runtime"
-in_root "$root" bash -c 'cd /tmp && cmake -S fixture -B f >/dev/null && cmake --build f >/dev/null && ./f/external_fixture resources contexts dependencies governance service matrix'
+in_root "$root" bash -c 'cd /tmp && cmake -S fixture -B f >/dev/null && cmake --build f >/dev/null && ./f/external_fixture resources contexts dependencies governance service matrix devices device_matrix'
 ok "the external fixture, built with the installed packages, passes"
 # Programs of the documentation, from where the package puts them.
-in_root "$root" bash -c 'cd /tmp && cmake -S /usr/share/doc/aios/examples/external -B e >/dev/null && cmake --build e >/dev/null && ./e/graph && ./e/revocation'
-ok "dependent steps, shared and private state, revocation and recovery, with the installed examples"
+in_root "$root" bash -c 'cd /tmp && cmake -S /usr/share/doc/aios/examples/external -B e >/dev/null && cmake --build e >/dev/null && ./e/graph && ./e/revocation && ./e/devices ./e/libaios-spare.so none-such'
+ok "dependent steps, shared and private state, revocation and recovery, a device adapter, with the installed examples"
 in_root "$root" bash /tmp/example_service.sh /tmp/e/service /tmp/e/client /usr/bin/aiosctl; ok "a local service is used, killed, started again and stopped"
 pac -S --needed python >/tmp/python.log 2>&1 || { tail -5 /tmp/python.log; exit 1; }
 listing >/tmp/before_python
@@ -63,6 +64,25 @@ pac -R aios-python >/dev/null; listing | comm -13 /tmp/before_python - >/tmp/lef
 cp /aios/distribution/arch/tests/idle.c "$root/tmp/"
 in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror idle.c $(pkg-config --cflags --libs aios) -o idle && ./idle /usr/share/aios/profiles/live.json 10' | tee /out/packages/runtime-idle.json
 ok "the cost of an idle runtime is measured"
+# Adapters for devices: each by itself, without a driver at first, and gone without a trace.
+listing >/tmp/before_adapters
+pac -U "$(one aios-cuda)" >/dev/null; pac -Qkk aios-cuda >/dev/null
+[ "$(in_root "$root" objdump -p /usr/lib/libaios-cuda.so.1 | awk '/NEEDED/{print $2}' | xargs)" = libc.so.6 ]; ok "aios-cuda installs, and needs nothing of a driver"
+! pac -Qq | grep -iE 'nvidia|cuda' | grep -qv '^aios-cuda$' || no "a driver came with it"; ok "no driver came with it"
+said=$(in_root "$root" aios-device-qualify --backend cuda) && no "a device where there is none" || [ $? = 77 ]
+grep -q '^RESULT=NOT_TESTED$' <<<"$said" && grep '^REASON=.*libcuda' <<<"$said"; ok "without a driver it says so, and nothing passes"
+in_root "$root" /tmp/examples/rust_consumer/target/release/devices cuda | tail -2; ok "a program that wanted it goes on without"
+pac -R aios-cuda >/dev/null
+pac -S --needed vulkan-icd-loader vulkan-swrast >/tmp/vulkan.log 2>&1 || { tail -5 /tmp/vulkan.log; exit 1; }
+pac -U "$(one aios-vulkan)" >/dev/null; pac -Qkk aios-vulkan >/dev/null
+in_root "$root" bash -c 'aios-device-qualify --backend vulkan --memory 16M >/tmp/v; [ $? = 77 ] && grep -q "^RESULT=NOT_TESTED$" /tmp/v'; ok "a driver that is software does not count as a device"
+in_root "$root" env HOME=/tmp aios-device-qualify --backend vulkan --options software --memory 16M --rounds 32 >/tmp/said; grep -E '^(DEVICE|EVIDENCE|COMPUTE|RESULT)=' /tmp/said
+grep -q '^EVIDENCE=SOFTWARE_DRIVER$' /tmp/said && grep -q '^COMPUTE=PASS$' /tmp/said && grep -q '^RESULT=PASS$' /tmp/said; ok "aios-vulkan works when asked to use one"
+in_root "$root" bash -c 'mkdir -p /tmp/a && cd /tmp/a && printf "cmake_minimum_required(VERSION 3.18)\nproject(a C)\nfind_package(AIOS 0.10 REQUIRED)\nadd_executable(a a.c)\ntarget_link_libraries(a PRIVATE AIOS::aios AIOS::vulkan)\n" >CMakeLists.txt &&
+    printf "#include <aios/backends/vulkan.h>\nint main(void){aios_vulkan *v=0;char why[160];return aios_vulkan_create(0,&v,why,sizeof(why))==AIOS_INTERNAL;}\n" >a.c && cmake -S . -B b >/dev/null && cmake --build b >/dev/null && ./b/a'; ok "an application links it as AIOS::vulkan"
+pac -R aios-vulkan >/dev/null; listing | grep -i aios | comm -13 <(grep -i aios /tmp/before_adapters) - >/tmp/left
+[ ! -s /tmp/left ] || no "an adapter left $(head -3 /tmp/left | xargs)"; ok "both are removed"
+in_root "$root" /tmp/by_pkgconfig /usr/share/aios/profiles/live.json >/dev/null; ok "the runtime works as before"
 in_root "$root" aiosctl version; in_root "$root" aiosctl doctor | tail -1 | grep -q 'works here'; ok "aiosctl doctor"
 in_root "$root" aiosctl config list >/tmp/said; grep -q '^live ' /tmp/said; ok "profiles are found where they are installed"
 # Not into grep -q, which stops reading at the first match and so breaks the pipe.

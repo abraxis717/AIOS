@@ -32,11 +32,13 @@ static int usage(FILE *f) {
     fputs("usage: aiosctl COMMAND [options]\n\n"
           "About this host and this installation\n"
           "  version                      tool, library and ABI\n"
+          "  processors                   cores, kinds of core, memory nodes, as the system reports them\n"
           "  doctor                       check that the runtime can work here\n"
           "  resources [NAME]             host, limits of this session, and an instance's share\n"
           "Runtime instances of your own processes, if they serve diagnostics\n"
           "  status [NAME]                which there are, and what they may do\n"
           "  contexts | lanes | memory [NAME]\n"
+          "  devices [NAME]               what they have registered, how much may be used of it, how old that is\n"
           "  snapshot [NAME]              everything, as JSON\n"
           "Local services, offered by your own processes to one another\n"
           "  services                     which there are, and how they are\n"
@@ -160,6 +162,35 @@ static void memory(const json *s) {
     }
     puts("  These limits hold for memory obtained from the runtime, not for the whole process.");
 }
+/* What a device does not say is absent from the snapshot, and unknown here. */
+static void bytes_of(const json *o,const char *label,const char *key) {
+    if(has(o,key))show_size(label,num(o,key));else printf("  %-26s unknown\n",label);
+}
+static void devices(const json *s) {
+    if(!has(s,"devices")){puts("  no devices used");return;}
+    printf("  %-26s %.0f with the processor; %.0f operations under way, %.0f done, %.0f failed, %.0f lost\n","Devices",num(s,"devices.count"),
+           num(s,"devices.outstanding"),num(s,"devices.completed"),num(s,"devices.failed"),num(s,"devices.lost"));
+    const json *list=aios_json_path(s,"devices.list");
+    for(const json *d=list?list->child:NULL;d;d=d->next) {
+        if(!strcmp(str(d,"class"),"cpu"))continue;
+        printf("  %s\n",str(d,"name"));
+        printf("  %-26s %s, through %s\n","  Kind",strcmp(str(d,"class"),"simulated")?str(d,"class"):"simulated, no hardware",str(d,"backend"));
+        printf("  %-26s %s, %s, pressure %s\n","  State",str(d,"state"),str(d,"reason"),str(d,"pressure"));
+        if(has(d,"sample_age_ms"))printf("  %-26s %.1f s ago\n","  Measured",num(d,"sample_age_ms")/1000);
+        else printf("  %-26s never\n","  Measured");
+        if(num(d,"live"))printf("  %-26s %.0f operations at a time\n","  Entitlement",num(d,"permitted")?num(d,"operations"):0);
+        else printf("  %-26s none in force\n","  Entitlement");
+        printf("  %-26s %.0f, waiting %.0f\n","  Under way",num(d,"outstanding"),num(d,"waiting"));
+        printf("  %-26s %s\n","  Unified memory",!has(d,"unified")?"unknown":num(d,"unified")?"yes":"no");
+        const json *domains=aios_json_path(d,"domains");
+        for(const json *m=domains?domains->child:NULL;m;m=m->next) {
+            printf("  %-26s %s\n","  Memory",str(m,"kind"));
+            bytes_of(m,"    physical","total_bytes");bytes_of(m,"    estimated available","available_bytes");
+            bytes_of(m,"    granted","budget_bytes");bytes_of(m,"    allocated","allocated_bytes");
+            bytes_of(m,"    registered","registered_bytes");
+        }
+    }
+}
 static int inspect(const char *what,const char *name) {
     instance found[64];size_t n=find(name,found,64);
     if(!n)return nobody(name);
@@ -170,6 +201,7 @@ static int inspect(const char *what,const char *name) {
         if(!strcmp(what,"status")){contexts(s);lanes(s);}
         else if(!strcmp(what,"contexts"))contexts(s);
         else if(!strcmp(what,"lanes"))lanes(s);
+        else if(!strcmp(what,"devices"))devices(s);
         else memory(s);
         aios_json_free(found[i].state);
     }
@@ -343,6 +375,37 @@ static int resources(const char *name) {
     return OK;
 }
 
+/* --- processors ------------------------------------------------------------------- */
+static void unknown(const char *label){printf("  %-26s not reported by the system\n",label);}
+static int processors(void) {
+    aios_topology *t;aios_topology_info i;
+    if(aios_topology_create(NULL,&t)!=AIOS_OK || aios_topology_describe(t,&i)!=AIOS_OK){puts("The topology cannot be read.");return FAILED;}
+    printf("%s\n",i.name[0]?i.name:"Processor");
+    printf("  %-26s %u online of %u, %u for this process\n","Logical processors",i.online,i.present,i.allowed);
+    if(i.known&AIOS_TOPOLOGY_CORES)printf("  %-26s %u, %s\n","Cores",i.cores,i.smt==AIOS_SUPPORT_YES?"with several logical processors":"one logical processor each");
+    else unknown("Cores");
+    if(i.known&AIOS_TOPOLOGY_PACKAGES)printf("  %-26s %u\n","Packages",i.packages);else unknown("Packages");
+    if(!(i.known&AIOS_TOPOLOGY_KINDS))unknown("Kinds of core");
+    for(uint32_t k=0;k<i.classes;k++) {
+        aios_processor_class c;char what[48];if(aios_topology_get_class(t,k,&c)!=AIOS_OK)continue;
+        (void)snprintf(what,sizeof(what),"Kind %u%s%s",k,c.name[0]?" ":"",c.name);
+        printf("  %-26s %u logical processors",what,c.processors);
+        if(c.cores)printf(", %u cores",c.cores);
+        if(c.capacity)printf(", capacity %.2f",c.capacity/1024.0);
+        puts("");
+    }
+    if(!(i.known&AIOS_TOPOLOGY_MEMORY))unknown("Memory nodes");
+    for(uint32_t k=0;k<i.nodes;k++) {
+        aios_topology_node n;char what[48],size[32];if(aios_topology_get_node(t,k,&n)!=AIOS_OK)continue;
+        (void)snprintf(what,sizeof(what),"Memory node %u",n.id);size_text((double)n.total_bytes,size,sizeof(size));
+        printf("  %-26s %u logical processors, %s\n",what,n.processors,size);
+    }
+    if(i.quota_cores>0)printf("  %-26s %.2f, shared by all that is in the control group\n","Processor time, at most",i.quota_cores);
+    else printf("  %-26s no limit seen\n","Processor time, at most");
+    (void)aios_topology_destroy(t);
+    return OK;
+}
+
 /* --- profiles --------------------------------------------------------------------- */
 static int locate(const char *name,char *out,size_t n) {
     if(strchr(name,'/') || strstr(name,".json"))return snprintf(out,n,"%s",name)<(int)n;
@@ -353,12 +416,12 @@ static int locate(const char *name,char *out,size_t n) {
     for(int i=0;i<4;i++)if(from[i] && *from[i] && snprintf(out,n,"%s/%s.json",from[i],name)<(int)n && access(out,R_OK)==0)return 1;
     return 0;
 }
-static int load(const char *name,aios_profile *p) {
+static int load(const char *name,aios_setup *p) {
     char path[600],error[200];
-    aios_profile_defaults(p);
+    if(aios_setup_defaults(p,sizeof(*p))!=AIOS_OK){fputs("the library is older than aiosctl\n",stderr);return 0;}
     if(!name)return 1;
     if(!locate(name,path,sizeof(path))){fprintf(stderr,"no profile \"%s\"\n",name);return 0;}
-    if(aios_profile_load(path,p,error,sizeof(error))!=AIOS_OK){fprintf(stderr,"%s: %s\n",path,error);return 0;}
+    if(aios_setup_load(path,p,error,sizeof(error))!=AIOS_OK){fprintf(stderr,"%s: %s\n",path,error);return 0;}
     return 1;
 }
 static int config(int n,char **a) {
@@ -375,13 +438,18 @@ static int config(int n,char **a) {
         return OK;
     }
     if((n==1 || n==2) && !strcmp(a[0],"show")) {
-        aios_profile p;if(!load(n==2?a[1]:NULL,&p))return FAILED;
+        aios_setup all;if(!load(n==2?a[1]:NULL,&all))return FAILED;
+        const aios_profile p=all.profile;
+        static const char *const where[]={"where the system puts them","on all allowed processors","each on a core of its own","all on one node, with their memory"};
         printf("Profile %s\n  %-26s %u\n  %-26s %u\n",p.name,"Lanes",p.lanes,"Contexts",p.contexts);
         printf("  %-26s %u ready, %u deferrable, %u completions\n","Queues",p.queue_capacity,p.deferrable_capacity,p.async_capacity);
         show_size("Arena",(double)p.arena_bytes);show_size("All runtime memory, at most",(double)p.memory_cap_bytes);
         show_size("Left to the host",(double)p.host_reserve_bytes);show_size("Scratch per lane",(double)p.scratch_bytes);
         show_size("Expected per context",(double)p.context_bytes);
         printf("  %-26s %.2f per lane, %.2f left alone\n","Processors",p.cores_per_lane,p.reserved_cores);
+        printf("  %-26s %s","Lanes run",where[all.placement.policy]);
+        if(all.placement.reserved_processors)printf(", but %u",all.placement.reserved_processors);
+        puts("");
         printf("  %-26s every %.0f ms, valid %.0f ms\n","Measurements",(double)p.sample_interval_ns/1e6,(double)p.sample_validity_ns/1e6);
         printf("  %-26s %s\n","Diagnostics",p.diagnostics?"served to the same user":"off");
         return OK;
@@ -389,8 +457,9 @@ static int config(int n,char **a) {
     if(n>=2 && !strcmp(a[0],"validate")) {
         int bad=0;
         for(int i=1;i<n;i++) {
-            aios_profile p;char error[200];aios_profile_defaults(&p);
-            int rc=aios_profile_load(a[i],&p,error,sizeof(error));
+            aios_setup p;char error[200]="the library is older than aiosctl";
+            int rc=aios_setup_defaults(&p,sizeof(p));
+            if(rc==AIOS_OK)rc=aios_setup_load(a[i],&p,error,sizeof(error));
             printf("%s: %s\n",a[i],rc==AIOS_OK?"valid":error);bad|=rc!=AIOS_OK;
         }
         return bad?FAILED:OK;
@@ -417,9 +486,10 @@ static int echo(void *user,aios_call *q,aios_lane_view *v) {
     return rc==AIOS_BUSY?AIOS_TASK_DEFER:rc;
 }
 /* Runs made-up work until the time is over, a signal comes, or limit runs are done. */
-static int exercise(const aios_profile *profile,uint64_t for_ns,uint64_t limit,int serve,uint64_t *done) {
+static int exercise(const aios_setup *setup,uint64_t for_ns,uint64_t limit,int serve,uint64_t *done) {
     aios_instance *i;aios_instance_parts p;aios_service *offered=NULL;*done=0;
-    int rc=aios_instance_open(profile,&i);if(rc!=AIOS_OK)return rc;
+    const aios_profile *profile=&setup->profile;
+    int rc=aios_instance_open_setup(setup,&i);if(rc!=AIOS_OK)return rc;
     (void)aios_instance_get(i,&p);
     if(profile->diagnostics && !p.diagnostics) {
         puts("It is not visible to other programs: no usable runtime directory (XDG_RUNTIME_DIR).");(void)fflush(stdout);
@@ -463,9 +533,9 @@ static int demo(int n,char **a) {
         else if(!strcmp(a[i],"--seconds") && i+1<n)seconds=strtod(a[++i],NULL);
         else return usage(stderr);
     }
-    aios_profile p;if(!load(profile,&p))return FAILED;
+    aios_setup p;if(!load(profile,&p))return FAILED;
     if(!(seconds>0 && seconds<=86400))return usage(stderr);
-    strcpy(p.name,"demo");
+    strcpy(p.profile.name,"demo");
     printf("Instance \"demo\" in this process (%ld), for %.0f s. Its work is made up.\n",(long)getpid(),seconds);
     (void)fflush(stdout);
     signal(SIGINT,on_signal);signal(SIGTERM,on_signal);
@@ -497,8 +567,8 @@ static int doctor(void) {
     char d[256];int dir=socket_directory(d,sizeof(d));
     result(dir?1:-1,"Runtime directory",dir?d:"XDG_RUNTIME_DIR is not set; diagnostics are not served");
     puts("Runtime (a test instance inside aiosctl)");
-    aios_profile p;aios_profile_defaults(&p);strcpy(p.name,"doctor");p.sample_interval_ns=100*MS;
-    p.host_reserve_bytes=0;p.diagnostics=0;
+    aios_setup p;(void)aios_setup_defaults(&p,sizeof(p));strcpy(p.profile.name,"doctor");p.profile.sample_interval_ns=100*MS;
+    p.profile.host_reserve_bytes=0;p.profile.diagnostics=0;
     uint64_t done;rc=exercise(&p,10000*MS,100,0,&done);
     (void)snprintf(t,sizeof(t),"%llu callbacks",(unsigned long long)done);
     result(done>=100,"Admission and execution",done>=100?t:"not permitted within 10 s: the host is busy or short of memory");
@@ -523,8 +593,9 @@ int main(int n,char **a) {
         return OK;
     }
     if(!strcmp(c,"doctor") && !name)return doctor();
+    if(!strcmp(c,"processors") && !name)return processors();
     if(!strcmp(c,"resources"))return resources(name);
     if(!strcmp(c,"snapshot"))return snapshot(name);
-    if(!strcmp(c,"status") || !strcmp(c,"contexts") || !strcmp(c,"lanes") || !strcmp(c,"memory"))return inspect(c,name);
+    if(!strcmp(c,"status") || !strcmp(c,"contexts") || !strcmp(c,"lanes") || !strcmp(c,"memory") || !strcmp(c,"devices"))return inspect(c,name);
     return usage(stderr);
 }

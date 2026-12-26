@@ -1,4 +1,6 @@
 #include "icons.h"
+#include "cube.h"
+#include <QDir>
 #include <QFile>
 #include <QHash>
 #include <QIconEngine>
@@ -85,12 +87,19 @@ bool paintIcon(QPainter *p, const QRect &r, const QString &name, const Theme &t)
     return true;
 }
 QImage startLogo(int size) {
-    QImage i(size, size, QImage::Format_ARGB32);
-    const double middle = size / 2.0, radius = size * 0.28;
-    for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) {
-        const double dx = x + 0.5 - middle, dy = y + 0.5 - middle;
-        i.setPixel(x, y, dx * dx + dy * dy < radius * radius ? 0 : 0xFF000000);
+    using namespace cube;
+    static constexpr struct { int side; const char *const *rows; } drawn[] = {{40, of40}, {32, of32}, {24, of24}, {16, of16}};
+    // The most detailed drawing that fills four fifths of the place in whole steps; or the one that fills most.
+    int side = 0, times = 0; const char *const *rows = nullptr;
+    for (const auto &d : drawn) {
+        const int n = size / d.side;
+        if (n * d.side > side * times) { side = d.side; times = n; rows = d.rows; }
+        if (5 * side * times >= 4 * size) break;
     }
+    QImage i(size, size, QImage::Format_ARGB32); i.fill(Qt::transparent);
+    const int margin = (size - side * times) / 2;
+    for (int y = 0; y < side * times; y++) for (int x = 0; x < side * times; x++)
+        for (const auto &k : keys) if (k.letter == rows[y / times][x / times]) i.setPixel(margin + x, margin + y, 0xFF000000 | k.color);
     return i;
 }
 QIcon icon(const QString &name) {
@@ -105,15 +114,22 @@ QIcon icon(const QString &name) {
     else if (!name.isEmpty()) i = QIcon::fromTheme(name);
     return i.isNull() || i.availableSizes().isEmpty() ? QIcon(new Engine("aios-application")) : i;
 }
-QIcon crispIcon(const QString &file, int size) {
-    QImage i(file);
+QIcon crispIcon(const QImage &i, int size) {
     if (i.isNull()) return {};
+    const bool ours = i.convertToFormat(QImage::Format_ARGB32) == startLogo(i.width());     // it has drawings for small sizes
     QIcon r;
     for (const qreal scale : {1.0, 1.25, 1.5, 2.0, 3.0, 4.0}) {
         const int side = int(std::lround(size * scale));
-        QPixmap p = QPixmap::fromImage(i.scaled(side, side, Qt::KeepAspectRatio, Qt::FastTransformation));
-        r.addPixmap(p);
+        r.addPixmap(QPixmap::fromImage(ours ? startLogo(side) : i.scaled(side, side, Qt::KeepAspectRatio, Qt::FastTransformation)));
     }
     return r;
+}
+QIcon markIcon(const QString &name, int size) {
+    const QString home = qEnvironmentVariable("XDG_DATA_HOME", QDir::homePath() + "/.local/share");
+    QString file = name.startsWith('/') ? name : QString();
+    if (file.isEmpty() && !name.isEmpty()) for (const QString &d : {home + "/aios/", qEnvironmentVariable("AIOS_DATA_DIR", "/usr/share/aios") + "/desktop/"})
+        if (QFile::exists(d + name)) { file = d + name; break; }
+    const QImage i(file);
+    return crispIcon(i.isNull() ? startLogo(40) : i, size);
 }
 }

@@ -118,6 +118,8 @@ void stage_governance(void);
 void stage_service(void);
 void stage_matrix(void);
 void stage_latency(void);
+void stage_devices(void);                        /* devices.c, as the next one */
+void stage_device_matrix(void);
 void stage_soak(uint32_t seconds);
 /* Printed to the report if there is one. */
 void report(const char *format,...) __attribute__((format(printf,1,2)));
@@ -126,5 +128,8 @@ extern int quiet;                               /* neither of the two: a stage r
 /* Of every request made anywhere here. */
 typedef struct {uint64_t accepted,completed,failed,cancelled,duplicates;} tally;
 extern tally requests;
+/* And of everything that was on a device. */
+typedef struct {uint64_t submitted,completed,failed,lost;} device_tally;
+extern device_tally device_work;
 void count_requests(aios_async *);              /* before it is destroyed */
 #endif

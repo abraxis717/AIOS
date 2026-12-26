@@ -5,6 +5,7 @@
 #include "aios/api.h"
 #include "aios/async.h"
 #include "aios/control.h"
+#include "aios/device.h"
 #include "aios/exchange.h"
 #include "aios/ledger.h"
 #include "aios/memory.h"
@@ -61,10 +62,12 @@ struct aios_authority {
     aios_directory *directory;
     aios_exchange *exchange;
     aios_control *control;
+    aios_devices *devices;        /* NULL unless there are any */
+    uint32_t visitors;            /* using devices at this moment */
     aios_lane_slot lanes[];
 };
 
-/* Lock order: async, exchange, port, directory, authority, registry, memory,
+/* Lock order: async, devices, exchange, port, directory, authority, registry, memory,
    ledger, pool. That of the control service comes after the authority's and is, like the
    pool's, a leaf: nothing else is ever locked, allocated or called back while
    holding it. No lock is held across an application callback
@@ -84,6 +87,14 @@ int aios_authority_revoke_locked(aios_authority *);
 int aios_authority_time_locked(aios_authority *,const uint64_t *supplied,uint64_t *now);
 /* Caller holds the authority lock. Until when memory may grow; 0: not at all. */
 uint64_t aios_authority_growth_locked(const aios_authority *);
+
+/* The devices of an authority, or NULL. What is returned stays until it is left. */
+aios_devices *aios_devices_visit(aios_authority *);
+void aios_devices_leave(aios_authority *);
+/* Part of aios_context_retire, for a context at which nothing is pinned any more. */
+int aios_devices_context_drop(aios_devices *,aios_drone);
+/* Operations on devices that are not over. */
+uint32_t aios_devices_outstanding(aios_devices *);
 
 /* The authority an FMS governs. */
 aios_authority *aios_fms_authority(const aios_fms *);
@@ -193,6 +204,11 @@ int aios_pool_submit_tasks(aios_pool *,const aios_task *,uint32_t n,uint32_t ext
 int aios_pool_serve(aios_pool *,int attach);
 aios_authority *aios_pool_authority(const aios_pool *);
 uint32_t aios_pool_contexts(const aios_pool *);
+/* Task slots: aios_task_id.slot is below this. */
+uint32_t aios_pool_seats(const aios_pool *);
+/* aios_pool_finish for one run only: AIOS_STALE if the task has run again since. */
+int aios_pool_finish_run(aios_pool *,aios_task_id,uint32_t attempt,aios_task_outcome,int code);
+int aios_pool_task_flags(aios_pool *,aios_task_id,uint32_t *flags);
 
 /* Largest accepted lane capacity. */
 #define AIOS_LANE_CAPACITY_LIMIT 4096u

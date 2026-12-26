@@ -1,10 +1,13 @@
 #define _GNU_SOURCE
 #include "aios/diagnostics.h"
 #include "aios/version.h"
+#include "../core/internal.h"
+#include "parts.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,7 +25,9 @@ struct aios_diagnostics {
     int listener,wake[2];
     uint64_t started_ns;
     pthread_t thread;
+    _Atomic(const aios_placement *) placement;
 };
+void aios_diagnostics_show_placement(aios_diagnostics *d,const aios_placement *p){atomic_store(&d->placement,p);}
 typedef struct {char *at;size_t left;int full;} text;
 static void add(text *t,const char *format,...) {
     va_list v;va_start(v,format);
@@ -36,11 +41,80 @@ static void add(text *t,const char *format,...) {
 #define ABSENT(name) add(&t,"%s\"%s\":null",sep,name),sep=","
 
 static const char *const reasons[]={"not evaluated","granted","admission only","recovering","no sample","untrusted sample",
-    "expired sample","replayed sample","pressure","no headroom","contracted"};
+    "expired sample","replayed sample","pressure","no headroom","contracted","unavailable","lost"};
+#define NAMED(table,value) ((unsigned)(value)<sizeof(table)/sizeof(table[0])?table[(unsigned)(value)]:"unknown")
 static const char *pressure_name(aios_pressure p) {
     return p==AIOS_PRESSURE_NORMAL?"normal":p==AIOS_PRESSURE_WARNING?"warning":p==AIOS_PRESSURE_CRITICAL?"critical":"unknown";
 }
 static const char *const phases[]={"idle","steady","contracting","contracted","recovering"};
+
+/* A name comes from a driver: whatever JSON could not hold is replaced. */
+static void quoted(text *t,const char *key,const char *value,size_t most) {
+    add(t,"\"%s\":\"",key);
+    for(size_t i=0;i<most && value[i];i++) {
+        unsigned char c=(unsigned char)value[i];
+        add(t,"%c",c<0x20 || c>0x7e || c=='"' || c=='\\'?'?':c);
+    }
+    add(t,"\"");
+}
+/* Most that are listed. */
+#define SHOWN 12
+/* At most, in characters: one device with four domains, every number at its longest, and
+   what comes after the devices. Fewer are listed rather than none; count has them all. */
+#define ONE_DEVICE 1600
+#define REST 800
+static int devices(text *out,aios_authority *authority,uint64_t clock_ns) {
+    static const char *const classes[]={"unknown","cpu","discrete","integrated","virtual","simulated"};
+    static const char *const kinds[]={"unknown","host","device","unified","pinned"};
+    static const char *const states[]={"unknown","available","unavailable","gone"};
+    text t=*out;const char *sep=",";
+    aios_devices *d=aios_devices_visit(authority);
+    if(!d){ABSENT("devices");*out=t;return AIOS_OK;}
+    aios_device id[SHOWN];uint32_t n=0;
+    aios_devices_stats s;
+    int rc=aios_devices_list(d,id,SHOWN,&n);
+    if(rc==AIOS_OK)rc=aios_devices_get_stats(d,&s);
+    if(rc==AIOS_OK) {
+        OPEN("devices");
+        U("count",n);U("queues",s.queues);U("allocations",s.allocations);U("outstanding",s.outstanding);
+        U("submitted",s.submitted);U("completed",s.completed);U("failed",s.failed);U("lost",s.lost);
+        add(&t,",\"list\":[");
+        for(uint32_t i=0,shown=0;i<n && i<SHOWN && t.left>ONE_DEVICE+REST;i++) {
+            aios_device_info info;aios_device_status now;
+            if(aios_device_describe(d,id[i],&info)!=AIOS_OK || aios_device_get_status(d,id[i],&now)!=AIOS_OK)continue;
+            add(&t,"%s{",shown++?",":"");
+            quoted(&t,"name",info.name,sizeof(info.name));add(&t,",");
+            quoted(&t,"backend",info.backend,sizeof(info.backend));sep=",";
+            add(&t,",\"class\":\"%s\",\"state\":\"%s\",\"reason\":\"%s\",\"pressure\":\"%s\"",
+                NAMED(classes,info.device_class),NAMED(states,now.state),NAMED(reasons,now.reason),
+                pressure_name((aios_pressure)now.pressure));
+            if(info.unified!=AIOS_SUPPORT_UNKNOWN)U("unified",info.unified==AIOS_SUPPORT_YES);
+            /* What is below was measured then; the rest is known at any time. */
+            const uint64_t at=now.sample.timestamp_ns;
+            if(at)U("sample_age_ms",clock_ns>at?(clock_ns-at)/1000000:0);
+            U("live",now.live);U("permitted",now.live && now.entitlement.permitted);
+            U("operations",now.live?now.entitlement.operations:0);U("outstanding",now.outstanding);U("waiting",now.waiting);
+            if(now.sample.known&AIOS_KNOWN_LOAD)U("load_permille",now.sample.load_permille);
+            add(&t,",\"domains\":[");
+            for(uint32_t k=0;k<info.domains;k++) {
+                aios_domain which;aios_domain_status m;
+                if(aios_device_domain(d,id[i],k,&which)!=AIOS_OK || aios_domain_get_status(d,which,&m)!=AIOS_OK)continue;
+                add(&t,"%s{\"kind\":\"%s\"",k?",":"",NAMED(kinds,m.info.kind));
+                if(m.info.known&AIOS_KNOWN_TOTAL)U("total_bytes",m.info.total_bytes);
+                if(m.known&AIOS_KNOWN_AVAILABLE)U("available_bytes",m.available_bytes);
+                U("budget_bytes",m.budget_bytes);U("allocated_bytes",m.committed_bytes);
+                U("registered_bytes",m.registered_bytes);U("in_flight_bytes",m.in_flight_bytes);
+                add(&t,"}");
+            }
+            add(&t,"]}");
+        }
+        add(&t,"]");
+        CLOSE();
+    }
+    aios_devices_leave(authority);
+    *out=t;
+    return rc;
+}
 
 int aios_diagnostics_snapshot(aios_diagnostics *d,char *buffer,size_t capacity,size_t *length) {
     if(length)*length=0;
@@ -65,7 +139,7 @@ int aios_diagnostics_snapshot(aios_diagnostics *d,char *buffer,size_t capacity,s
     aios_fms_status f;aios_fms_demand want;
     if(c->fms && aios_fms_get_status(c->fms,&f)==AIOS_OK && aios_fms_get_demand(c->fms,&want)==AIOS_OK) {
         unsigned r=(unsigned)f.reason;
-        add(&t,",\"reason\":\"%s\",\"pressure\":\"%s\"",r<sizeof(reasons)/sizeof(reasons[0])?reasons[r]:"unknown",
+        add(&t,",\"reason\":\"%s\",\"pressure\":\"%s\"",NAMED(reasons,r),
             pressure_name(f.pressure));
         U("evaluations",f.evaluations);U("contractions",f.contractions);U("reclaim_bytes",want.reclaim_bytes);
     }
@@ -97,7 +171,7 @@ int aios_diagnostics_snapshot(aios_diagnostics *d,char *buffer,size_t capacity,s
         CLOSE();
     } else ABSENT("requests");
     if(c->ledger) {
-        static const char *const names[]={"shared","private","scratch","metadata","communication"};
+        static const char *const names[]={"shared","private","scratch","metadata","communication","device"};
         aios_ledger_usage u;
         OPEN("accounts");
         for(unsigned i=0;i<=AIOS_MEMORY_CLASS_COUNT;i++) {
@@ -136,6 +210,17 @@ int aios_diagnostics_snapshot(aios_diagnostics *d,char *buffer,size_t capacity,s
         U("versions_published",x.versions_published);U("versions_retained",x.versions_retained);
         CLOSE();
     } else ABSENT("messages");
+    static const char *const policies[]={"system","processors","cores","node"};
+    const aios_placement *where=atomic_load(&d->placement);aios_placement_info w;
+    if(where && aios_placement_describe(where,&w)==AIOS_OK) {
+        OPEN("placement");
+        add(&t,"\"policy\":\"%s\"",NAMED(policies,w.policy));sep=",";
+        U("processors",w.processors);U("reserved",w.reserved_processors);U("placed",w.placed);U("not_placed",w.refused);
+        if(w.node!=AIOS_TOPOLOGY_NONE)U("node",w.node);
+        U("memory_bound",w.bound);
+        CLOSE();
+    } else ABSENT("placement");
+    if(devices(&t,c->authority,now)!=AIOS_OK)return AIOS_INTERNAL;
     aios_control_stats g;
     if(c->control && aios_control_get_stats(c->control,&g)==AIOS_OK) {
         OPEN("control");

@@ -13,6 +13,7 @@ AIOS can be used in two ways that do not depend on each other:
 |------|-------|---------------|
 | Portable runtime | `include/aios`, `src/core` | ISO C11 only |
 | Platform adapters | `src/platform` | their operating system |
+| Adapters for devices, optional, a library each | `src/backends` | the runtime's public headers; a driver, found at run time |
 | Service layer: profiles, instances, diagnostics socket, local services | `src/service` | POSIX, the runtime |
 | Command-line tools | `tools` | the runtime; shell tools |
 | Runtime packaging | `cmake`, `distribution/arch/packages/aios-runtime` | CMake, pacman |
@@ -68,6 +69,8 @@ Neither mechanism makes a promise about the whole machine.
 | `aios-runtime-devel` | headers, `libaios.a`, CMake and pkg-config files | `aios-runtime` |
 | `aios-tools` | `aiosctl`, `aios-run`, `aios-persist`, `aios-usb-write`, profiles | `aios-runtime` |
 | `aios-python` | the module `aios`, over ctypes | `aios-runtime`, Python |
+| `aios-cuda` | `libaios-cuda.so.1`, for NVIDIA devices | `aios-runtime`; at run time a driver, which it does not contain |
+| `aios-vulkan` | `libaios-vulkan.so.1` | `aios-runtime`, `vulkan-icd-loader`; at run time a driver |
 | `aios-desktop` | session, shell, style, applications, configuration | Qt 6, fvwm3, Xorg; not the runtime |
 | `aios-fvwm3` | fvwm3 without its scripts and SVG. Arch's own `fvwm3` does as well, but needs Perl and Python | X libraries |
 | `aios-live-profile` | persistence, and protection of the computer, in the live system | `aios-tools` |

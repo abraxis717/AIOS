@@ -150,5 +150,9 @@ r=$tools/aios-run
 expect 0 'MemoryMax=512M -p MemorySwapMax=0 -p CPUQuota=150% -p TasksMax=20 -- ls -l' "$r" --show --memory 512M --cpus 1.5 --processes 20 ls -l
 expect 2 'size such as' "$r" --memory lots ls
 expect 2 'number such as' "$r" --cpus 0 ls
+expect 0 '^taskset -c 1-4 ls ' "$r" --show --processors 1-4 ls
+expect 0 'CPUQuota=200% -- taskset -c 0 ls ' "$r" --show --processors 0 --cpus 2 ls
+expect 2 'list such as' "$r" --processors 2- ls
+if command -v taskset >/dev/null; then expect 0 'allowed_list:.0$' "$r" --processors 0 -- grep Cpus_allowed_list /proc/thread-self/status; fi
 expect 2 'usage' "$r" --memory 1G
 echo "SUITE=tools ASSERTIONS=$n RESULT=PASS"
