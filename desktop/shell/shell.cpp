@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPixmapCache>
 #include <QProcess>
 #include <QPushButton>
 #include <QScreen>
@@ -67,6 +68,7 @@ void Shell::forget() {
     // A menu or a question of it may still be on its way out.
     if (QApplication::activePopupWidget() || QApplication::activeModalWidget()) return rest_.start();
     metro_.reset();
+    QPixmapCache::clear();       // Qt would keep its pictures, and the next Metro makes its own
 }
 void Shell::build() {
     taskbar_.reset(); desktop_.reset();
