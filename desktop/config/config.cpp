@@ -245,6 +245,7 @@ Config::Loaded Config::load(const QString &domain) {
         QJsonObject layer; QString error;
         if (file.isEmpty()) return true;
         if (!readLayer(domain, file, &layer, &error)) { if (problems) *problems << error; return false; }
+        if (layer.isEmpty()) return true;                  // what is below has been checked
         const QJsonObject v = overlay(r.value, layer);
         const QStringList p = mistakes(domain, v);
         if (problems) for (const QString &s : p) *problems << file + ": " + s;
