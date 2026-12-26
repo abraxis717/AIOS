@@ -10,4 +10,7 @@ QImage startLogo(int size);                  // black square, round transparent 
 QIcon icon(const QString &name);
 // A PNG enlarged without smoothing, so that hard edges stay hard.
 QIcon crispIcon(const QString &file, int size);
+// The mark of AIOS, on Start and in Metro: the PNG that desktop.json names, absolute or in
+// one of the places for it; the one that came with the shell if that cannot be used.
+QIcon markIcon(const QString &configured, int size);
 }

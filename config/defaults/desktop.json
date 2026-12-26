@@ -16,6 +16,7 @@
     "scale": 1
   },
   "desktop": {
+    "grid": {"size": 80, "gap": 8},
     "icons": [
       {"name": "System Properties", "icon": "aios-computer", "open": "aios-properties.desktop"},
       {"name": "Files", "icon": "aios-folder", "open": "pcmanfm-qt.desktop"},
@@ -31,6 +32,7 @@
     "chat": "aios-chat.desktop"
   },
   "start": {
+    "mode": "menu",
     "label": "Start",
     "logo": "start-logo.png",
     "shortcuts": ["aios-settings.desktop", "pcmanfm-qt.desktop", "qterminal.desktop"]

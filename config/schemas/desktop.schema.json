@@ -109,6 +109,27 @@
    "description": "Icons on the desktop",
    "additionalProperties": false,
    "properties": {
+    "grid": {
+     "type": "object",
+     "description": "One square for each icon, before scaling",
+     "additionalProperties": false,
+     "properties": {
+      "size": {
+       "type": "integer",
+       "minimum": 56,
+       "maximum": 240,
+       "description": "Pixels on each side"
+      },
+      "gap": {
+       "type": "integer",
+       "minimum": 2,
+       "maximum": 64,
+       "description": "Pixels between squares"
+      }
+     },
+     "required": ["size", "gap"],
+     "x-order": ["size", "gap"]
+    },
     "icons": {
      "type": "array",
      "maxItems": 100,
@@ -140,8 +161,8 @@
      }
     }
    },
-   "required": ["icons"],
-   "x-order": ["icons"]
+   "required": ["grid", "icons"],
+   "x-order": ["grid", "icons"]
   },
   "taskbar": {
    "type": "object",
@@ -189,6 +210,10 @@
    "description": "Start button and menu",
    "additionalProperties": false,
    "properties": {
+    "mode": {
+     "enum": ["menu", "metro"],
+     "description": "What the button and the Super key open: the menu, or Metro on the whole display"
+    },
     "label": {
      "type": "string",
      "maxLength": 30,
@@ -211,8 +236,8 @@
      }
     }
    },
-   "required": ["label", "logo", "shortcuts"],
-   "x-order": ["label", "logo", "shortcuts"]
+   "required": ["mode", "label", "logo", "shortcuts"],
+   "x-order": ["mode", "label", "logo", "shortcuts"]
   },
   "clock": {
    "type": "object",

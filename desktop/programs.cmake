@@ -1,6 +1,6 @@
 # The programs of the desktop.
-target_sources(ui PRIVATE ui/calendar.cpp ui/calendar.h ui/telemetry.cpp ui/telemetry.h ui/apps.cpp)
-program(aios-shell shell/main.cpp shell/shell.cpp shell/x11.cpp shell/desktop.cpp shell/taskbar.cpp shell/widgets.cpp shell/metro.cpp)
+target_sources(ui PRIVATE ui/calendar.cpp ui/calendar.h ui/telemetry.cpp ui/telemetry.h ui/compute.cpp ui/compute.h ui/grid.h ui/apps.cpp)
+program(aios-shell shell/main.cpp shell/shell.cpp shell/x11.cpp shell/desktop.cpp shell/taskbar.cpp shell/widgets.cpp shell/tiles.cpp shell/tiles.h shell/metro.cpp)
 target_link_libraries(aios-shell PRIVATE ui PkgConfig::XCB)
 set_source_files_properties(assets/start-logo.png PROPERTIES QT_RESOURCE_ALIAS start-logo.png)
 qt_add_resources(aios-shell shell_files PREFIX /aios FILES assets/start-logo.png)
@@ -47,6 +47,7 @@ if(BUILD_TESTING)
   suite(local)
   suite(relief)
   suite(chat chat/window.cpp chat/window.h)
+  suite(grid shell/tiles.cpp shell/tiles.h shell/widgets.cpp)
   suite(apps apps/devices.cpp apps/facts.cpp shell/widgets.cpp)
 endif()
 

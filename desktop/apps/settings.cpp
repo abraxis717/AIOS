@@ -171,7 +171,9 @@ private:
     void icons() {
         auto *w = new QWidget; auto *l = new QVBoxLayout(w); l->setContentsMargins(4, 0, 4, 0);
         auto *g = new QGroupBox("Icons on the desktop"); auto *in = new QVBoxLayout(g); auto *e = new ListEditor(220);
-        in->addWidget(e); l->addWidget(g); l->addStretch(1);
+        in->addWidget(e); l->addWidget(g);
+        rows(l, "desktop", "desktop.grid", schema_["desktop"]["properties"].toObject()["desktop"].toObject()["properties"].toObject()["grid"].toObject());
+        l->addStretch(1);
         connect(e->add, &QPushButton::clicked, e, [e] {
             QMenu m;
             for (const auto &c : Applications::get().byCategory()) { auto *s = m.addMenu(c.first); for (const auto *a : c.second) { const QJsonObject v{{"name", a->name}, {"icon", a->icon}, {"open", a->id}}; s->addAction(a->name, [e, v] { e->put(v["name"].toString(), v); }); } }
@@ -191,37 +193,47 @@ private:
         auto *bottom = new QHBoxLayout; auto *wide = new QSpinBox, *high = new QSpinBox, *every = new QSpinBox;
         for (auto *s : {wide, high}) s->setRange(1, 6);
         every->setRange(500, 3600000); every->setSingleStep(500); every->setSuffix(" ms");
-        bottom->addWidget(new QLabel("Cells:")); bottom->addWidget(wide); bottom->addWidget(new QLabel("by")); bottom->addWidget(high); bottom->addSpacing(8); bottom->addWidget(new QLabel("Updated every:")); bottom->addWidget(every); bottom->addStretch(1);
-        in->addLayout(top); in->addWidget(e); in->addLayout(bottom); l->addWidget(g);
+        bottom->addWidget(new QLabel("Squares:")); bottom->addWidget(wide); bottom->addWidget(new QLabel("by")); bottom->addWidget(high); bottom->addSpacing(8); bottom->addWidget(new QLabel("Updated every:")); bottom->addWidget(every); bottom->addStretch(1);
+        // A place of its own, from 0 at the upper left; without it, a tile follows the one before.
+        auto *second = new QHBoxLayout; auto *own = new QCheckBox("Place of its own, column"); own->setObjectName("metro-own"); auto *column = new QSpinBox, *line = new QSpinBox; column->setObjectName("metro-column"); line->setObjectName("metro-row");
+        for (auto *s : {column, line}) s->setRange(0, 99);
+        second->addWidget(own); second->addWidget(column); second->addWidget(new QLabel("row")); second->addWidget(line); second->addStretch(1);
+        in->addLayout(top); in->addWidget(e); in->addLayout(bottom); in->addLayout(second); l->addWidget(g);
         auto label = [](const QJsonObject &t) {
             const auto *k = widgetKind(t["widget"].toString()); const QJsonArray s = t["size"].toArray();
-            return (t.contains("widget") ? "Widget: " + QString(k ? k->title : "") : applicationName(t["app"].toString())) + QString("  (%1 by %2)").arg(s[0].toInt()).arg(s[1].toInt());
+            return (t.contains("widget") ? "Widget: " + QString(k ? k->title : "") : applicationName(t["app"].toString())) + QString("  (%1 by %2%3)").arg(s[0].toInt()).arg(s[1].toInt())
+                .arg(t.contains("at") ? QString(", at %1, %2").arg(t["at"][0].toInt()).arg(t["at"][1].toInt()) : QString());
         };
         auto store = [this, e, which] { if (loading_ || which->currentIndex() < 0) return; QJsonObject p = pages_[which->currentIndex()].toObject(); p["tiles"] = e->values(); pages_[which->currentIndex()] = p; };
         auto open = [this, e, which, label] { loading_ = true; e->list->clear(); for (const auto &t : pages_[std::max(0, which->currentIndex())].toObject()["tiles"].toArray()) e->put(label(t.toObject()), t); loading_ = false; e->list->setCurrentRow(0); };
         auto names = [this, which, open](int at) { loading_ = true; which->clear(); for (const auto &p : std::as_const(pages_)) which->addItem(p.toObject()["name"].toString()); which->setCurrentIndex(at); loading_ = false; open(); };
         e->changed = store;
         connect(which, &QComboBox::currentIndexChanged, w, [this, open] { if (!loading_) open(); });
-        connect(e->list, &QListWidget::currentItemChanged, w, [this, wide, high, every](QListWidgetItem *i) {
+        connect(e->list, &QListWidget::currentItemChanged, w, [this, wide, high, every, own, column, line](QListWidgetItem *i) {
             if (!i) return;
             const QJsonObject t = i->data(Qt::UserRole).toJsonValue().toObject(); const QJsonArray s = t["size"].toArray();
             loading_ = true; wide->setValue(s[0].toInt()); high->setValue(s[1].toInt()); every->setEnabled(t.contains("widget"));
             if (const auto *k = widgetKind(t["widget"].toString())) every->setMinimum(k->shortest);
-            every->setValue(t["interval_ms"].toInt()); loading_ = false;
+            every->setValue(t["interval_ms"].toInt());
+            own->setChecked(t.contains("at")); column->setValue(t["at"][0].toInt()); line->setValue(t["at"][1].toInt()); for (auto *s : {column, line}) s->setEnabled(own->isChecked());
+            loading_ = false;
         });
-        auto change = [this, e, wide, high, every, label, store] {
+        auto change = [this, e, wide, high, every, own, column, line, label, store] {
             auto *i = e->list->currentItem();
             if (loading_ || !i) return;
             QJsonObject t = i->data(Qt::UserRole).toJsonValue().toObject();
             t["size"] = QJsonArray{wide->value(), high->value()};
             if (t.contains("widget")) t["interval_ms"] = every->value();
+            for (auto *s : {column, line}) s->setEnabled(own->isChecked());
+            if (own->isChecked()) t["at"] = QJsonArray{column->value(), line->value()}; else t.remove("at");
             i->setData(Qt::UserRole, QVariant::fromValue(QJsonValue(t))); i->setText(label(t)); store();
         };
-        for (auto *s : {wide, high, every}) connect(s, &QSpinBox::valueChanged, w, change);
+        for (auto *s : {wide, high, every, column, line}) connect(s, &QSpinBox::valueChanged, w, change);
+        connect(own, &QCheckBox::toggled, w, change);
         connect(e->add, &QPushButton::clicked, w, [e, label, store] {
             QMenu m; auto *widgets = m.addMenu("Widget"), *apps = m.addMenu("Application");
             auto put = [e, label, store](const QJsonObject &t) { e->put(label(t), t); store(); e->list->setCurrentRow(e->list->count() - 1); };
-            for (const auto &k : widgetKinds()) { const QJsonObject t{{"widget", k.name}, {"size", QJsonArray{2, qstrcmp(k.name, "calendar") ? 1 : 2}}, {"interval_ms", std::max(k.shortest, 2000)}}; widgets->addAction(k.title, [put, t] { put(t); }); }
+            for (const auto &k : widgetKinds()) { const QJsonObject t{{"widget", k.name}, {"size", QJsonArray{usualSize(k).width(), usualSize(k).height()}}, {"interval_ms", std::max(k.shortest, 2000)}}; widgets->addAction(k.title, [put, t] { put(t); }); }
             for (const auto &c : Applications::get().byCategory()) { auto *s = apps->addMenu(c.first); for (const auto *a : c.second) { const QJsonObject t{{"app", a->id}, {"size", QJsonArray{1, 1}}}; s->addAction(a->name, [put, t] { put(t); }); } }
             m.exec(e->add->mapToGlobal(QPoint(0, e->add->height())));
         });
@@ -230,7 +242,10 @@ private:
         connect(less, &QPushButton::clicked, w, [this, which, names] { if (pages_.size() < 2) { note_->setText("One page has to stay."); return; } pages_.removeAt(which->currentIndex()); names(0); });
         remember("metro", "pages", [this] { return QJsonValue(pages_); }, [this, names](const QJsonValue &v) { pages_ = v.toArray(); names(0); });
         auto *g2 = new QGroupBox("Launcher"); auto *f = new QFormLayout(g2); l->addWidget(g2);
-        f->addRow("Mode:", control("metro", "mode", schema_["metro"]["properties"].toObject()["mode"].toObject()));
+        for (const char *k : {"display", "columns"}) {
+            const QJsonObject o = schema_["metro"]["properties"].toObject()[k].toObject(); auto *c = control("metro", k, o);
+            c->setObjectName(QString("metro.") + k); c->setToolTip(o["description"].toString()); c->setAccessibleDescription(o["description"].toString()); f->addRow(words(k) + ":", c);
+        }
         rows(l, "metro", "tile", schema_["metro"]["properties"].toObject()["tile"].toObject());
         l->addStretch(1);
         page("metro", "Metro", w);
@@ -328,7 +343,7 @@ private:
         for (const auto &f : fields_) {
             const QJsonValue v = f.get();
             if (v == at(value_[f.domain].value, f.key)) continue;
-            if (!layers.contains(f.domain)) { QJsonObject o; QString e; if (!Config::read(Config::path(f.domain, Config::User), &o, &e)) { note_->setText(e + ". Reset or repair it first."); return false; } layers[f.domain] = o; }
+            if (!layers.contains(f.domain)) { QJsonObject o; QString e; if (!Config::readLayer(f.domain, Config::path(f.domain, Config::User), &o, &e)) { note_->setText(e + ". Reset or repair it first."); return false; } layers[f.domain] = o; }
             QJsonObject one{{f.key.section('.', -1), v}};
             for (QString k = f.key; k.contains('.');) { k = k.section('.', 0, -2); one = QJsonObject{{k.section('.', -1), one}}; }
             layers[f.domain] = overlay(layers[f.domain], one);

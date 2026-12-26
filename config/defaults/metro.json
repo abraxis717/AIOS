@@ -1,8 +1,9 @@
 {
   "$schema": "../schemas/metro.schema.json",
-  "format": 1,
-  "mode": "panel",
-  "tile": {"width": 92, "height": 64, "gap": 6},
+  "format": 2,
+  "display": "pointer",
+  "columns": 8,
+  "tile": {"size": 112, "gap": 8, "adapt": true},
   "pages": [
     {
       "name": "Main",
@@ -11,14 +12,21 @@
         {"app": "pcmanfm-qt.desktop", "size": [1, 1]},
         {"app": "qterminal.desktop", "size": [1, 1]},
         {"widget": "calendar", "size": [2, 2], "interval_ms": 60000},
-        {"app": "aios-chat.desktop", "size": [2, 1]},
+        {"widget": "devices", "size": [2, 2], "interval_ms": 2000},
+        {"app": "aios-chat.desktop", "size": [1, 1]},
         {"app": "aios-properties.desktop", "size": [1, 1]},
-        {"app": "aios-settings.desktop", "size": [1, 1]}
+        {"app": "aios-settings.desktop", "size": [1, 1]},
+        {"app": "featherpad.desktop", "size": [1, 1]},
+        {"widget": "cpu", "size": [2, 1], "interval_ms": 2000},
+        {"widget": "memory", "size": [2, 1], "interval_ms": 2000},
+        {"app": "pavucontrol-qt.desktop", "size": [1, 1]},
+        {"app": "aios-network.desktop", "size": [1, 1]}
       ]
     },
     {
       "name": "System",
       "tiles": [
+        {"widget": "devices", "size": [2, 2], "interval_ms": 2000},
         {"widget": "cpu", "size": [2, 1], "interval_ms": 2000},
         {"widget": "memory", "size": [2, 1], "interval_ms": 2000},
         {"widget": "entitlement", "size": [2, 1], "interval_ms": 2000},

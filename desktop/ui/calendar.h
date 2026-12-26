@@ -3,7 +3,8 @@
 #include "surface.h"
 #include <QDate>
 namespace aios {
-void paintMonth(QPainter &, const QRect &, const QDate &month, const QDate &today, bool title);
+// pixels: at most, for the letters; 0: as the theme has them.
+void paintMonth(QPainter &, const QRect &, const QDate &month, const QDate &today, bool title, int pixels = 0);
 class Calendar : public Surface {
     Q_OBJECT
 public:

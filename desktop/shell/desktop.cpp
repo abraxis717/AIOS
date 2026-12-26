@@ -1,5 +1,7 @@
 #include "desktop.h"
+#include "../config/config.h"
 #include "../ui/apps.h"
+#include "../ui/grid.h"
 #include "../ui/icons.h"
 #include "x11.h"
 #include <QContextMenuEvent>
@@ -32,7 +34,8 @@ void DesktopIcons::deselect() {
     for (auto *i : all) { i->setAutoExclusive(false); i->setChecked(false); i->setAutoExclusive(true); }
     setFocus();                              // not to nobody: the next activation would choose the first icon
 }
-Desktop::Desktop(const QJsonObject &config, int taskbarHeight) : bottom_(taskbarHeight), background_(X11::get().sheet("Desktop", Theme::current().desktop)),
+Desktop::Desktop(const QJsonObject &config, int taskbarHeight) : bottom_(taskbarHeight),
+    side_(at(config, "desktop.grid.size").toInt()), gap_(at(config, "desktop.grid.gap").toInt()), background_(X11::get().sheet("Desktop", Theme::current().desktop)),
     frame_(QWindow::fromWinId(background_)), icons_(std::make_unique<DesktopIcons>()) {
     for (const auto &v : config["desktop"].toObject()["icons"].toArray()) {
         const QJsonObject o = v.toObject();
@@ -40,7 +43,7 @@ Desktop::Desktop(const QJsonObject &config, int taskbarHeight) : bottom_(taskbar
         if (!Applications::get().find(id)) continue;     // not installed
         auto *i = new DesktopIcon(o["name"].toString(), icons_.get(), Relief::Flat);
         i->setStacked(true); i->setCheckable(true); i->setAutoExclusive(true);
-        i->setIcon(aios::icon(o["icon"].toString())); i->setIconSize(QSize(32, 32));
+        i->setIcon(aios::icon(o["icon"].toString())); i->setIconSize(QSize(side_ * 46 / 100 / 16 * 16, side_ * 46 / 100 / 16 * 16));
         i->setObjectName("icon:" + id); i->setFocusPolicy(Qt::StrongFocus);
         connect(i, &DesktopIcon::opened, this, [this, id] { emit launch(id); });
         icons_->all << i;
@@ -69,9 +72,11 @@ QRect Desktop::geometry() const { return qApp->primaryScreen()->virtualGeometry(
 void Desktop::place() {
     X11::get().cover(background_);
     const QRect g = qApp->primaryScreen()->geometry().translated(-geometry().topLeft());
-    const int w = 96, h = 64, gap = 8, rows = std::max(1, (g.height() - bottom_ - gap) / (h + gap)), n = int(icons_->all.size());
-    for (int i = 0; i < n; i++) icons_->all[i]->setGeometry(gap + i / rows * (w + gap), gap + i % rows * (h + gap), w, h);
+    // One square each, column after column.
+    const Squares s = Squares::crisp(side_, gap_, qApp->primaryScreen()->devicePixelRatio());
+    const int rows = std::max(1, s.fit(g.height() - bottom_ - 2 * s.gap)), n = int(icons_->all.size());
+    for (int i = 0; i < n; i++) icons_->all[i]->setGeometry(s.at({i / rows, i % rows, 1, 1}).translated(s.gap, s.gap));
     // From the very corner, with the margin inside: Qt takes a distance from the parent for
     // the frame of a window, and would place every dialog of the shell by it.
-    icons_->setGeometry(g.left(), g.top(), n ? gap + (n - 1) / rows * (w + gap) + w : 1, n ? std::min(n, rows) * (h + gap) : 1);
+    icons_->setGeometry(g.left(), g.top(), n ? s.gap + s.span((n - 1) / rows + 1) : 1, n ? s.gap + s.span(std::min(n, rows)) : 1);
 }

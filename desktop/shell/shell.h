@@ -21,7 +21,10 @@ public:
     void showNotice();                       // left for this session by whoever started it
 private:
     void build();
+    void start();                            // what Start does: the menu or Metro, as configured
     void startMenu();
+    void startChoice(const QPoint &);
+    void chooseStart(const QString &mode);
     void desktopMenu(const QPoint &);
     void launch(const QString &entry);
     void session(const QString &what);

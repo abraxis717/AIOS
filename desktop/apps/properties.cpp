@@ -125,7 +125,7 @@ private:
         const auto &s = Telemetry::get().last();
         if (s.valid) {
             const double used = double(s.memoryTotal - s.memoryAvailable);
-            cpu_->setValue(int(s.cpu * 1000)); cpuText_->setText(QString("%1 % busy").arg(s.cpu * 100, 0, 'f', 1));
+            if (s.cpu >= 0) { cpu_->setValue(int(s.cpu * 1000)); cpuText_->setText(QString("%1 % busy").arg(s.cpu * 100, 0, 'f', 1)); }
             memory_->setValue(int(used / double(s.memoryTotal) * 1000)); memoryText_->setText(sizeText(used) + " of " + sizeText(double(s.memoryTotal)));
         }
         if (tabs_->tabText(tabs_->currentIndex()) == "Resources") for (const auto &[k, v] : facts::resources()) if (system_.contains(k)) system_[k]->setText(v);

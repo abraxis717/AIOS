@@ -1,58 +1,22 @@
-// The tile launcher. Its tiles and pages are the user's metro.json; every change made
-// here is a checked, atomic replacement of that file.
+// The tile launcher: a surface of its own over one whole display, while it is open.
+// Its tiles and pages are the user's metro.json; every change made here is a checked,
+// atomic replacement of that file.
 #pragma once
-#include "../ui/surface.h"
-#include "widgets.h"
+#include "tiles.h"
 #include <QElapsedTimer>
-#include <QJsonArray>
-#include <QJsonObject>
+#include <QPointer>
+#include <QScreen>
 #include <QTimer>
+#include <functional>
 class QLineEdit;
+class QScrollArea;
 class QStackedWidget;
-class QBoxLayout;
-class Tile;
 
-class TileArea : public QWidget {
-    Q_OBJECT
-public:
-    TileArea(const QJsonObject &config, int page, QWidget *parent);
-    QJsonArray tiles() const;
-    QList<Tile *> list() const { return tiles_; }
-    void arrange();
-    int heightFor(int width) const;
-    void moveTile(Tile *, qsizetype to);
-    void focusNear(Tile *, int dx, int dy);
-signals:
-    void changed();
-    void launch(const QString &entry);
-    void menuFor(Tile *, const QPoint &);
-protected:
-    void resizeEvent(QResizeEvent *) override { arrange(); }
-    bool eventFilter(QObject *, QEvent *) override;
-private:
-    QList<QRect> flow(int width, int *rows) const;
-    int cellWidth_, cellHeight_, gap_;
-    QList<Tile *> tiles_;
-    Tile *dragged_ = nullptr; QPoint grip_; bool moving_ = false;
-};
-class Tile : public aios::ReliefButton {
-    Q_OBJECT
-public:
-    Tile(const QJsonObject &, QWidget *parent);
-    QJsonObject value;                       // as in the configuration
-    const WidgetKind *kind = nullptr;
-    QString service = "not configured";
-    int interval = 0; qint64 due = 0;
-    QSize cells() const;
-    QString opens() const;
-protected:
-    void paintContent(QPainter &, const QRect &) override;
-};
 class Metro : public QWidget {
     Q_OBJECT
 public:
     Metro();
-    void configure(const QJsonObject &metroConfig);
+    void configure(const QJsonObject &metroConfig, const QIcon &mark);
     void open(const QString &page = {}, bool search = false);
     bool isOpen() const { return isVisible(); }
 signals:
@@ -61,25 +25,35 @@ signals:
     void closed();
     void failed(const QString &);
     void configureRequested();
+    void startMenuRequested();
 protected:
     void keyPressEvent(QKeyEvent *) override;
     void hideEvent(QHideEvent *) override;
     void showEvent(QShowEvent *) override;
     bool event(QEvent *) override;
+    void paintEvent(QPaintEvent *) override;
 private:
+    QScreen *display() const;
+    void fit();
     void build();
     void choose(int page);
     void fillApplications(const QString &category);
     void find(const QString &words);
     void tileMenu(Tile *, const QPoint &);
+    void pageMenu(const QPoint &);
     void applicationMenu(const QString &id, const QPoint &);
     void save();
     void restore();
     void tick();
     void askService(Tile *);
+    void drop();
+    QScrollArea *scroll(TileArea *);
     QWidget *results(const QList<QString> &ids, const QString &none);
-    QJsonObject config_;
-    aios::Surface *frame_ = nullptr;
+    void change(int page, const std::function<void(QJsonArray &)> &);
+    QJsonObject config_; QIcon mark_;
+    QPointer<QScreen> screen_;
+    aios::Squares grid_; int columns_ = 1;
+    QWidget *frame_ = nullptr;
     QLineEdit *search_ = nullptr;
     QStackedWidget *stack_ = nullptr;
     QList<TileArea *> pages_;

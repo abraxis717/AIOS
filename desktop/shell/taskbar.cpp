@@ -5,8 +5,6 @@
 #include "x11.h"
 #include <QContextMenuEvent>
 #include <QDateTime>
-#include <QDir>
-#include <QFile>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -15,13 +13,6 @@
 #include <QScreen>
 using namespace aios;
 
-QString findLogo(const QString &name) {
-    if (name.startsWith('/')) return name;
-    const QString home = qEnvironmentVariable("XDG_DATA_HOME", QDir::homePath() + "/.local/share");
-    for (const QString &d : {home + "/aios/", qEnvironmentVariable("AIOS_DATA_DIR", "/usr/share/aios") + "/desktop/"})
-        if (!name.isEmpty() && QFile::exists(d + name)) return d + name;
-    return ":/aios/start-logo.png";
-}
 QString Clock::format(const QJsonObject &c) {
     if (!c["format"].toString().isEmpty()) return c["format"].toString();
     const bool twelve = c["hours"].toInt() == 12;
@@ -60,8 +51,7 @@ Taskbar::Taskbar(const QJsonObject &config) : config_(config["taskbar"].toObject
             const QJsonObject s = config["start"].toObject();
             start_ = new ReliefButton(s["label"].toString());
             start_->setObjectName("start"); start_->setBold(true); start_->setAccessibleName("Start");
-            start_->setIcon(crispIcon(findLogo(s["logo"].toString()), small)); start_->setIconSize(QSize(small, small));
-            if (start_->icon().isNull()) start_->setIcon(crispIcon(":/aios/start-logo.png", small));
+            start_->setIcon(markIcon(s["logo"].toString(), small)); start_->setIconSize(QSize(small, small));
             start_->setCheckable(true);      // recessed while its menu or Metro is open
             connect(start_, &QAbstractButton::pressed, this, &Taskbar::startRequested);
             start_->setFixedHeight(side);

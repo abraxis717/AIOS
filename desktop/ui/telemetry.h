@@ -12,7 +12,7 @@ class Telemetry : public QObject {
 public:
     struct Sample {
         bool valid = false;
-        double cpu = 0;                      // busy share of all processors, 0 to 1
+        double cpu = -1;                     // busy share of all processors, 0 to 1; less: not known yet
         quint64 memoryTotal = 0, memoryAvailable = 0;
         QList<QJsonObject> instances;        // snapshots of runtimes that serve diagnostics
     };

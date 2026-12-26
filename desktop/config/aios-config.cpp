@@ -68,7 +68,7 @@ int main(int argc, char **argv) {
             if (a.size() == 2) {
                 QJsonObject o;
                 if (!QFile::exists(a[1])) p << a[1] + ": no such file";
-                else if (!Config::read(a[1], &o, &error)) p << error;
+                else if (!Config::readLayer(d, a[1], &o, &error)) p << error;
                 else p = Config::check(d, o);
             } else {
                 const auto l = Config::load(d);

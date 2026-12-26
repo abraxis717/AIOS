@@ -16,7 +16,7 @@ root=/build/stage/desktop${soak:+-soak}
 # Two small programs that only the test needs: one takes pictures, one is a window.
 cmake -S /aios/desktop -B "/build/desktop-helpers${soak:+-soak}" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON >/dev/null
 cmake --build "/build/desktop-helpers${soak:+-soak}" --target grab window >/dev/null
-new_root "$root" base python xorg-server-xvfb xorg-xprop xorg-xwininfo xdotool xterm qt6-base
+new_root "$root" base python xorg-server-xvfb xorg-server xf86-video-dummy xorg-xrandr xorg-xprop xorg-xwininfo xdotool xterm qt6-base
 trap 'leave_root "$root"' EXIT
 enter_root "$root"
 packages=(); for name in aios-runtime aios-tools aios-python aios-fvwm3 aios-desktop; do

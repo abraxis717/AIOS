@@ -34,7 +34,7 @@ void Telemetry::measure() {
         quint64 all = 0;
         for (int i = 1; i < std::min<int>(v.size(), 9); i++) all += v[i].toULongLong();
         const quint64 busy = v.size() > 5 ? all - v[4].toULongLong() - v[5].toULongLong() : 0;
-        next_.cpu = all_ && all > all_ ? std::clamp(double(busy - busy_) / double(all - all_), 0.0, 1.0) : last_.cpu;
+        next_.cpu = all_ && all > all_ ? std::clamp(double(busy - busy_) / double(all - all_), 0.0, 1.0) : last_.cpu;      // two readings make a share
         busy_ = busy; all_ = all;
     }
     if (memory.open(QIODevice::ReadOnly))

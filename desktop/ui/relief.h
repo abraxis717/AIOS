@@ -22,7 +22,7 @@ struct Theme {
     static Theme from(const QJsonObject &desktopConfig);
     static Theme &current();                 // from the configuration in force; may be assigned
     QPalette palette() const;
-    QFont font(bool bold = false) const;
+    QFont font(bool bold = false, int size = 0) const;     // size: pixels; 0: the configured ones
     QFont fixedFont() const;
 };
 

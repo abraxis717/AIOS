@@ -6,8 +6,8 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     const QStringList a = app.arguments().mid(1);
     if (a.isEmpty() || a[0].startsWith('-')) {
-        QTextStream(stderr) << "usage: aios-shellctl start | metro [PAGE] | search | show-desktop | terminal | reload |\n"
-                               "                     state | help WINDOW | logout\n";
+        QTextStream(stderr) << "usage: aios-shellctl start | menu | metro [PAGE] | search | show-desktop | terminal |\n"
+                               "                     reload | state | help WINDOW | logout\n";
         return 2;
     }
     QString answer;

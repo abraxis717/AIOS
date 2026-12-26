@@ -1,4 +1,5 @@
 #include "icons.h"
+#include <QDir>
 #include <QFile>
 #include <QHash>
 #include <QIconEngine>
@@ -115,5 +116,13 @@ QIcon crispIcon(const QString &file, int size) {
         r.addPixmap(p);
     }
     return r;
+}
+QIcon markIcon(const QString &name, int size) {
+    const QString home = qEnvironmentVariable("XDG_DATA_HOME", QDir::homePath() + "/.local/share"), shipped = ":/aios/start-logo.png";
+    QString file = name.startsWith('/') ? name : QString();
+    if (file.isEmpty() && !name.isEmpty()) for (const QString &d : {home + "/aios/", qEnvironmentVariable("AIOS_DATA_DIR", "/usr/share/aios") + "/desktop/"})
+        if (QFile::exists(d + name)) { file = d + name; break; }
+    const QIcon i = crispIcon(file.isEmpty() ? shipped : file, size);
+    return i.isNull() ? crispIcon(shipped, size) : i;
 }
 }

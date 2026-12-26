@@ -51,7 +51,7 @@ int main(int argc, char **argv) {
             std::function<void(const QJsonObject &, const QString &)> walk = [&](const QJsonObject &o, const QString &path) {
                 for (auto it = o.begin(); it != o.end(); ++it) {
                     const QString p = path.isEmpty() ? it.key() : path + "." + it.key();
-                    if (p == "format" || p == "$schema" || p == "mode" || p == "pages" || p == "desktop") continue;     // the last three have controls of their own
+                    if (p == "format" || p == "$schema" || p == "pages" || p == "desktop.icons") continue;     // the last two have controls of their own
                     if (it->isObject() && !it->toObject().isEmpty()) walk(it->toObject(), p); else if (!s.findChild<QWidget *>(d + "." + p)) check(false, qPrintable(d + "." + p + " has no control"), __FILE__, __LINE__); else checks++;
                 }
             };

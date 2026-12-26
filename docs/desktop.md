@@ -28,8 +28,9 @@ instances serve ([runtime-configuration.md](runtime-configuration.md)).
 
 | | |
 |---|---|
-| Super or Ctrl+Esc | Start menu |
-| Ctrl+Alt+M, Ctrl+Alt+D, Ctrl+Alt+T | Metro, show desktop, terminal |
+| Super or Ctrl+Esc | what Start opens: the menu, or Metro if you chose so |
+| Ctrl+Alt+S, Ctrl+Alt+M | the Start menu, Metro |
+| Ctrl+Alt+D, Ctrl+Alt+T | show desktop, terminal |
 | Alt+Tab, Alt+F4 | next window, close |
 | Alt+Space, Alt+F7 to F10 | window menu; move, size, minimize, maximize |
 
@@ -63,9 +64,11 @@ Useful values, all in `desktop.json`; the schemas in `/usr/share/aios/schemas` d
 | `theme.scale` | 1 to 4 for everything; from the next session |
 | `taskbar.height`, `taskbar.order` | parts from left to right: `start` `quick` `tasks` `tray` `clock` `chat` |
 | `taskbar.quick_launch`, `start.shortcuts` | desktop entries |
+| `start.mode` | what Start opens: `menu` or `metro` ([metro.md](metro.md#what-start-opens)) |
 | `start.label`, `start.logo` | |
 | `clock.hours`, `.seconds`, `.date`, `.format` | 12 or 24; `format` replaces them, for example `ddd HH:mm` |
 | `desktop.icons` | name, icon, and what it opens |
+| `desktop.grid` | side of the square of an icon, and the gap between two |
 
 **The Start logo** is an ordinary PNG file, any size, with transparency. It is scaled without
 smoothing. No program has to be rebuilt:
