@@ -263,7 +263,7 @@ class Machine:
         self.check(s('ss -tlnH') == '', 'nothing listens on the network: ' + s('ss -tlnH'))
         self.check(bool(self.until(lambda: s('nmcli -t -f STATE general').startswith('connected'), 60)) and s('ip -4 -br addr show scope global').find('10.0.2.') > 0, 'wired network has an address')
         self.check(s('id aios').startswith('uid=1000(aios)') and s('runuser -u aios -- sudo -n id -u') == '0' and s('getent shadow aios').split(':')[1].startswith('!'), 'user aios, without a password, may use sudo')
-        self.check(s('ls /usr/lib/libaios-*.so* 2>/dev/null; lsmod | grep -i ^nvidia; true') == '', 'no adapter and no proprietary driver: processors only')
+        self.check(s('ls /usr/lib/libaios-*.so* 2>/dev/null; lsmod | grep -E "^nvidia(_uvm|_drm|_modeset|_peermem)? "; true') == '', 'no adapter and no proprietary driver: processors only')
         doctor = s('aiosctl doctor', user=True)
         self.check(self.code == 0 and 'works here' in doctor, 'aiosctl doctor')
         self.check(s('aiosctl version') == 'aiosctl %s\nlibaios %s, ABI 1' % (version, version), 'aiosctl version')
@@ -580,8 +580,7 @@ def desktop_bios():
     if m.desktop():
         # Metro by the setting, a click on Start, and the keyboard; and the menu, which stays.
         surface = lambda name: next((s['at'] for s in (m.state() or {}).get('surfaces', []) if s['name'] == name), None)
-        m.sh('aios-config set desktop start.mode metro', user=True)
-        time.sleep(2)
+        m.sh('aios-config set desktop start.mode metro && aios-config reload', user=True)
         m.press('taskbar', 'start')
         m.check(bool(m.until(lambda: surface('metro'), 30)) and surface('metro') == [0, 0, *m.size], f"Start opens Metro over the whole display: {surface('metro')} of {m.size}")
         time.sleep(3)

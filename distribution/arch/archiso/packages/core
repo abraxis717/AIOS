@@ -14,6 +14,7 @@ mkinitcpio-archiso
 syslinux
 sudo
 # Firmware for network, Bluetooth and storage
+linux-firmware-amd
 linux-firmware-atheros
 linux-firmware-broadcom
 linux-firmware-intel

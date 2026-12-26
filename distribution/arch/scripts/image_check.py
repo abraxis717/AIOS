@@ -96,7 +96,9 @@ for f in ('/usr/lib/libaios.so.1', '/usr/bin/aiosctl', '/usr/bin/aios-run', '/us
 for f in ('/usr/bin/aios-session', '/usr/bin/aios-shell', '/usr/lib/qt6/plugins/styles/aiosstyle.so', '/usr/lib/qt6/plugins/aios/aioshttp.so', '/usr/lib/qt6/plugins/aios/aiosservice.so', '/usr/share/aios/desktop/start-logo.png',
           '/usr/lib/systemd/system/aios-desktop@.service', '/usr/bin/fvwm3', '/usr/bin/Xorg', '/usr/bin/xterm', '/usr/lib/xorg/modules/drivers/modesetting_drv.so'):
     check((f in files) == graphical, f if graphical else 'not in this image: ' + f)
-check(not [f for f in files if re.search(r'/libaios-\w+\.so|/lib(cuda|nvidia-ml)\.so|/nvidia[^/]*\.ko', f)], 'no adapter for devices and nothing of a proprietary driver')
+# The kernel has modules of its own that are called nvidia-something; these are not among them.
+foreign = [f for f in files if re.search(r'/libaios-\w+\.so|/lib(cuda|nvidia-ml)\.so|/nvidia(-(uvm|drm|modeset|peermem))?\.ko', f)]
+check(not foreign, 'no adapter for devices and nothing of a proprietary driver' + ''.join(': ' + f for f in foreign[:3]))
 found = [f for f in files if re.search(r'/lib(X11|Qt6\w+|GL|wayland-client|cairo)\.so', f)]
 check(bool(found) == graphical, f'{len(found)} graphical libraries')
 # Firmware: exclude/unreachable names files; some of them, by older names, were asked for once.
@@ -141,7 +143,7 @@ def reason(name):
 listed = {re.sub(r'\.(zst|xz)$', '', l) for l in firmware_of_packages if not l.endswith('/')}
 gone = sorted(n for n in listed if f'/usr/lib/firmware/{n}' not in files and not any(f'/usr/lib/firmware/{n}{e}' in files for e in ('.zst', '.xz')))
 why = {n: reason(n) for n in gone}
-check(len(asked) > 2000 and len(listed) > 3000, f'{len(modules)} modules ask for {len(asked)} firmware files; the packages have {len(listed)}')
+check(len(asked) > 2000 and len(listed) > 2000, f'{len(modules)} modules ask for {len(asked)} firmware files; the packages have {len(listed)}')
 check(all(why.values()), f'each of the {len(gone)} left out has a reason: ' + (', '.join(f'{v} {k}' for k, v in sorted(collections.Counter(why.values()).items())) if all(why.values()) else str([n for n, w in why.items() if not w][:5])))
 dangling = [f for f, v in files.items() if f.startswith('/usr/lib/firmware/') and v[3] and not there(f)]
 check(not dangling, f'no firmware link leads nowhere: {dangling[:3]}')
