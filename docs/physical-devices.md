@@ -32,6 +32,7 @@ aios-device-qualify --backend vulkan --memory 16M | tee vulkan-16M.txt
 | Lines | |
 |---|---|
 | `BUDGET_*` | memory is granted up to the budget, refused beyond, and returned |
+| `CHARGED_TO_THE_COMPUTER_BYTES`, `COUNTED_ONCE` | memory that device and computer share is in one budget, not in two |
 | `DEVICE_AVAILABLE_BYTES_*` | what the driver reports as free, before and with the budget in use |
 | `COPY_*`, `COPIES_IDENTICAL` | contents there and back; median, 95th and 99th percentile of the time |
 | `EVERY_END_TOLD_ONCE`, `SMALL_*` | a thousand small operations, sixteen at once; the cost of submitting |
@@ -41,22 +42,100 @@ aios-device-qualify --backend vulkan --memory 16M | tee vulkan-16M.txt
 
 `COMPUTE=NOT_TESTED` with a reason means that the copies worked but the kernel could not be made.
 
-## Which devices are of interest
+## Procedures
 
-| | Why |
+Every one of them is **`NOT_TESTED`** until somebody has run it on that hardware. The budgets are upper limits: beyond
+`--memory` nothing is allocated on the device, and the copies take at most half as much of the host, never more than 512 MiB.
+None needs a full computer, a file, a partition, swap or a restart.
+
+| Computer | Procedure |
 |---|---|
-| NVIDIA RTX PRO 4000 Blackwell, 24 GB | large memory; run with `16M`, `4G` and `16G` |
-| NVIDIA RTX 2080 SUPER (Turing), 8 GB | less memory, older generation; run with `16M` and `4G` |
-| Both in one computer | one run each, then both at the same time in two terminals |
-| Any of them through Vulkan | the same hardware, another adapter |
-| Intel or AMD graphics on Linux through Vulkan | unified memory |
-| Intel Mac with Iris Plus 645, through Metal | unified memory, small budget |
+| Arch Linux, processors only | [A](#a-processors-only) |
+| Manjaro, or another system close to Arch | [B](#b-manjaro-and-others-close-to-arch), then what fits |
+| NVIDIA RTX PRO 4000 Blackwell, 24 GB | [C](#c-one-nvidia-device) with `16M`, `4G`, `16G` |
+| NVIDIA RTX 2080 SUPER (Turing), 8 GB | [C](#c-one-nvidia-device) with `16M`, `4G` |
+| Both of them, or any two | [D](#d-two-devices-at-once) |
+| Any device with a Vulkan driver | [E](#e-vulkan-and-integrated-graphics) |
+| Intel or AMD graphics that share the memory of the computer | [E](#e-vulkan-and-integrated-graphics) and [F](#f-memory-that-is-shared-counted-once) |
+| Mac with Metal, for example Iris Plus 645 | [metal.md](metal.md#qualifying-it-on-a-mac), with `--memory 16M`, then [F](#f-memory-that-is-shared-counted-once) |
 
-Two devices at once:
+### A. Processors only
+
+No adapter is installed. The first command looks at the computer, the second runs the runtime for a minute within fixed limits:
 
 ```bash
-aios-device-qualify --backend cuda --device 0 --memory 1G > cuda-0.txt & aios-device-qualify --backend cuda --device 1 --memory 256M > cuda-1.txt; wait
+aiosctl doctor && aiosctl devices; aiosctl topology
 ```
+
+```bash
+aios-qualify --soak short
+```
+
+Expected: `RUNTIME_SOAK=PASS`, and in `aios-device-qualify --backend cuda` `RESULT=NOT_TESTED` with the reason that there is no
+driver: a missing adapter or driver is an answer, not an error.
+
+### B. Manjaro, and others close to Arch
+
+The packages are built against the C library of Arch at that day; Manjaro may have an older one. So build it there, without
+root and without installing anything:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 2 && ctest --test-dir build --output-on-failure
+```
+
+```bash
+./build/aios-device-qualify --backend "$PWD/build/libaios-cuda.so.1" --memory 16M
+```
+
+The Vulkan adapter is built if `vulkan-headers` is installed. Say `cat /etc/os-release` and `ldd --version | head -1` with the result.
+
+### C. One NVIDIA device
+
+Close programs that use much of its memory. Then once for each budget:
+
+```bash
+aios-device-qualify --backend cuda --device 0 --memory 4G | tee cuda-0-4G.txt
+```
+
+`nvidia-smi` must show, a second later, that nothing of it is left.
+
+### D. Two devices at once
+
+One run each first, so that a difference can be told from a mistake. Then both together:
+
+```bash
+aios-device-qualify --backend cuda --device 0 --memory 1G > both-0.txt & aios-device-qualify --backend cuda --device 1 --memory 256M > both-1.txt; wait
+```
+
+Both have to say `RESULT=PASS`: each has a queue, a budget and an end of its own. Compare the times with those of the single runs.
+
+### E. Vulkan, and integrated graphics
+
+```bash
+aios-device-qualify --backend vulkan --memory 256M | tee vulkan.txt
+```
+
+`EVIDENCE=PHYSICAL_DEVICE` is required; with `SOFTWARE_DRIVER` nothing about hardware has been shown. On NVIDIA the same device
+can be compared through both adapters.
+
+### F. Memory that is shared, counted once
+
+For graphics without memory of its own the output says `UNIFIED_MEMORY=yes`, and with the budget in use
+`CHARGED_TO_THE_COMPUTER_BYTES` is that budget: once, not a second time for the device. For a card with memory of its own both
+say the opposite, `no` and 0. `COUNTED_ONCE=PASS` compares it.
+
+```bash
+aios-device-qualify --backend vulkan --memory 1G | grep -E '^(UNIFIED_MEMORY|CHARGED|COUNTED|BUDGET|DEVICE_AVAILABLE)'
+```
+
+### What each run contains
+
+| Asked for | Lines |
+|---|---|
+| Pressure and contraction | `CONTRACTION_AND_RECOVERY`: the runtime is told that the device is short, admits nothing, lets what runs end, and goes on. The device is not brought into real need |
+| Explicit transfers | `COPY_*`, `COPIES_IDENTICAL` |
+| Life of a completion | `EVERY_END_TOLD_ONCE`, `OPERATION_CONSERVATION` |
+| Budget and accounting | `BUDGET_*`, `MEMORY_CONSERVATION` |
 
 ## What stays untested
 

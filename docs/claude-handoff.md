@@ -34,6 +34,10 @@ it again without a new reason. S9 made the boundary to independent applications 
 (`docs/external-integration.md`, with the audit in `docs/integration-audit.md`): state and end of a
 context, listeners, one runtime for several parts of a process, and a protocol for other processes. No real
 application has been connected yet; Elpis would be one, on its own side of that boundary.
+S10 added devices of any kind behind one contract (`docs/heterogeneous-architecture.md`,
+`docs/devices.md`): the FMS entitles each by its own evidence, the pool runs what they need, and adapters
+for CUDA, Vulkan and Metal are libraries of their own. None of them has met hardware
+(`docs/device-qualification.md`). The desktop got a grid of squares and a launcher over the whole display.
 Status in `docs/qualification.md`.
 
 ## SEND BACK

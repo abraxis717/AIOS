@@ -140,7 +140,7 @@ they are one budget.
 | S10D | domains, allocations, budgets, reclamation, transfers | `src/core/device_memory.c` |
 | S10E | queues, operations, fences, observer; requests that end elsewhere | `src/core/device_queue.c`, `AIOS_TASK_EXTERNAL` in `aios/pool.h` |
 | S10F | entitlement per device, coupling with the host | `src/core/device_policy.c`, `aios/fms.h` |
-| S10G, H, I | adapters for CUDA, Vulkan and Metal, each a library of its own | `src/adapters` |
+| S10G, H, I | adapters for CUDA, Vulkan and Metal, each a library of its own | `src/backends` |
 | S10J, K | the same through requests; C, Rust, Python; a fixture | `examples`, `bindings`, `qualification/devices` |
 
 Everything new is exported as `AIOS_1.3`. Nothing that exists changes its layout,

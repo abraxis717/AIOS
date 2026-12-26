@@ -32,7 +32,7 @@ repository is touched.
 On an Arch system, from the directory with the packages:
 
 ```sh
-sudo pacman -U aios-runtime-0.9.0-1-x86_64.pkg.tar.zst aios-tools-0.9.0-1-x86_64.pkg.tar.zst
+sudo pacman -U aios-runtime-0.10.0-1-x86_64.pkg.tar.zst aios-tools-0.10.0-1-x86_64.pkg.tar.zst
 aiosctl doctor
 sudo pacman -Rs aios-tools aios-runtime
 ```
@@ -42,10 +42,29 @@ start yourself with `aios-session-start` from a text console, or choose in a dis
 manager. `aios-live-profile` and `aios-live-desktop` are only of use in a live image and
 stay inactive on an installed system. [deployment.md](deployment.md#packages) lists them all.
 
+## Devices
+
+The runtime works on processors alone. For devices there is a package each, on a computer whose
+driver is installed and works; installing a driver is yours to do, as Arch documents it:
+
+| Package | For | Needs at run time |
+|---|---|---|
+| `aios-cuda` | NVIDIA devices | the driver's `libcuda.so.1` and `libnvidia-ml.so.1` (`nvidia-utils`) |
+| `aios-vulkan` | devices with a Vulkan driver | `vulkan-icd-loader` and the driver (`vulkan-intel`, `vulkan-radeon`, `nvidia-utils`) |
+
+```sh
+sudo pacman -U aios-cuda-0.10.0-1-x86_64.pkg.tar.zst
+aios-device-qualify --backend cuda --memory 16M
+```
+
+Neither contains or depends on a proprietary package. Without a driver a program is told so and
+goes on with processors. No image contains them. [physical-devices.md](physical-devices.md) is how
+to find out whether a device really works.
+
 ## Use the library
 
 ```cmake
-find_package(AIOS 0.7 REQUIRED)
+find_package(AIOS 0.10 REQUIRED)
 target_link_libraries(program PRIVATE AIOS::aios)   # or AIOS::aios_static
 ```
 
@@ -55,8 +74,8 @@ the same in Rust, [`examples/python_consumer`](../examples/python_consumer/main.
 Python. [abi-contracts.md](abi-contracts.md) says what every caller may rely on.
 
 `libaios.so.1` exports the functions declared in `include/aios` and nothing else,
-under the version nodes `AIOS_1` and `AIOS_1.1`, which never change, and `AIOS_1.2` for what 0.9.0
-added. The first number is `AIOS_ABI_VERSION`. A library with a
+under the version nodes `AIOS_1`, `AIOS_1.1` and `AIOS_1.2`, which never change, and `AIOS_1.3` for
+what 0.10.0 added. The first number is `AIOS_ABI_VERSION`. A library with a
 larger second or third number runs programs built against a smaller one.
 
 ## License

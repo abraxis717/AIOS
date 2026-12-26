@@ -338,6 +338,47 @@ nothing is granted ([profiles](profiles.md)), and seven of these tests fail afte
 | Darwin | No Mac; [local procedure](local-qualification.md#darwin-x86_64-is-the-target-arm64-also-works). Local services do not exist there |
 | Memory shared between processes | Deferred: [no measured need](integration-performance.md#another-process) |
 
+## S10: devices, and a desktop of squares
+
+What was missing for devices, and who decides what, is in [heterogeneous-architecture.md](heterogeneous-architecture.md), what
+has been shown in [device-qualification.md](device-qualification.md). **No accelerator was available. No adapter has ever run on
+hardware.**
+
+| Stage | Status | Evidence |
+|-------|--------|----------|
+| S10A audit | PASS | [heterogeneous-architecture.md](heterogeneous-architecture.md) |
+| S10B discovery | PASS | `device`: identity, adapters that find nothing or lie, the same device through two of them |
+| S10C processors and nodes | PASS on one node | `topology`: recorded machines with several nodes and classes, this one live; [topology.md](topology.md) |
+| S10D memory domains | PASS | `device`, `device_policy`, `device_faults` |
+| S10E queues, operations, fences | PASS | `device_queue`, `device_stress` |
+| S10F entitlement of devices | PASS | `device_policy`, `external_devices` |
+| S10G CUDA adapter | PASS as far as it goes without a device | `cuda`, `cuda_qualify`, `qualification/cuda_contract.sh`; hardware `NOT_TESTED_NO_DEVICE` |
+| S10H Vulkan adapter | PASS as far as it goes without a device | `vulkan`, `qualification/vulkan_software.sh`; hardware `NOT_TESTED_NO_DEVICE` |
+| S10I Metal adapter | `DEFERRED_LOCAL_HOST` | `metal` with an imitation; never built on a Mac |
+| S10J execution across devices | PASS | `heterogeneous`, `external_devices`, `external_device_matrix` |
+| S10K integration kit | PASS | `example_devices`, `example_no_devices`, `python`, `packages` |
+| S10L squares | PASS | `desktop_grid`, `metro`, `displays` |
+| S10M launcher over the whole display | PASS | `metro`, `start`, `displays`, `two_displays` |
+| S10N surfaces in surfaces | PASS | `desktop_relief` to depth 8, `desktop_grid` |
+| S10O logo | PASS; not cleared for distribution | `desktop_logo`, [logo.md](logo.md) |
+| S10P devices in the desktop | PASS | `desktop_apps`, `devices` in `desktop_session` |
+| S10Q integration | IN PROGRESS | [device-qualification.md](device-qualification.md) |
+| S10R consolidation | IN PROGRESS | packages, images, virtual machines |
+
+Added to the suites of S9:
+
+| Suite | Checks |
+|-------|--------|
+| `device`, `device_queue`, `device_policy`, `device_stress`, `device_faults` | the contracts of [devices.md](devices.md), one behaviour at a time and all at once |
+| `heterogeneous` | chains and independent work across processors and devices, in the pool that exists |
+| `topology` | processors, nodes and classes from recorded machines; placement |
+| `cuda`, `vulkan`, `metal`, `backend_library` | the adapters against imitations, and what happens without them |
+| `external_devices`, `external_device_matrix` | the external fixture with devices; 1 to 1,024 contexts |
+| `metro`, `start`, `displays`, `two_displays`, `devices` of `desktop_session` | squares, both launchers, sizes, scales and places of displays, devices as the desktop shows them |
+
+CI runs processors alone, simulated devices, the CUDA adapter and the Vulkan adapter each as a job of its own besides the whole.
+A dependency that is missing there is reported as `NOT_TESTED`, not as a success and not as a fault of the adapter.
+
 ## Coverage
 
 | Requirement | Suites |
@@ -404,4 +445,8 @@ host, or runs a model.
 | `qualification/s9_runtime_receipt.json` | The runtime with S9's additions on Ubuntu, full matrix |
 | `qualification/s9_integration_receipt.json` | The external fixture built against the installed library: every stage, latencies, soak |
 | `qualification/s9_environment_receipt.json` | Packages, desktop, both images and virtual machines of S9 |
+| `qualification/s10_runtime_receipt.json` | The runtime with S10's additions on Ubuntu, full matrix |
+| `qualification/s10_integration_receipt.json` | The external fixture with simulated devices: every stage, latencies, soak |
+| `qualification/s10_environment_receipt.json` | Packages, desktop, both images and virtual machines of S10 |
+| `docs/optimization/s10.json` | S9 and S10 compared, runtime and desktop; what the bookkeeping for devices costs |
 | `docs/optimization/measurements.json` | Every figure of the comparison with S7, and the soaks |

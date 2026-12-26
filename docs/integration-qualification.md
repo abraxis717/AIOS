@@ -40,6 +40,8 @@ and in CI. The packages are checked with a fixture that was compiled against the
 | `governance` | The whole life in numbers: admission until it is refused, refused allocation, 4 → 2 → 1 → 0 lanes while callbacks run, retirement and release at zero, recovery without submitting anything again, a listener that hears every change, everything released at the end. Then two runtimes in one process, separate and shared, with the lanes they are granted together |
 | `service` | A second process offers a service. Several peers at once, each with a state of its own over there, a stream with a piece for every step, cancellation, messages that are too long and operations that do not exist, zero entitlement behind the socket and recovery; the process is killed within a call and started again. Peers that break the protocol or do not read are in `tests/test_local_service.c` |
 | `matrix` | 1, 8, 32, 128, 256, 512 and 1,024 contexts with 1, 2, 4 and 8 lanes: throughput, fairness and equality with the reference, in each of the 28 combinations |
+| `devices` | Contexts with memory on two simulated devices, one with memory of its own and one that shares the computer's; the same steps there and on processors; one device taken away while everything else goes on, and given back; a fence; the second device lost with what was on it. Results equal the reference |
+| `device_matrix` | 1 to 1,024 contexts with no, one and two devices: equal to the reference, and the number of threads depends on the devices, never on the contexts ([device-qualification.md](device-qualification.md)) |
 | `latency` | What a call, a submission, a callback, a completion, a contraction, a recovery and a message to another process cost. The figures are in [integration-performance.md](integration-performance.md) |
 | `soak` | One runtime lives on under random use by two threads, while all other stages come and go beside it in rounds. After every round it is brought to a stop: every request has ended and been taken, every reference, block and ticket has been given back, results equal the reference, and memory does not grow |
 
@@ -67,4 +69,4 @@ outstanding; every thread joined.
 
 A real application. Processors with more than four cores: eight lanes were run on four processors, which shows that it is
 correct and says nothing about speed. Physical computers. macOS, where the fixture has not been built; there is no
-local service there. Accelerators.
+local service there. Accelerators: the devices of this fixture are simulated and compute nothing.
