@@ -164,7 +164,10 @@ static void commit(void *commands) {
     c->stage=METAL_PENDING;c->count++;
     while(*at)at=&(*at)->next;
     *at=c;
-    if(!started && !plan.inside){started=1;if(pthread_create(&thread,NULL,finisher,NULL)!=0)abort();}
+    if(!started && !plan.inside){
+        static int asked;if(!asked++ && atexit(mock_metal_stop)!=0)abort();
+        started=1;if(pthread_create(&thread,NULL,finisher,NULL)!=0)abort();
+    }
     if(plan.inside)while(finish()){}
     (void)pthread_cond_broadcast(&change);
     (void)pthread_mutex_unlock(&lock);
