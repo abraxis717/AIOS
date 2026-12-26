@@ -96,6 +96,7 @@ for f in ('/usr/lib/libaios.so.1', '/usr/bin/aiosctl', '/usr/bin/aios-run', '/us
 for f in ('/usr/bin/aios-session', '/usr/bin/aios-shell', '/usr/lib/qt6/plugins/styles/aiosstyle.so', '/usr/lib/qt6/plugins/aios/aioshttp.so', '/usr/lib/qt6/plugins/aios/aiosservice.so', '/usr/share/aios/desktop/start-logo.png',
           '/usr/lib/systemd/system/aios-desktop@.service', '/usr/bin/fvwm3', '/usr/bin/Xorg', '/usr/bin/xterm', '/usr/lib/xorg/modules/drivers/modesetting_drv.so'):
     check((f in files) == graphical, f if graphical else 'not in this image: ' + f)
+check(not [f for f in files if re.search(r'/libaios-\w+\.so|/lib(cuda|nvidia-ml)\.so|/nvidia[^/]*\.ko', f)], 'no adapter for devices and nothing of a proprietary driver')
 found = [f for f in files if re.search(r'/lib(X11|Qt6\w+|GL|wayland-client|cairo)\.so', f)]
 check(bool(found) == graphical, f'{len(found)} graphical libraries')
 # Firmware: exclude/unreachable names files; some of them, by older names, were asked for once.
