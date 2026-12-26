@@ -122,5 +122,26 @@ within 5 %, 125 differ by less than this machine can tell.
 | First callback after a recovery, p50 | 23,600 | 23,110 | 0.96–1.02 |
 | Processor time of an open, idle pool | 0.15 ‰ | 0.16 ‰ | 0.85–1.13 |
 
-An interval that includes 1 establishes no difference; one that reaches 1.13 does not exclude one of 13 % either.
+An interval that includes 1 establishes no difference; one that reaches 1.13 does not exclude one of 13 % either. Every figure:
+[s10.json](optimization/s10.json).
 
+
+### The desktop
+
+Both desktops as packages, in turns on a virtual display of 1024 × 768, six times each (`desktop/tests/footprint.py`), medians:
+
+| | S9 | S10 | |
+|---|---:|---:|---|
+| Start | 167 ms | 167 ms | |
+| Memory of the session at rest, PSS | 70.2 MiB | 70.2 MiB | of that the shell 27.0 and 27.0 |
+| Processor time at rest | none seen | none seen | in 4 s |
+| Application opened | 96 ms | 96 ms | |
+| Metro opened | 13.0 ms | 16.9 ms | S9 opened a panel with 7 tiles, S10 fills the display with 13 |
+| Metro closed | 5.2 ms | 5.6 ms | |
+| Memory of the session with Metro open | 72.3 MiB | 74.3 MiB | |
+| Configuration read again | 3.5 ms | 2.7 ms | 300 times, twice; see below |
+
+This comparison found that reading the configuration again had become slower, 4.4 ms: what had been checked was checked once more
+for every file that does not exist. It is not any more.
+Opened and closed 160 times, Metro left about 3 KiB behind each time: Qt kept a picture of the logo for every window that had ever
+shown it. The shell now empties that store when it gives Metro back, and its memory levels off as that of S9 does.
