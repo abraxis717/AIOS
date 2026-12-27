@@ -1,0 +1,6 @@
+{"schema": "aios-inventory", "version": 1, "fingerprint": "0000000000000000", "recorded": false, "changing": false, "truncated": [], "nodes": [
+{"id": 0, "kind": "machine", "key": "machine", "facts": {"machine.architecture": {"state": "reported", "value": "x86_64", "source": "test", "scope": "hardware"}, "os.name": {"state": "reported", "value": "linux", "source": "test", "scope": "hardware"}, "machine.virtual": {"state": "reported", "value": 1, "source": "test", "scope": "hardware"}, "pci.functions": {"state": "reported", "value": 1, "source": "test", "scope": "hardware"}}},
+{"id": 1, "in": 0, "kind": "pci-root", "key": "pci0000:00", "facts": {}},
+{"id": 2, "in": 1, "kind": "pci-function", "key": "0000:00:05.0", "facts": {"pci.vendor": {"state": "reported", "value": 6900, "source": "test", "scope": "hardware"}, "pci.device": {"state": "reported", "value": 4176, "source": "test", "scope": "hardware"}, "pci.class": {"state": "reported", "value": 196608, "source": "test", "scope": "hardware"}}},
+{"id": 3, "in": 2, "kind": "gpu", "key": "0000:00:05.0", "facts": {"gpu.driver": {"state": "reported", "value": "virtio_gpu", "source": "test", "scope": "hardware"}, "gpu.nature": {"state": "reported", "value": "hardware", "source": "test", "scope": "hardware"}}}
+], "relations": []}
