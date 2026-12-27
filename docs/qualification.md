@@ -535,6 +535,17 @@ that is shipped has changed for it; `r9r_environment_receipt.json` has each caus
 | Programs in processes of their own | `workload*`, `link`, `process*`; [R9](#r9-programs-in-processes-of-their-own) |
 | Other processes | `local_service`, `external_service`, `example_local_service`, `service` of the desktop |
 
+## R10: the machine as a graph, and an image for one machine
+
+| Part | Status | Shown by |
+|------|--------|----------|
+| R10A graph, limits, format | PASS | `inventory`, `abi`, `abi_exports`, valgrind and sanitizers |
+| R10B Linux | PASS on one virtual machine and on made-up trees; **no GPU of Intel, AMD or NVIDIA was read** | `inventory`, a comparison with `lscpu` and `/sys` |
+| R10C macOS | what is made of answers: PASS; **the collector never ran** | `darwin_inventory`, compiled against stubs |
+| R10D which device for what | PASS on made-up machines and two virtual cards; reliability `NOT_RUN` | `inventory`, `desktop_uefi`, `desktop_bios` |
+| R10E image and bundle | PASS for a virtio and an Intel plan; the one with server firmware does not fit a stick and is refused | `target_plan`, three images, two bundles |
+| R10F at the start | PASS in QEMU: `MATCH`, `PORTABLE`, `DIFFERS` | `qemu_test.py`, a bundle started from a disk image |
+
 `runtime_timing` keeps callback time (`callback_ns`) apart from the runtime's own.
 `dispatch_queued` is the whole cost between two callbacks on a busy lane;
 `dispatch_from_idle` and `recovery_first_run` include the operating system waking
@@ -572,5 +583,6 @@ host, or runs a model.
 | `qualification/r9r_runtime_receipt.json` | The same matrix after the corrections for GitHub |
 | `qualification/r9r_workloads_receipt.json` | Managed workloads again, with the same source |
 | `qualification/r9r_environment_receipt.json` | What failed on GitHub and why; packages, desktop, ABI, both runs there |
+| `qualification/r10_environment_receipt.json` | The inventory, images and bundles for one machine, what three boots said, and what is not shown |
 | `docs/optimization/s10.json` | S9 and S10 compared, runtime and desktop; what the bookkeeping for devices costs |
 | `docs/optimization/measurements.json` | Every figure of the comparison with S7, and the soaks |

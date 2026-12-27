@@ -69,6 +69,8 @@ Next: `process_contained` on a computer with systemd, then the first live run of
 | Start | `aios-inventory.service`, `aiosctl reconcile` |
 | Never | a unit inside a GPU as a target because it has a name; a zero for unknown; the builder for the target; a package name from anywhere but the policy; a plan taken at its word; the card node opened by a scan |
 
+Boot the image after any change of the unit: three faults of it showed only there. The live suites fail while an image is built beside them.
+
 Open: no Intel, AMD or NVIDIA device and no Mac has been read; every answer of a driver in the tests is made up or
 random. First on hardware: `aiosctl inventory --json` on a computer with i915, compared with
 `/sys/kernel/debug/dri/*/i915_sseu_status`; then the commands for a Mac in `docs/inventory.md`.
