@@ -512,7 +512,9 @@ static void test_cycles(void) {
     printf("300 scans: heap %zu bytes before, %zu while one is held, %zu after; counted peak %llu; descriptors %u and %u; no children\n",before,during,after,(unsigned long long)peak,fds,descriptors());
     CHECK(descriptors()==fds && after<=before+256 && waitpid(-1,NULL,WNOHANG)==-1 && errno==ECHILD);
     /* And this system itself, whatever it is. */
-    aios_inventory *g;CHECK(aios_inventory_create(NULL,&g)==AIOS_OK && !info(g).recorded && count(g,AIOS_UNIT_PROCESSOR)>0);end(g);
+    aios_inventory *g;CHECK(aios_inventory_create(NULL,&g)==AIOS_OK && !info(g).recorded);
+    /* In a root for building packages there may be no /sys. */
+    CHECK((count(g,AIOS_UNIT_PROCESSOR)>0)==(access("/sys/devices/system/cpu/online",R_OK)==0));end(g);
 }
 int main(void) {
     CHECK(mkdtemp(root));

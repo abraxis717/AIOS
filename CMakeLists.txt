@@ -55,6 +55,7 @@ add_library(aios_host_normalize STATIC
   src/platform/common/host_math.c
   src/platform/linux/linux_parse.c
   src/platform/darwin/darwin_normalize.c
+  src/platform/darwin/darwin_graph.c
   src/platform/common/inventory.c
   src/platform/common/inventory_gpu.c
   src/platform/common/inventory_graphics.c
@@ -83,7 +84,8 @@ int main(void){return DRM_IOCTL_I915_QUERY==0 || DRM_IOCTL_XE_DEVICE_QUERY==0 ||
     set_source_files_properties(src/platform/linux/linux_drm.c PROPERTIES COMPILE_DEFINITIONS AIOS_NATIVE_DRM=1)
   endif()
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-  set(AIOS_HOST_SOURCE src/platform/darwin/darwin_host.c src/platform/darwin/darwin_topology.c)
+  set(AIOS_HOST_SOURCE src/platform/darwin/darwin_host.c src/platform/darwin/darwin_topology.c
+    src/platform/darwin/darwin_inventory.c)
 endif()
 if(AIOS_HOST_SOURCE)
   add_library(aios_host STATIC ${AIOS_HOST_SOURCE} src/platform/common/host_source.c src/platform/common/topology.c)
@@ -91,6 +93,7 @@ if(AIOS_HOST_SOURCE)
   target_compile_options(aios_host PRIVATE ${AIOS_WARNINGS})
   if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     target_compile_definitions(aios_host PRIVATE _DARWIN_C_SOURCE)
+    target_link_libraries(aios_host PUBLIC "-framework IOKit" "-framework CoreFoundation")
   endif()
 endif()
 
@@ -175,6 +178,7 @@ if(BUILD_TESTING)
   set_tests_properties(timing runtime_timing memory_timing async_timing exchange_timing unified PROPERTIES RUN_SERIAL ON)
   aios_add_test(adapters aios_core)
   target_link_libraries(test_adapters PRIVATE aios_host_normalize)
+  aios_add_test(darwin_inventory aios_host_normalize)
   target_include_directories(test_adapters PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   if(AIOS_HOST_SOURCE)
     aios_add_test(host_smoke aios_host)
@@ -187,10 +191,23 @@ if(BUILD_TESTING)
     target_link_libraries(aios_example_services PRIVATE aios_host)
     target_compile_options(aios_example_services PRIVATE ${AIOS_WARNINGS})
     add_test(NAME example_services COMMAND aios_example_services)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+      # What takes the inventory of a Mac, for a builder elsewhere (docs/inventory.md).
+      add_executable(aios_example_inventory examples/external/inventory.c)
+      target_link_libraries(aios_example_inventory PRIVATE aios_host)
+      target_compile_options(aios_example_inventory PRIVATE ${AIOS_WARNINGS})
+      add_test(NAME example_inventory COMMAND aios_example_inventory)
+    endif()
   endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     aios_add_test(host_linux aios_host)
     aios_add_test(topology aios_host tests/support/test_rig.c)
+    # The Mac's part is read by this compiler against declarations of its own, and not run.
+    add_library(darwin_inventory_syntax OBJECT src/platform/darwin/darwin_inventory.c)
+    target_include_directories(darwin_inventory_syntax PRIVATE include)
+    target_include_directories(darwin_inventory_syntax SYSTEM PRIVATE tests/mocks/darwin_stub)
+    target_compile_definitions(darwin_inventory_syntax PRIVATE _GNU_SOURCE)
+    target_compile_options(darwin_inventory_syntax PRIVATE ${AIOS_WARNINGS})
     aios_add_test(inventory aios_host)
     target_compile_definitions(test_inventory PRIVATE AIOS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     aios_add_test(live_contraction aios_host)
