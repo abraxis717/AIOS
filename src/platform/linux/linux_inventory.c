@@ -99,8 +99,22 @@ void scan_number(scan *s,uint32_t node,const char *fact,const char *unit,const c
     else if(scan_whole(s->text,&value)!=0)aios_graph_missing(s->g,node,fact,AIOS_FACT_CONTRADICTORY,source,scope,"it is not a number");
     else aios_graph_number(s->g,node,fact,value,unit,source,scope);
 }
-static _Thread_local const char *order_of;
-static int by_name(const void *a,const void *b){return strcmp(order_of+*(const uint32_t*)a,order_of+*(const uint32_t*)b);}
+/* Heapsort: qsort can not be told where the names are, and a variable of the thread for it
+   would make the library depend on the loader. */
+static void sift(const char *names,uint32_t *at,uint32_t from,uint32_t count) {
+    for(uint32_t child;(child=2*from+1)<count;from=child) {
+        if(child+1<count && strcmp(names+at[child],names+at[child+1])<0)++child;
+        if(strcmp(names+at[from],names+at[child])>=0)return;
+        const uint32_t held=at[from];at[from]=at[child];at[child]=held;
+    }
+}
+static void sort_names(const char *names,uint32_t *at,uint32_t count) {
+    for(uint32_t i=count/2;i>0;--i)sift(names,at,i-1,count);
+    for(uint32_t end=count;end>1;--end) {
+        const uint32_t held=at[0];at[0]=at[end-1];at[end-1]=held;
+        sift(names,at,0,end-1);
+    }
+}
 listing scan_list(scan *s,const char *path) {
     listing l={.state=FILE_GOT};
     DIR *d=opendir(path);
@@ -126,7 +140,7 @@ listing scan_list(scan *s,const char *path) {
         memcpy(l.names+used,e->d_name,n);l.at[l.count++]=(uint32_t)used;used+=n;
     }
     (void)closedir(d);opened(s,-1);
-    if(l.count){order_of=l.names;qsort(l.at,l.count,sizeof(*l.at),by_name);}
+    sort_names(l.names,l.at,l.count);
     if(l.state==FILE_CUT)aios_graph_cut(s->g);
     return l;
 }
