@@ -174,11 +174,16 @@ Before there is a process: the control group is made, `memory.max`, `memory.swap
 and **read back**; pipes are made. Then `clone3` creates the process inside that group
 (`CLONE_INTO_CGROUP`). It waits at a gate until the parent has seen it there, alone. Only then it
 goes on: session of its own, death with its supervisor, umask 077, directory `/`, its descriptors
-where it wants them and no others, limits for core files (1 byte, so that there is none, and
-`systemd-coredump` is not called either, which a limit of 0 does not achieve), written files (0 unless
+where it wants them and no others, limits for core files (see below), written files (0 unless
 asked for) and descriptors, `no_new_privs`, all signals as at the start, `execve` with exactly the arguments
 and the environment that were given. There is no shell and no `PATH`. From the copy to `execve` there are only
 system calls: whatever lock another thread held when the copy was made cannot matter.
+
+**No core file.** The limit is 1 byte, soft and hard. That is less than any core file, and the one value
+with which the kernel does not call a program for cores either (`systemd-coredump`): with 0 it does.
+A limit that is lower already is never raised. So where the supervisor itself may have 0 at most, as
+under `sudo`, the program gets 0: there is no core file, but where the system hands cores to a program
+that program is told of a crash, and what it keeps is its own decision.
 
 At the end `cgroup.kill` reaches every process in the group, also those that have left the
 session. `clear` answers `AIOS_OK` only when the first process has been collected, the group is

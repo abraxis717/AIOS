@@ -199,6 +199,8 @@ if(BUILD_TESTING)
     target_compile_options(without_clone3 PRIVATE ${AIOS_WARNINGS})
     add_test(NAME process_without_clone3 COMMAND without_clone3 $<TARGET_FILE:test_process>)
     set_tests_properties(process_without_clone3 PROPERTIES SKIP_RETURN_CODE 77)
+    # As under sudo, which allows no core file at all: a limit that is lower already must stay.
+    add_test(NAME process_without_core COMMAND sh -c "ulimit -c 0 && exec \"$0\"" $<TARGET_FILE:test_process>)
     # The same for a virtual machine that has nothing else (qualification/workloads): make workload-vm.
     add_custom_target(workload_vm_programs)
     function(aios_vm_program name)

@@ -9,6 +9,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -119,7 +120,14 @@ static void test_surroundings(void) {
     for(int i=0;i<6;i++)for(int k=0;k<i;k++)CHECK(ino[i]!=ino[k]);
     snprintf(line,sizeof(line),"\npid=%ld sid=%ld uid=%ld euid=%ld umask=077\n",pid,pid,(long)getuid(),(long)geteuid());
     CHECK(has(text,line) && has(text,"NoNewPrivs:\t1\n") && has(text,"Threads:\t1\n") && has(text,"SigIgn:\t0000000000000000\n"));
-    CHECK(has(text,"CapAmb:\t0000000000000000\n") && has(text,"\nblocked=0\n") && has(text,"limit core=1\nlimit file=0\nlimit descriptors=100\n"));
+    CHECK(has(text,"CapAmb:\t0000000000000000\n") && has(text,"\nblocked=0\n"));
+    /* One byte, so that neither a file nor a program of the system gets a core. Where this process may
+       have less itself (sudo starts everything with 0) it stays at that, and nobody can raise it again. */
+    struct rlimit mine;CHECK(getrlimit(RLIMIT_CORE,&mine)==0);
+    const unsigned core=mine.rlim_max<1?0:1;
+    printf("COUNTERS process core_limit_inherited=%lld given=%u\n",(long long)mine.rlim_max,core);
+    snprintf(line,sizeof(line),"limit core=%u of %u\nlimit file=0 of 0\nlimit descriptors=100 of 100\n",core,core);
+    CHECK(has(text,line));
     CHECK(has(text,"\ndies_with=9\ncwd=/\n") && guest_said(&r,h,1)[0]==0);
     CHECK(aios_workload_retire(T,h)==AIOS_OK);
     close(leak[0]);close(57);close(300);
@@ -127,7 +135,7 @@ static void test_surroundings(void) {
     l=*guest_launch("report",NULL,2);l.address_bytes=512*MIB;l.flags=AIOS_LAUNCH_OUTLIVES_THREAD;
     CHECK(guest_start(&r,&w,&l,&h)==AIOS_OK);guest_until(&r,h,AIOS_WORKLOAD_ENDED);
     text=guest_said(&r,h,0);
-    CHECK(has(text,"\nfd 3 fifo read ino=") && has(text,"\nfd 6 fifo write ino=") && has(text,"limit address=536870912\n") && has(text,"dies_with=0\n"));
+    CHECK(has(text,"\nfd 3 fifo read ino=") && has(text,"\nfd 6 fifo write ino=") && has(text,"limit address=536870912 of 536870912\n") && has(text,"dies_with=0\n"));
     CHECK(!strstr(text,"env [") && aios_workload_retire(T,h)==AIOS_OK);
 }
 static aios_workload_snapshot life(const char *what,const char *number,uint32_t stop,uint64_t ready_ns,uint64_t grace,int escalate) {
@@ -344,9 +352,11 @@ static void test_neighbours(void) {
     MUST(aios_workload_step(T,both[1],NULL)==AIOS_OK && guest_look(&r,both[1]).state==AIOS_WORKLOAD_RUNNING);
     CHECK(aios_workload_drain(T,both[1],5*SECOND,0)==AIOS_OK && guest_over(&r,both[1]).cause==AIOS_CAUSE_COMPLETED);
 }
-/* Seen from outside: when this program is killed, nothing that it has started stays. */
+/* Seen from outside: when this program is killed, nothing that it has started stays. What loses its
+   parent comes to this process, not to the first one of the system: that of a container may collect
+   nothing, and here it is seen what ended them. */
 static void test_orphans(void) {
-    int p[2];CHECK(pipe(p)==0);
+    int p[2];CHECK(pipe(p)==0 && children()==0 && prctl(PR_SET_CHILD_SUBREAPER,1,0,0,0)==0);
     pid_t me=fork();
     MUST(me>=0);
     if(me==0) {
@@ -364,7 +374,12 @@ static void test_orphans(void) {
     close(p[1]);
     pid_t made[2];CHECK(read(p[0],made,sizeof(made))==(ssize_t)sizeof(made) && kill(made[0],0)==0 && kill(made[1],0)==0);
     CHECK(kill(me,SIGKILL)==0 && waitpid(me,NULL,0)==me);
-    for(int i=0;i<2;i++)AWAIT(kill(made[i],0)!=0 && errno==ESRCH);
+    for(int i=0;i<2;i++) {
+        int status=0;pid_t got;
+        AWAIT((got=waitpid(made[i],&status,WNOHANG))!=0);
+        CHECK(got==made[i] && WIFSIGNALED(status) && WTERMSIG(status)==SIGKILL && kill(made[i],0)!=0 && errno==ESRCH);
+    }
+    CHECK(waitpid(-1,NULL,WNOHANG)==-1 && errno==ECHILD && prctl(PR_SET_CHILD_SUBREAPER,0,0,0,0)==0);
     close(p[0]);
 }
 int main(void) {

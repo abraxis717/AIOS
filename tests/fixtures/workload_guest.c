@@ -100,7 +100,7 @@ static void report(int argc,char **argv) {
     int any=0;for(int s=1;s<32;s++)any+=sigismember(&blocked,s)==1;
     printf("blocked=%d\n",any);
     static const struct {const char *name;int what;} limits[]={{"core",RLIMIT_CORE},{"file",RLIMIT_FSIZE},{"descriptors",RLIMIT_NOFILE},{"address",RLIMIT_AS}};
-    for(int i=0;i<4;i++){getrlimit((__rlimit_resource_t)limits[i].what,&r);printf("limit %s=%llu\n",limits[i].name,(unsigned long long)r.rlim_cur);}
+    for(int i=0;i<4;i++){getrlimit((__rlimit_resource_t)limits[i].what,&r);printf("limit %s=%llu of %llu\n",limits[i].name,(unsigned long long)r.rlim_cur,(unsigned long long)r.rlim_max);}
     int death=0;prctl(PR_GET_PDEATHSIG,&death);printf("dies_with=%d\n",death);
     printf("cwd=%s\n",getcwd(path,sizeof(path)));
     printf("cgroup=%s",text_of("/proc/self/cgroup",text,sizeof(text)));
