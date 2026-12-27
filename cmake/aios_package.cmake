@@ -103,6 +103,13 @@ if(BUILD_TESTING)
   add_test(NAME example_local_service COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/example_service.sh
     $<TARGET_FILE:aios_example_service> $<TARGET_FILE:aios_example_client> $<TARGET_FILE:aiosctl>)
   set_tests_properties(example_local_service PROPERTIES TIMEOUT 300)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(aios_example_supervise examples/external/supervise.c)
+    target_link_libraries(aios_example_supervise PRIVATE aios_shared)
+    target_compile_options(aios_example_supervise PRIVATE ${AIOS_WARNINGS})
+    add_test(NAME example_supervise COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/example_supervise.sh
+      $<TARGET_FILE:aios_example_supervise> $<TARGET_FILE:workload_guest> $<TARGET_FILE:aiosctl>)
+  endif()
   # The external fixture: here against the library just built, by itself against an
   # installed one (qualification/external/CMakeLists.txt).
   set(AIOS_FIXTURE qualification/external)

@@ -105,4 +105,20 @@ QList<Compute> compute(const Telemetry::Sample &s) {
     r[0] = here;
     return r;
 }
+QList<QPair<QString, QString>> supervised(const QJsonObject &instance) {
+    QList<QPair<QString, QString>> r;
+    const QJsonObject all = instance["workloads"].toObject();
+    if (all.isEmpty()) return r;
+    r << qMakePair("Supervised programs", number(all, "count") + " of " + number(all, "capacity") + " places, " + bytes(all, "reserved_bytes") + " reserved; " + number(all, "failed") + " of " + number(all, "starts") + " have failed");
+    for (const auto &v : all["list"].toArray()) {
+        const QJsonObject w = v.toObject();
+        const QString state = w["state"].toString(), cause = w["cause"].toString();
+        QString text = state + (w["frozen"].toInt() ? ", frozen" : "") + (cause == "none" ? "" : " (" + cause + ")");
+        // Without a process there is nothing to measure; with one, what nobody measured is not zero.
+        if (state == "starting" || state == "running" || state == "draining" || state == "stopping")
+            text += "; memory " + (w["current_bytes"].isDouble() ? bytes(w, "current_bytes") : unknown) + (w["ceiling_bytes"].isDouble() ? " of " + bytes(w, "ceiling_bytes") : QString(", no limit enforced"));
+        r << qMakePair("  " + w["name"].toString(), text);
+    }
+    return r;
+}
 }

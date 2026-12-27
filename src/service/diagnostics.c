@@ -57,13 +57,20 @@ static void quoted(text *t,const char *key,const char *value,size_t most) {
     }
     add(t,"\"");
 }
-/* Most that are listed. */
+/* Most that are listed, of devices and of workloads. */
 #define SHOWN 12
 /* At most, in characters: one device with four domains, every number at its longest, and
    what comes after the devices. Fewer are listed rather than none; count has them all. */
 #define ONE_DEVICE 1600
 #define REST 800
-static int devices(text *out,aios_authority *authority,uint64_t clock_ns) {
+#define ONE_WORKLOAD 1300
+/* What devices leave free for workloads: room for a few of them, if there are any. */
+static size_t room_for(aios_workloads *w) {
+    aios_workloads_stats s;
+    if(!w || aios_workloads_get_stats(w,&s)!=AIOS_OK)return 0;
+    return 600+ONE_WORKLOAD*(size_t)(s.registered<4?s.registered:4);
+}
+static int devices(text *out,aios_authority *authority,uint64_t clock_ns,size_t rest) {
     static const char *const classes[]={"unknown","cpu","discrete","integrated","virtual","simulated"};
     static const char *const kinds[]={"unknown","host","device","unified","pinned"};
     static const char *const states[]={"unknown","available","unavailable","gone"};
@@ -79,7 +86,7 @@ static int devices(text *out,aios_authority *authority,uint64_t clock_ns) {
         U("count",n);U("queues",s.queues);U("allocations",s.allocations);U("outstanding",s.outstanding);
         U("submitted",s.submitted);U("completed",s.completed);U("failed",s.failed);U("lost",s.lost);
         add(&t,",\"list\":[");
-        for(uint32_t i=0,shown=0;i<n && i<SHOWN && t.left>ONE_DEVICE+REST;i++) {
+        for(uint32_t i=0,shown=0;i<n && i<SHOWN && t.left>ONE_DEVICE+REST+rest;i++) {
             aios_device_info info;aios_device_status now;
             if(aios_device_describe(d,id[i],&info)!=AIOS_OK || aios_device_get_status(d,id[i],&now)!=AIOS_OK)continue;
             add(&t,"%s{",shown++?",":"");
@@ -114,6 +121,61 @@ static int devices(text *out,aios_authority *authority,uint64_t clock_ns) {
     aios_devices_leave(authority);
     *out=t;
     return rc;
+}
+
+/* Numbers that the system could not give are null, never zero. */
+#define KNOWN(bit,name,value) do{if(q.known&(bit))U(name,value);else add(&t,"%s\"%s\":null",sep,name),sep=",";}while(0)
+static int workloads(text *out,aios_workloads *w) {
+    static const char *const states[]={"none","registered","admitted","starting","running","draining","stopping","clearing","ended","failed"};
+    static const char *const causes[]={"none","completed","stopped","terminated","exit code","signal","memory","not started","not ready","overdue","unknown"};
+    static const char *const charges[]={"none","held","pending","returned"};
+    static const char *const links[]={"open","closed","hung up","truncated","bad length","short write","too slow","failed"};
+    text t=*out;const char *sep=",";
+    if(!w){ABSENT("workloads");*out=t;return AIOS_OK;}
+    aios_workload id[SHOWN];uint32_t n=0;aios_workloads_stats s;
+    int rc=aios_workloads_list(w,id,SHOWN,&n);
+    if(rc==AIOS_OK)rc=aios_workloads_get_stats(w,&s);
+    if(rc!=AIOS_OK)return rc;
+    OPEN("workloads");
+    U("count",n);U("capacity",s.capacity);U("active",s.active);U("reserved_bytes",s.reserved_bytes);U("used_bytes",s.drawn_bytes);
+    U("reclaimed_bytes",s.reclaimed_bytes);U("overhead_bytes",s.overhead_bytes);
+    U("starts",s.starts);U("ended",s.ended);U("failed",s.failed);U("refused",s.refusals);
+    U("requests",s.requests);U("answers",s.answers);U("abandoned",s.abandoned);U("not_dispatched",s.dispatch_refusals);
+    add(&t,",\"list\":[");
+    for(uint32_t i=0,shown=0;i<n && i<SHOWN && t.left>ONE_WORKLOAD+REST;i++) {
+        aios_workload_snapshot q;
+        if(aios_workload_get_snapshot(w,id[i],&q)!=AIOS_OK)continue;       /* retired since */
+        add(&t,"%s{\"name\":\"%s\"",shown++?",":"",q.name);sep=",";
+        U("slot",q.id.slot);U("generation",q.id.generation);
+        add(&t,",\"state\":\"%s\",\"cause\":\"%s\",\"charge\":\"%s\"",NAMED(states,q.state),NAMED(causes,q.cause),NAMED(charges,q.charge));
+        if(q.end==AIOS_END_NONE)ABSENT("code");else add(&t,",\"code\":%d",q.code);
+        KNOWN(AIOS_WORKLOAD_KNOWS_PID,"pid",q.pid);
+        U("may_admit",q.may_admit);U("may_dispatch",q.may_dispatch);U("publication",q.publication);
+        U("reserved_bytes",q.reserved_bytes);U("used_bytes",q.drawn_bytes);U("reclaimed_bytes",q.reclaimed_bytes);
+        KNOWN(AIOS_WORKLOAD_KNOWS_CEILING,"ceiling_bytes",q.ceiling_bytes);
+        KNOWN(AIOS_WORKLOAD_KNOWS_CURRENT,"current_bytes",q.current_bytes);KNOWN(AIOS_WORKLOAD_KNOWS_PEAK,"peak_bytes",q.peak_bytes);
+        KNOWN(AIOS_WORKLOAD_KNOWS_CACHED,"cached_bytes",q.cached_bytes);KNOWN(AIOS_WORKLOAD_KNOWS_RESIDENT,"resident_bytes",q.resident_bytes);
+        KNOWN(AIOS_WORKLOAD_KNOWS_DECLARED,"declared_bytes",q.declared_bytes);KNOWN(AIOS_WORKLOAD_KNOWS_TASKS,"tasks",q.tasks);
+        if(q.measured_ns)U("measured_age_ms",(q.now_ns-q.measured_ns)/1000000);else ABSENT("measured_age_ms");
+        U("in_state_ms",(q.now_ns-q.since_ns)/1000000);
+        U("memory_kills",q.memory_kills);U("frozen",q.frozen);U("overdue",q.overdue);U("outstanding",q.outstanding);
+        uint64_t sent=0,received=0,later=0,expired=0;
+        add(&t,",\"links\":[");
+        for(uint32_t k=0;k<q.links;k++) {
+            const aios_workload_link_status *l=&q.link[k];
+            add(&t,"%s\"%s\"",k?",":"",NAMED(links,l->condition));
+            sent+=l->sent;received+=l->received;later+=l->later;expired+=l->expired;
+        }
+        add(&t,"]");
+        U("sent",sent);U("received",received);U("delayed",later);U("expired",expired);
+        U("output_bytes",q.output_bytes[0]+q.output_bytes[1]);U("dropped_bytes",q.dropped_bytes[0]+q.dropped_bytes[1]);
+        U("dropped_lines",q.dropped_lines[0]+q.dropped_lines[1]);
+        add(&t,"}");
+    }
+    add(&t,"]");
+    CLOSE();
+    *out=t;
+    return AIOS_OK;
 }
 
 int aios_diagnostics_snapshot(aios_diagnostics *d,char *buffer,size_t capacity,size_t *length) {
@@ -220,7 +282,11 @@ int aios_diagnostics_snapshot(aios_diagnostics *d,char *buffer,size_t capacity,s
         U("memory_bound",w.bound);
         CLOSE();
     } else ABSENT("placement");
-    if(devices(&t,c->authority,now)!=AIOS_OK)return AIOS_INTERNAL;
+    aios_workloads *others=aios_workloads_visit(c->authority);
+    rc=devices(&t,c->authority,now,room_for(others));
+    if(rc==AIOS_OK)rc=workloads(&t,others);
+    if(others)aios_workloads_leave(c->authority);
+    if(rc!=AIOS_OK)return AIOS_INTERNAL;
     aios_control_stats g;
     if(c->control && aios_control_get_stats(c->control,&g)==AIOS_OK) {
         OPEN("control");

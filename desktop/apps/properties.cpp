@@ -182,7 +182,7 @@ private:
         attached_->setText("Attached to " + names[std::max(0, choice_->currentIndex())] + ", library " + i["version"].toString());
         auto n = [&](const char *k) { return QString::number(at(i, k).toDouble(), 'f', 0); };
         auto z = [&](const char *k) { return sizeText(at(i, k).toDouble()); };
-        const facts::Pairs p{
+        facts::Pairs p{
             {"Running for", QString("%1 s").arg(i["uptime_ms"].toDouble() / 1000, 0, 'f', 0)},
             {"May do work", at(i, "entitlement.permitted").toInt() ? "yes, " + at(i, "entitlement.reason").toString() : "no, " + at(i, "entitlement.reason").toString()},
             {"Memory pressure seen", at(i, "entitlement.pressure").toString()},
@@ -195,6 +195,7 @@ private:
             {"Shared resources", n("resources.count") + ", " + z("resources.bytes") + ", " + n("resources.references") + " references"},
             {"Messages delivered, waiting", n("messages.delivered") + ", " + n("messages.queued")},
             {"Governor", at(i, "control.phase").toString() + ", " + n("control.cycles") + " cycles"}};
+        p << supervised(i);
         fill(runtime_, p);
     }
     QTabWidget *tabs_; QProgressBar *cpu_, *memory_; QLabel *cpuText_, *memoryText_, *attached_, *note_;

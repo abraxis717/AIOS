@@ -19,4 +19,6 @@ struct Processors {                          // 0: not known
 };
 const Processors &processors();              // read once
 QList<Compute> compute(const Telemetry::Sample &);     // this computer is always the first
+// The programs that one runtime supervises, one row each after a summary. Empty: it has none.
+QList<QPair<QString, QString>> supervised(const QJsonObject &instance);
 }

@@ -32,6 +32,13 @@ static void computing() {
     CHECK(value(r[2], "Load") == "not known" && value(r[2], "Pressure") == "not known" && value(r[2], "Measured") == "never" && value(r[2], "Entitlement") == "none in force" && value(r[2], "Memory is the computer's own") == "not known" && value(r[2], "Shared memory, physical") == "not known" && r[2].used < 0 && r[2].brief[1] == "Memory: not known");
     CHECK(value(r[3], "Measured") == "61 s ago" && value(r[3], "Kind") == "simulated, no hardware" && r[3].brief[0] == "gone, device lost, measured 61 s ago" && value(r[3], "Memory is the computer's own") == "yes" && r[3].used < 0);
     for (const auto &c : r) for (const auto &[k, v] : c.all) CHECK(!k.isEmpty() && !v.isEmpty());
+    // Programs under supervision.
+    CHECK(supervised(s.instances[0]).isEmpty() && supervised(QJsonDocument::fromJson(R"({"workloads":null})").object()).isEmpty());
+    const auto w = supervised(QJsonDocument::fromJson(R"({"workloads":{"count":3,"capacity":8,"reserved_bytes":134217728,"starts":3,"failed":1,"list":[
+        {"name":"one","state":"running","cause":"none","frozen":1,"current_bytes":0,"ceiling_bytes":67108864},{"name":"two","state":"running","cause":"none","frozen":0,"current_bytes":null,"ceiling_bytes":null},
+        {"name":"three","state":"failed","cause":"memory","frozen":0,"current_bytes":null,"ceiling_bytes":null}]}})").object());
+    CHECK(w.size() == 4 && w[0].second == "3 of 8 places, 128.0 MiB reserved; 1 of 3 have failed" && w[1].first == "  one" && w[1].second == "running, frozen; memory 0 B of 64.0 MiB");
+    CHECK(w[2].second == "running; memory not known, no limit enforced" && w[3].second == "failed (memory)");
     const Processors &p = processors(); CHECK(p.logical >= 1 && p.usable > 0 && p.usable <= p.logical);
 }
 int main(int argc, char **argv) {

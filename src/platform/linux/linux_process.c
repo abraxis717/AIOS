@@ -217,7 +217,9 @@ _Noreturn static void new_process(birth *b) {
     }
     for(int i=0;i<HIGH;i++)if(!kept[i])close(i);
     if(syscall(SYS_close_range,(unsigned)HIGH,~0u,CLOSE_RANGE_CLOEXEC)!=0)complain(report,AIOS_LAUNCH_DESCRIPTORS);
-    const struct {int what;uint64_t most;} bounds[]={{RLIMIT_CORE,0},{RLIMIT_FSIZE,l->file_bytes},
+    /* One byte of a core file is too few for one. 0 would not do where the system pipes them to a
+       program of its own (systemd-coredump): then the kernel looks at no limit but this one. */
+    const struct {int what;uint64_t most;} bounds[]={{RLIMIT_CORE,1},{RLIMIT_FSIZE,l->file_bytes},
         {RLIMIT_NOFILE,l->descriptors?l->descriptors:HIGH},{RLIMIT_AS,l->address_bytes?l->address_bytes:RLIM_INFINITY}};
     for(size_t i=0;i<sizeof(bounds)/sizeof(bounds[0]);i++) {
         struct rlimit now,r={bounds[i].most,bounds[i].most};

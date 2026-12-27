@@ -39,6 +39,7 @@ static int usage(FILE *f) {
           "  status [NAME]                which there are, and what they may do\n"
           "  contexts | lanes | memory [NAME]\n"
           "  devices [NAME]               what they have registered, how much may be used of it, how old that is\n"
+          "  workloads [NAME]             programs that they supervise: state, memory, what became of them\n"
           "  snapshot [NAME]              everything, as JSON\n"
           "Local services, offered by your own processes to one another\n"
           "  services                     which there are, and how they are\n"
@@ -191,6 +192,35 @@ static void devices(const json *s) {
         }
     }
 }
+static void workloads(const json *s) {
+    if(!has(s,"workloads")){puts("  no programs supervised");return;}
+    printf("  %-26s %.0f of %.0f places; %.0f started, %.0f ended, %.0f failed\n","Workloads",num(s,"workloads.count"),num(s,"workloads.capacity"),
+           num(s,"workloads.starts"),num(s,"workloads.ended"),num(s,"workloads.failed"));
+    show_size("Reserved for them",num(s,"workloads.reserved_bytes"));show_size("Supervision itself",num(s,"workloads.overhead_bytes"));
+    const json *list=aios_json_path(s,"workloads.list");
+    for(const json *w=list?list->child:NULL;w;w=w->next) {
+        printf("  %s (%.0f.%.0f)\n",str(w,"name"),num(w,"slot"),num(w,"generation"));
+        printf("  %-26s %s%s%s, for %.1f s","  State",str(w,"state"),num(w,"frozen")?", frozen":"",num(w,"overdue")?", overdue":"",num(w,"in_state_ms")/1000);
+        if(has(w,"pid"))printf(", process %.0f",num(w,"pid"));
+        putchar('\n');
+        if(strcmp(str(w,"cause"),"none")) {
+            printf("  %-26s %s","  Over because",str(w,"cause"));
+            if(has(w,"code"))printf(" (%.0f)",num(w,"code"));
+            putchar('\n');
+        }
+        printf("  %-26s admission %s, requests %s\n","  Entitlement now",num(w,"may_admit")?"yes":"no",num(w,"may_dispatch")?"yes":"no");
+        show_size("  Reserved",num(w,"reserved_bytes"));
+        if(num(w,"reclaimed_bytes"))show_size("  Given back",num(w,"reclaimed_bytes"));
+        if(has(w,"ceiling_bytes"))show_size("  Limit enforced",num(w,"ceiling_bytes"));else printf("  %-26s none\n","  Limit enforced");
+        bytes_of(w,"  In use","current_bytes");bytes_of(w,"  Most in use","peak_bytes");
+        if(has(w,"declared_bytes"))show_size("  Says of itself",num(w,"declared_bytes"));
+        printf("  %-26s","  Links");
+        const json *links=aios_json_path(w,"links");
+        for(const json *l=links?links->child:NULL;l;l=l->next)printf(" %s%s",l->text,l->next?",":"");
+        printf("%s; %.0f sent, %.0f received, %.0f without an answer\n",links && links->child?"":" none",num(w,"sent"),num(w,"received"),num(w,"outstanding"));
+        printf("  %-26s %.0f bytes, %.0f of them no longer kept\n","  Messages written",num(w,"output_bytes"),num(w,"dropped_bytes"));
+    }
+}
 static int inspect(const char *what,const char *name) {
     instance found[64];size_t n=find(name,found,64);
     if(!n)return nobody(name);
@@ -202,6 +232,7 @@ static int inspect(const char *what,const char *name) {
         else if(!strcmp(what,"contexts"))contexts(s);
         else if(!strcmp(what,"lanes"))lanes(s);
         else if(!strcmp(what,"devices"))devices(s);
+        else if(!strcmp(what,"workloads"))workloads(s);
         else memory(s);
         aios_json_free(found[i].state);
     }
@@ -596,6 +627,7 @@ int main(int n,char **a) {
     if(!strcmp(c,"processors") && !name)return processors();
     if(!strcmp(c,"resources"))return resources(name);
     if(!strcmp(c,"snapshot"))return snapshot(name);
-    if(!strcmp(c,"status") || !strcmp(c,"contexts") || !strcmp(c,"lanes") || !strcmp(c,"memory") || !strcmp(c,"devices"))return inspect(c,name);
+    if(!strcmp(c,"status") || !strcmp(c,"contexts") || !strcmp(c,"lanes") || !strcmp(c,"memory") || !strcmp(c,"devices") || !strcmp(c,"workloads"))
+        return inspect(c,name);
     return usage(stderr);
 }

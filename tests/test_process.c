@@ -119,7 +119,7 @@ static void test_surroundings(void) {
     for(int i=0;i<6;i++)for(int k=0;k<i;k++)CHECK(ino[i]!=ino[k]);
     snprintf(line,sizeof(line),"\npid=%ld sid=%ld uid=%ld euid=%ld umask=077\n",pid,pid,(long)getuid(),(long)geteuid());
     CHECK(has(text,line) && has(text,"NoNewPrivs:\t1\n") && has(text,"Threads:\t1\n") && has(text,"SigIgn:\t0000000000000000\n"));
-    CHECK(has(text,"CapAmb:\t0000000000000000\n") && has(text,"\nblocked=0\n") && has(text,"limit core=0\nlimit file=0\nlimit descriptors=100\n"));
+    CHECK(has(text,"CapAmb:\t0000000000000000\n") && has(text,"\nblocked=0\n") && has(text,"limit core=1\nlimit file=0\nlimit descriptors=100\n"));
     CHECK(has(text,"\ndies_with=9\ncwd=/\n") && guest_said(&r,h,1)[0]==0);
     CHECK(aios_workload_retire(T,h)==AIOS_OK);
     close(leak[0]);close(57);close(300);
