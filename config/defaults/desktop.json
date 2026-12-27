@@ -12,32 +12,95 @@
       "text": "#000000",
       "field": "#FFFFFF"
     },
-    "font": {"family": "Liberation Sans", "monospace": "Liberation Mono", "pixels": 11},
+    "font": {
+      "family": "DejaVu Sans Mono",
+      "monospace": "DejaVu Sans Mono",
+      "pixels": 14
+    },
     "scale": 1
   },
   "desktop": {
-    "grid": {"size": 80, "gap": 8},
+    "grid": {
+      "size": 104,
+      "gap": 8
+    },
     "icons": [
-      {"name": "System Properties", "icon": "aios-computer", "open": "aios-properties.desktop"},
-      {"name": "Files", "icon": "aios-folder", "open": "pcmanfm-qt.desktop"},
-      {"name": "Terminal", "icon": "aios-terminal", "open": "qterminal.desktop"},
-      {"name": "Settings", "icon": "aios-settings", "open": "aios-settings.desktop"},
-      {"name": "Chat", "icon": "aios-chat", "open": "aios-chat.desktop"}
-    ]
+      {
+        "name": "System Properties",
+        "icon": "aios-computer",
+        "open": "aios-properties.desktop"
+      },
+      {
+        "name": "Files",
+        "icon": "aios-folder",
+        "open": "pcmanfm-qt.desktop"
+      },
+      {
+        "name": "Terminal",
+        "icon": "aios-terminal",
+        "open": "qterminal.desktop"
+      },
+      {
+        "name": "Settings",
+        "icon": "aios-settings",
+        "open": "aios-settings.desktop"
+      },
+      {
+        "name": "Chat",
+        "icon": "aios-chat",
+        "open": "aios-chat.desktop"
+      },
+      {
+        "name": "Internet",
+        "icon": "firefox",
+        "open": "firefox.desktop"
+      }
+    ],
+    "wallpaper": {
+      "image": "/usr/share/aios/desktop/wallpapers/catato_sunshine.jpeg",
+      "mode": "fill"
+    }
   },
   "taskbar": {
-    "height": 28,
-    "order": ["start", "quick", "tasks", "tray", "clock", "chat"],
-    "quick_launch": ["pcmanfm-qt.desktop", "qterminal.desktop"],
+    "height": 36,
+    "order": [
+      "start",
+      "quick",
+      "tasks",
+      "tray",
+      "network",
+      "settings",
+      "clock",
+      "chat"
+    ],
+    "quick_launch": [
+      "pcmanfm-qt.desktop",
+      "qterminal.desktop",
+      "firefox.desktop"
+    ],
     "chat": "aios-chat.desktop"
   },
   "start": {
     "mode": "menu",
     "label": "Start",
     "logo": "start-logo.png",
-    "shortcuts": ["aios-settings.desktop", "pcmanfm-qt.desktop", "qterminal.desktop"]
+    "shortcuts": [
+      "aios-settings.desktop",
+      "pcmanfm-qt.desktop",
+      "qterminal.desktop",
+      "firefox.desktop"
+    ]
   },
-  "clock": {"hours": 24, "seconds": false, "date": false, "format": ""},
-  "telemetry": {"interval_ms": 2000},
-  "display": {"acceleration": true}
+  "clock": {
+    "hours": 24,
+    "seconds": false,
+    "date": false,
+    "format": ""
+  },
+  "telemetry": {
+    "interval_ms": 2000
+  },
+  "display": {
+    "acceleration": true
+  }
 }

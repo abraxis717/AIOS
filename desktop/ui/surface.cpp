@@ -31,12 +31,12 @@ ReliefButton::ReliefButton(const QString &text, QWidget *parent, Relief rest) : 
     setFocusPolicy(Qt::TabFocus);
 }
 Relief ReliefButton::shown() const {
-    if (isEnabled() && (isDown() || isChecked())) return Relief::Recessed;
+    if (isEnabled() && (isDown() || isChecked() || latched_)) return Relief::Recessed;
     if (isEnabled() && underMouse()) return rest_ == Relief::Flat ? Relief::Raised : Relief::Hovered;
     return rest_;
 }
 QSize ReliefButton::sizeHint() const {
-    const QFontMetrics m(Theme::current().font(bold_, pixels_));
+    const QFontMetrics m(textFont());
     const QSize i = icon().isNull() ? QSize(0, 0) : iconSize();
     const int words = text().isEmpty() ? 0 : m.horizontalAdvance(text());
     const QSize in = stacked_ ? QSize(std::max(i.width(), words), i.height() + 2 + (words ? m.height() : 0))
@@ -48,11 +48,12 @@ void ReliefButton::paintEvent(QPaintEvent *) {
     QPainter p(this);
     paintRelief(&p, rect(), shown(), lines_);
     paintContent(p, contentRect(rect(), lines_, 1).translated(shown() == Relief::Recessed ? 1 : 0, shown() == Relief::Recessed ? 1 : 0));
-    if (hasFocus()) paintFocus(&p, contentRect(rect(), lines_, 1));
+    if (hasFocus() && objectName() != QStringLiteral("start"))
+        paintFocus(&p, contentRect(rect(), lines_, 1));
 }
 void ReliefButton::paintContent(QPainter &p, const QRect &in) {
     const Theme &t = Theme::current();
-    const QFont f = t.font(bold_, pixels_);
+    const QFont f = textFont();
     const QFontMetrics m(f);
     p.setFont(f);
     p.setPen(isEnabled() ? t.text : t.shadow);

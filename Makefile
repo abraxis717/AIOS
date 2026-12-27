@@ -25,6 +25,11 @@ help:
 	@echo "make qemu-test         start the image in virtual machines and use it (ONLY=scenario,...)"
 	@echo "make snapshot NAME=n   keep all packages for building again offline (3 GB)"
 	@echo "make qualify           all of the above from the last commit, with a receipt"
+	@echo "make usb              interactive USB deployment planner"
+	@echo "make usb-list         discover external storage devices"
+	@echo "make usb-wheel        compile verified ISO into deployment bundle"
+	@echo "make usb-check        verify USB deployment bundle"
+	@echo "make usb-tests        deployment regression suite"
 	@echo "make clean-build       remove $(AIOS_BUILD_DIR), after asking"
 builder:
 	$(scripts)/builder.sh create
@@ -52,3 +57,32 @@ qualify:
 	$(scripts)/qualify.sh
 clean-build:
 	$(scripts)/clean.sh
+
+
+# AIOS portable deployment entry points
+USB_BUNDLE ?= $(AIOS_OUT_DIR)/usb-bundle
+PYTHON ?= python3
+
+.PHONY: usb usb-list usb-check usb-tests
+
+usb:
+	$(PYTHON) -u distribution/deployment/frontend.py --bundle "$(USB_BUNDLE)"
+
+usb-list:
+	tools/aios-usb list
+
+usb-check:
+	tools/aios-usb verify "$(USB_BUNDLE)"
+
+usb-tests:
+	cd distribution/deployment && PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -v
+
+
+# AIOS wheel build entry point
+USB_RELEASE_DIR ?= $(AIOS_OUT_DIR)/image
+USB_SOURCE_COMMIT ?= $(shell git rev-parse HEAD)
+
+.PHONY: usb-wheel
+
+usb-wheel:
+	$(PYTHON) -u distribution/deployment/build_wheel.py --release-dir "$(USB_RELEASE_DIR)" --output "$(USB_BUNDLE)" --commit "$(USB_SOURCE_COMMIT)"

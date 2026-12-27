@@ -1,4 +1,6 @@
+#include <QSizePolicy>
 #include "taskbar.h"
+#include <QFont>
 #include "../ui/apps.h"
 #include "../ui/calendar.h"
 #include "../ui/icons.h"
@@ -21,6 +23,14 @@ QString Clock::format(const QJsonObject &c) {
 Clock::Clock(const QJsonObject &c) : ReliefButton({}, nullptr, Relief::Recessed), format_(format(c)) {
     seconds_ = format_.contains('s');
     setLines(1); setAlignment(Qt::AlignHCenter); setAccessibleName("Clock");
+    QFont clockFont("Liberation Sans");
+    clockFont.setPixelSize(11);
+    clockFont.setWeight(QFont::Normal);
+    clockFont.setStyleStrategy(QFont::NoAntialias);
+    clockFont.setHintingPreference(QFont::PreferFullHinting);
+    setTextFont(clockFont);
+    setBold(false);
+
     timer_.setSingleShot(true); timer_.setTimerType(Qt::PreciseTimer);
     connect(&timer_, &QTimer::timeout, this, &Clock::tick);
     tick();
@@ -50,11 +60,21 @@ Taskbar::Taskbar(const QJsonObject &config) : config_(config["taskbar"].toObject
         if (kind == "start") {
             const QJsonObject s = config["start"].toObject();
             start_ = new ReliefButton(s["label"].toString());
-            start_->setObjectName("start"); start_->setBold(true); start_->setAccessibleName("Start");
-            start_->setIcon(markIcon(s["logo"].toString(), small)); start_->setIconSize(QSize(small, small));
-            start_->setCheckable(true);      // recessed while its menu or Metro is open
-            connect(start_, &QAbstractButton::pressed, this, &Taskbar::startRequested);
+            start_->setObjectName("start"); start_->setBold(false); start_->setAccessibleName("Start");
+            const int startIconSide =
+                std::max(1, qRound(small * 0.95));
+            start_->setIcon(
+                markIcon(s["logo"].toString(), startIconSide));
+            start_->setIconSize(
+                QSize(startIconSide, startIconSide));
+            start_->setCheckable(false);
+            connect(start_, &QAbstractButton::clicked, this, &Taskbar::startRequested);
             start_->setFixedHeight(side);
+            start_->setMinimumWidth(
+                qMax(start_->sizeHint().width() + 16,
+                     side * 3));
+            start_->setSizePolicy(
+                QSizePolicy::Minimum, QSizePolicy::Fixed);
             row->addWidget(start_);
         } else if (kind == "quick") {
             auto *box = new QWidget; auto *in = new QHBoxLayout(box);
@@ -70,6 +90,25 @@ Taskbar::Taskbar(const QJsonObject &config) : config_(config["taskbar"].toObject
         } else if (kind == "tray") {
             auto *t = new Tray(small); t->setObjectName("tray");
             row->addWidget(t, 0, Qt::AlignVCenter);
+        } else if (kind == "network" || kind == "settings") {
+            const QString id = kind == "network"
+                ? "aios-network.desktop"
+                : "aios-settings.desktop";
+            if (auto *b = quick(id, side)) {
+                b->setObjectName(kind);
+                const QString asset = kind == "settings"
+                    ? "/usr/share/icons/hicolor/24x24/apps/aios-settings.png"
+                    : "/usr/share/icons/AdwaitaLegacy/24x24/places/network-workgroup.png";
+
+                const QIcon packaged(asset);
+                if (!packaged.isNull())
+                    b->setIcon(packaged);
+
+                const int iconSide = std::min(24, side - 6);
+                b->setIconSize(QSize(iconSide, iconSide));
+
+                row->addWidget(b);
+            }
         } else if (kind == "clock") {
             clock_ = new Clock(config["clock"].toObject());
             clock_->setObjectName("clock"); clock_->setFixedHeight(side);

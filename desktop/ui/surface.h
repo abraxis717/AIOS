@@ -34,6 +34,23 @@ public:
     void setAlignment(Qt::Alignment a) { align_ = a; update(); }
     void setStacked(bool s) { stacked_ = s; updateGeometry(); update(); }   // icon above text, on as many lines as there is room for
     void setPixels(int n) { pixels_ = n; updateGeometry(); update(); }      // of the text; 0: the theme's
+    void setLatched(bool value) {
+        latched_ = value;
+        update();
+    }
+    void setTextFont(const QFont &f) {
+        textFont_ = f;
+        customTextFont_ = true;
+        updateGeometry();
+        update();
+    }
+
+    QFont textFont() const {
+        return customTextFont_
+            ? textFont_
+            : Theme::current().font(bold_, pixels_);
+    }
+
     Relief shown() const;
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -48,6 +65,9 @@ protected:
     virtual void paintContent(QPainter &, const QRect &);
 private:
     Relief rest_; int lines_ = ReliefLines, pixels_ = 0; bool bold_ = false, stacked_ = false;
+    bool latched_ = false;
+    bool customTextFont_ = false;
+    QFont textFont_;
     Qt::Alignment align_ = Qt::AlignLeft;
 };
 }

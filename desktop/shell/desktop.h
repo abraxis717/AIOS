@@ -15,7 +15,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
 };
-// The icons on a sheet that is only as large as they are together.
+// Full desktop wallpaper surface with transparent shortcut children.
 class DesktopIcons : public QWidget {
     Q_OBJECT
 public:

@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <QPixmap>
 #include "desktop.h"
 #include "../config/config.h"
 #include "../ui/apps.h"
@@ -12,11 +14,65 @@ using namespace aios;
 
 void DesktopIcon::paintEvent(QPaintEvent *) {
     QPainter p(this);
-    const Relief r = shown();
-    // At rest there is no surface at all, only picture and words on the background.
-    if (r != Relief::Flat) paintRelief(&p, rect(), r);
-    paintContent(p, contentRect(rect(), ReliefLines, 1));
-    if (hasFocus()) paintFocus(&p, contentRect(rect(), ReliefLines, 1));
+
+    const QRect in = contentRect(rect(), ReliefLines, 1);
+    const QFont f = textFont();
+    const QFontMetrics m(f);
+
+    p.setFont(f);
+
+    const QSize picture = iconSize();
+
+    const QStringList words = wrapped(
+        text(), m, in.width(),
+        std::clamp(
+            (in.height() - picture.height() - 2)
+                / m.height(),
+            1, 3));
+
+    const int total =
+        picture.height() + 2
+        + int(words.size()) * m.height();
+
+    int y = in.top()
+        + std::max(0, (in.height() - total) / 2);
+
+    icon().paint(
+        &p,
+        QRect(
+            in.left() + (in.width() - picture.width()) / 2,
+            y,
+            picture.width(),
+            picture.height()),
+        Qt::AlignCenter,
+        isEnabled() ? QIcon::Normal : QIcon::Disabled);
+
+    y += picture.height() + 2;
+
+    for (const QString &line : words) {
+        const int width = m.horizontalAdvance(line);
+
+        const QRect label(
+            in.left() + (in.width() - width) / 2 - 2,
+            y,
+            width + 4,
+            m.height());
+
+        if (isChecked()) {
+            p.fillRect(label, QColor("#000080"));
+            p.setPen(Qt::white);
+        } else {
+            // A small shadow preserves readability on photographs.
+            p.setPen(Qt::black);
+            p.drawText(
+                label.translated(1, 1),
+                Qt::AlignCenter, line);
+            p.setPen(Qt::white);
+        }
+
+        p.drawText(label, Qt::AlignCenter, line);
+        y += m.height();
+    }
 }
 void DesktopIcon::mouseDoubleClickEvent(QMouseEvent *e) { if (e->button() == Qt::LeftButton) emit opened(); }
 void DesktopIcon::keyPressEvent(QKeyEvent *e) {
@@ -28,7 +84,52 @@ DesktopIcons::DesktopIcons() {
     setWindowTitle("Desktop"); setObjectName("desktop");
     setAttribute(Qt::WA_OpaquePaintEvent);
 }
-void DesktopIcons::paintEvent(QPaintEvent *e) { QPainter(this).fillRect(e->rect(), Theme::current().desktop); }
+void DesktopIcons::paintEvent(QPaintEvent *e) {
+    QPainter p(this);
+    p.setClipRect(e->rect());
+    p.fillRect(e->rect(), Theme::current().desktop);
+
+    const auto config = Config::load("desktop").value;
+
+    const QString mode = at(
+        config, "desktop.wallpaper.mode").toString("fill");
+
+    const QString path = at(
+        config, "desktop.wallpaper.image").toString(
+            "/usr/share/aios/desktop/wallpapers/"
+            "catato_sunshine.jpeg");
+
+    if (mode == "solid" || path.isEmpty() || size().isEmpty())
+        return;
+
+    static QString loadedPath;
+    static QPixmap wallpaper;
+
+    if (loadedPath != path) {
+        wallpaper = QPixmap(path);
+        loadedPath = path;
+    }
+
+    if (wallpaper.isNull())
+        return;
+
+    QSize target = wallpaper.size();
+
+    if (mode == "stretch")
+        target = size();
+    else if (mode == "fit")
+        target.scale(size(), Qt::KeepAspectRatio);
+    else if (mode != "center")
+        target.scale(size(), Qt::KeepAspectRatioByExpanding);
+
+    const QRect destination(
+        (width() - target.width()) / 2,
+        (height() - target.height()) / 2,
+        target.width(), target.height());
+
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    p.drawPixmap(destination, wallpaper);
+}
 void DesktopIcons::contextMenuEvent(QContextMenuEvent *e) { emit menuRequested(e->globalPos()); }
 void DesktopIcons::deselect() {
     for (auto *i : all) { i->setAutoExclusive(false); i->setChecked(false); i->setAutoExclusive(true); }
@@ -44,7 +145,10 @@ Desktop::Desktop(const QJsonObject &config, int taskbarHeight) : bottom_(taskbar
         auto *i = new DesktopIcon(o["name"].toString(), icons_.get(), Relief::Flat);
         i->setStacked(true); i->setCheckable(true); i->setAutoExclusive(true);
         i->setIcon(aios::icon(o["icon"].toString())); i->setIconSize(QSize(side_ * 46 / 100 / 16 * 16, side_ * 46 / 100 / 16 * 16));
-        i->setObjectName("icon:" + id); i->setFocusPolicy(Qt::StrongFocus);
+        i->setObjectName("icon:" + id);
+        i->setFocusPolicy(Qt::StrongFocus);
+        i->setAutoFillBackground(false);
+        i->setAttribute(Qt::WA_OpaquePaintEvent, false);
         connect(i, &DesktopIcon::opened, this, [this, id] { emit launch(id); });
         icons_->all << i;
     }
@@ -78,5 +182,7 @@ void Desktop::place() {
     for (int i = 0; i < n; i++) icons_->all[i]->setGeometry(s.at({i / rows, i % rows, 1, 1}).translated(s.gap, s.gap));
     // From the very corner, with the margin inside: Qt takes a distance from the parent for
     // the frame of a window, and would place every dialog of the shell by it.
-    icons_->setGeometry(g.left(), g.top(), n ? s.gap + s.span((n - 1) / rows + 1) : 1, n ? s.gap + s.span(std::min(n, rows)) : 1);
+    icons_->setGeometry(
+        QRect(QPoint(0, 0), geometry().size()));
+    icons_->update();
 }

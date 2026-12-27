@@ -1,3 +1,6 @@
+#include <QFileDialog>
+#include <QProcess>
+#include <QImageReader>
 // Settings. The forms are made from the schemas that check the configuration, so
 // there is a control for everything that can be set. Nothing is written until Apply;
 // then every file is replaced as a whole, and only if it is valid.
@@ -82,6 +85,7 @@ public:
         form("appearance", "Appearance", "desktop", {"theme"});
         form("taskbar", "Taskbar", "desktop", {"taskbar", "start", "clock", "telemetry", "display"});
         icons();
+        network();
         metro();
         form("chat", "Chat", "chat", {"service", "input", "labels", "shortcuts", "window", "transcript"});
         display();
@@ -114,6 +118,67 @@ private:
             remember(domain, key, [c] { return c->currentData().toJsonValue(); }, [c](const QJsonValue &v) { c->setCurrentIndex(c->findText(v.toVariant().toString())); });
             return c;
         }
+
+        if (domain == "desktop" &&
+            key == "desktop.wallpaper.image") {
+
+            auto *w = new QWidget;
+            auto *row = new QHBoxLayout(w);
+            row->setContentsMargins(0, 0, 0, 0);
+
+            auto *path = new QLineEdit;
+            path->setMaxLength(4096);
+
+            auto *browse = new QPushButton("Browse...");
+            auto *factory = new QPushButton("Catato");
+
+            browse->setAutoDefault(false);
+            factory->setAutoDefault(false);
+
+            row->addWidget(path, 1);
+            row->addWidget(browse);
+            row->addWidget(factory);
+
+            connect(browse, &QPushButton::clicked,
+                    w, [this, path] {
+                const QString file =
+                    QFileDialog::getOpenFileName(
+                        this,
+                        "Choose wallpaper",
+                        path->text(),
+                        "Images (*.png *.jpg *.jpeg *.bmp *.webp)");
+
+                if (file.isEmpty())
+                    return;
+
+                if (!QImageReader(file).canRead()) {
+                    QMessageBox::warning(
+                        this, "Wallpaper",
+                        "This image cannot be read.");
+                    return;
+                }
+
+                path->setText(file);
+            });
+
+            connect(factory, &QPushButton::clicked,
+                    w, [path] {
+                path->setText(
+                    "/usr/share/aios/desktop/wallpapers/"
+                    "catato_sunshine.jpeg");
+            });
+
+            remember(domain, key,
+                [path] {
+                    return QJsonValue(path->text());
+                },
+                [path](const QJsonValue &v) {
+                    path->setText(v.toString());
+                });
+
+            return w;
+        }
+
         if (type == "boolean") { auto *c = new QCheckBox; remember(domain, key, [c] { return QJsonValue(c->isChecked()); }, [c](const QJsonValue &v) { c->setChecked(v.toBool()); }); return c; }
         if (type == "integer") { auto *c = new QSpinBox; c->setRange(s["minimum"].toInt(), s["maximum"].toInt()); remember(domain, key, [c] { return QJsonValue(c->value()); }, [c](const QJsonValue &v) { c->setValue(v.toInt()); }); return c; }
         if (type == "number") { auto *c = new QDoubleSpinBox; c->setRange(s["minimum"].toDouble(), s["maximum"].toDouble()); c->setSingleStep(0.25); remember(domain, key, [c] { return QJsonValue(c->value()); }, [c](const QJsonValue &v) { c->setValue(v.toDouble()); }); return c; }
@@ -180,6 +245,10 @@ private:
             m.exec(e->add->mapToGlobal(QPoint(0, e->add->height())));
         });
         remember("desktop", "desktop.icons", [e] { return QJsonValue(e->values()); }, [e](const QJsonValue &v) { e->list->clear(); for (const auto &x : v.toArray()) e->put(x.toObject()["name"].toString(), x); });
+        rows(l, "desktop", "desktop.wallpaper",
+             schema_["desktop"]["properties"].toObject()
+                 ["desktop"].toObject()["properties"].toObject()
+                 ["wallpaper"].toObject());
         page("icons", "Desktop", w);
     }
     void metro() {
@@ -250,6 +319,43 @@ private:
         l->addStretch(1);
         page("metro", "Metro", w);
     }
+
+    void network() {
+        auto *w = new QWidget;
+        auto *l = new QVBoxLayout(w);
+        l->setContentsMargins(4, 0, 4, 0);
+
+        auto *g = new QGroupBox("Wireless networking");
+        auto *in = new QVBoxLayout(g);
+
+        auto *description = new QLabel(
+            "Discover available Wi-Fi networks, connect by "
+            "network name, and manage wireless authentication.");
+
+        description->setWordWrap(true);
+
+        auto *open = new QPushButton("Manage Wi-Fi networks...");
+        open->setObjectName("manage-wifi");
+        open->setAutoDefault(false);
+
+        connect(open, &QPushButton::clicked, this, [this] {
+            if (!QProcess::startDetached(
+                    "/usr/bin/aios-network", QStringList{})) {
+                QMessageBox::warning(
+                    this, "Network",
+                    "The wireless manager could not be started.");
+            }
+        });
+
+        in->addWidget(description);
+        in->addWidget(open);
+
+        l->addWidget(g);
+        l->addStretch(1);
+
+        page("network", "Network", w);
+    }
+
     void display() {
         auto *w = new QWidget; auto *l = new QVBoxLayout(w); l->setContentsMargins(4, 0, 4, 0);
         auto *g = new QGroupBox("Resolution"); auto *f = new QFormLayout(g); l->addWidget(g);

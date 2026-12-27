@@ -35,11 +35,9 @@ QPalette Theme::palette() const {
 static QFont make(const QString &family, int pixels, bool bold) {
     QFont f(family);
     f.setPixelSize(pixels); f.setBold(bold);
-    // Small type on a grid is sharpest without. On 16 bit displays Qt puts such letters in
-    // the wrong place (seen with 6.12), so there they are smooth.
-    const QScreen *screen = QGuiApplication::primaryScreen();
-    f.setStyleStrategy(screen && screen->depth() < 24 ? QFont::PreferAntialias : QFont::NoAntialias);
-    f.setHintingPreference(QFont::PreferFullHinting);
+    // Keep pixel-aligned relief geometry but render readable text.
+    f.setStyleStrategy(QFont::PreferAntialias);
+    f.setHintingPreference(QFont::PreferDefaultHinting);
     return f;
 }
 QFont Theme::font(bool bold, int size) const { return make(family, size ? size : pixels, bold); }

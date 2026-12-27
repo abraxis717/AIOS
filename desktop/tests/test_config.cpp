@@ -32,7 +32,14 @@ int main(int argc, char **argv) {
     for (const QString &d : Config::domains()) {
         CHECK(!Config::schema(d).isEmpty());
         CHECK(!Config::defaults(d).isEmpty());
-        CHECK(validate(Config::defaults(d), Config::schema(d)).isEmpty());
+
+        const auto errors = validate(
+            Config::defaults(d), Config::schema(d));
+        if (!CHECK(errors.isEmpty()))
+            QTextStream(stderr)
+                << d << ": "
+                << errors.join(" | ") << '\n';
+
         const auto l = Config::load(d);
         CHECK(l.value == Config::defaults(d) && l.problems.isEmpty() && !l.recovered);
         // Another version of the format is refused, not guessed at.
@@ -80,7 +87,7 @@ int main(int argc, char **argv) {
     CHECK(contents(user) != "missing");                                    // resetting Metro is not resetting the desktop
     const QString b2 = Config::backup(&e); CHECK(Config::setUser("desktop", "taskbar.height", 60, &e)); CHECK(Config::restore(b2, &e)); CHECK(at(Config::load("desktop").value, "taskbar.height") == 50);
     CHECK(!Config::restore("../..", &e)); CHECK(!Config::restore("none", &e)); CHECK(contents(user) != now);
-    CHECK(Config::setUser("desktop", "taskbar.height", QJsonValue::Undefined, &e)); CHECK(!Config::load("desktop").value.isEmpty()); CHECK(at(Config::load("desktop").value, "taskbar.height") == 28);
+    CHECK(Config::setUser("desktop", "taskbar.height", QJsonValue::Undefined, &e)); CHECK(!Config::load("desktop").value.isEmpty()); CHECK(at(Config::load("desktop").value, "taskbar.height") == 36);
     CHECK(Config::reset("desktop", &kept, &e)); CHECK(contents(user) == "missing"); Config::markGood("desktop"); CHECK(!QFile::exists(Config::stateDirectory() + "/last-known-good/desktop.json"));
 
     // Metro: tiles that lie on each other or beside the page are named, and nothing of them is used.
@@ -117,7 +124,7 @@ int main(int argc, char **argv) {
     // A factory session reads and writes nothing of the person's.
     put(user, R"({"taskbar":{"height":40}})");
     qputenv("AIOS_FACTORY", "1");
-    CHECK(at(Config::load("desktop").value, "taskbar.height") == 28); CHECK(!Config::setUser("desktop", "taskbar.height", 44, &e)); CHECK(!Config::reset("desktop", &kept, &e)); CHECK(Config::backup(&e).isEmpty());
+    CHECK(at(Config::load("desktop").value, "taskbar.height") == 36); CHECK(!Config::setUser("desktop", "taskbar.height", 44, &e)); CHECK(!Config::reset("desktop", &kept, &e)); CHECK(Config::backup(&e).isEmpty());
     Config::markGood("desktop"); CHECK(!QFile::exists(Config::stateDirectory() + "/last-known-good/desktop.json")); CHECK(contents(user) == R"({"taskbar":{"height":40}})");
     qunsetenv("AIOS_FACTORY");
     // A file that cannot be replaced is reported.

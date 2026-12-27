@@ -23,6 +23,10 @@ program(aios-chat-mock chat/aios-chat-mock.cpp)
 target_link_libraries(aios-chat-mock PRIVATE Qt6::Network)
 
 # Applications.
+
+program(aios-network apps/network.cpp)
+target_link_libraries(aios-network PRIVATE ui)
+
 program(aios-properties apps/properties.cpp apps/facts.cpp)
 target_link_libraries(aios-properties PRIVATE ui)
 program(aios-settings apps/settings.cpp apps/devices.cpp apps/facts.cpp shell/widgets.cpp)

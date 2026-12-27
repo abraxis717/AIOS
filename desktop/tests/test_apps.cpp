@@ -61,9 +61,9 @@ int main(int argc, char **argv) {
         CHECK(s.findChild<QListWidget *>("pages")->currentItem()->text() == "Chat");
         apply->click(); CHECK(contents(user) == "missing" && reloads == 0);
         auto *height = s.findChild<QSpinBox *>("desktop.taskbar.height"); auto *endpoint = s.findChild<QLineEdit *>("chat.service.endpoint"); auto *surface = s.findChild<QWidget *>("desktop.theme.palette.surface"); CHECK(height && endpoint && surface);
-        height->setValue(36); endpoint->setText("not an address"); apply->click(); CHECK(contents(user) == "missing" && note->text().startsWith("Nothing was changed")); CHECK(reloads == 0);
+        height->setValue(40); endpoint->setText("not an address"); apply->click(); CHECK(contents(user) == "missing" && note->text().startsWith("Nothing was changed")); CHECK(reloads == 0);
         endpoint->setText("http://127.0.0.1:9/x"); apply->click(); CHECK(note->text() == "Applied."); CHECK(within(2000, [&] { return reloads == 1; }));
-        CHECK(QJsonDocument::fromJson(contents(user)).object() == QJsonObject({{"taskbar", QJsonObject{{"height", 36}}}})); CHECK(at(Config::load("chat").value, "service.endpoint") == "http://127.0.0.1:9/x");
+        CHECK(QJsonDocument::fromJson(contents(user)).object() == QJsonObject({{"taskbar", QJsonObject{{"height", 40}}}})); CHECK(at(Config::load("chat").value, "service.endpoint") == "http://127.0.0.1:9/x");
         surface->findChild<QLineEdit *>()->setText("#A0A0A0"); apply->click(); CHECK(Theme::current().surface == QColor("#A0A0A0"));
         // Metro: a widget's size and interval.
         auto *tiles = s.findChild<QListWidget *>("metro-tiles"); tiles->setCurrentRow(0); for (auto *b : tiles->parentWidget()->parentWidget()->findChildren<QSpinBox *>()) if (b->suffix() == " ms") b->setValue(5000); else b->setValue(3);
