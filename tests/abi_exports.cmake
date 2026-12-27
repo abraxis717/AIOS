@@ -24,7 +24,7 @@ endif()
 set(exported "")
 string(REPLACE "\n" ";" lines "${out}")
 foreach(line IN LISTS lines)
-  if(line MATCHES " [TDBRVW] ([A-Za-z0-9_]+)@@AIOS_1(\\.[1234])?$")
+  if(line MATCHES " [TDBRVW] ([A-Za-z0-9_]+)@@AIOS_1(\\.[12345])?$")
     list(APPEND exported "${CMAKE_MATCH_1}")
     list(APPEND "exported_by_AIOS_1${CMAKE_MATCH_2}" "${CMAKE_MATCH_1}")
   elseif(line MATCHES " A AIOS_1" OR line STREQUAL "")
@@ -44,7 +44,8 @@ endif()
 # What 0.7 to 0.10 exported stays where it was: other programs were linked to it.
 foreach(frozen "=4e163cb7ef5a497cbf920a5255bef01f5d363ac9c8ef0413526c6d4e249203dc" ".1=e8d97407bc925673ae7e9e48d08f9d713c581491a276379921fbd20a4143ac19"
         ".2=cfcabf9ab222e27df293508be9b130efe51c517db7ecf8733eaf0a768061d036"
-        ".3=0a29631bf2c28aa282e3dd8c160c9a9e0d37ed24f9384f30b7ff8155677573ca")
+        ".3=0a29631bf2c28aa282e3dd8c160c9a9e0d37ed24f9384f30b7ff8155677573ca"
+        ".4=0065adbfebcb7f2457b7198b02328484c267d3c2e394454e4c9b6171e50fcfe4")
   string(REGEX MATCH "^([^=]*)=(.*)$" unused "${frozen}")
   set(node "exported_by_AIOS_1${CMAKE_MATCH_1}")
   set(expected "${CMAKE_MATCH_2}")

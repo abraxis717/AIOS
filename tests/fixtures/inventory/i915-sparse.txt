@@ -1,0 +1,27 @@
+# A made-up answer of the i915 topology query, written by hand from the description in
+# drm/i915_drm.h and not with the help of any code of this repository. No product has it.
+#
+# At most 3 slices, 5 subslices, 10 execution units. Offsets and strides leave gaps.
+#   slices        101b           0 and 2; 1 is a hole
+#   subslices 0   01101b         0, 2, 3
+#   subslices 2   10010b         1, 4
+#   units 0/0     11 1111 1111b  all ten
+#   units 0/2     01 0101 0101b  0 2 4 6 8
+#   units 0/3     10 0000 0000b  9
+#   units 2/1     00 1111 0000b  4 5 6 7
+#   units 2/4     11 1111 1110b  1 to 9
+#
+# flags, max_slices, max_subslices, max_eus, subslice_offset, _stride, eu_offset, _stride
+00 00  03 00  05 00  0a 00  02 00  02 00  0a 00  03 00
+# data 0: slices; 1: gap
+05 ee
+# data 2: subslices of slice 0, 1, 2
+0d 00  00 00  12 00
+# data 8: gap
+ee ee
+# data 10: units of 0/0 to 0/4, three bytes each
+ff 03 ee  00 00 ee  55 01 ee  00 02 ee  00 00 ee
+# 1/0 to 1/4
+00 00 ee  00 00 ee  00 00 ee  00 00 ee  00 00 ee
+# 2/0 to 2/4
+00 00 ee  f0 00 ee  00 00 ee  00 00 ee  fe 03 ee
