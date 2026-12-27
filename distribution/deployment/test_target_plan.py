@@ -447,6 +447,15 @@ class TargetPlanTests(unittest.TestCase):
             self.assertIn(f"RECONCILE={verdict}\nCHANGES=NONE\n", r.stdout, name)
             self.assertEqual(r.returncode, 0 if verdict == "MATCH" else 1, name)
             self.assertEqual(sorted(root.rglob("*")), before)
+        # A virtio card: the function has the driver of the bus, the device below it the one that draws.
+        root = self.recorded("virtio", ("0000:00:03.0", "0x1af4", "0x1050", "virtio-pci"))
+        (root / "sys/devices/pci0000:00/0000:00:03.0/virtio1").mkdir()
+        (root / "sys/devices/pci0000:00/0000:00:03.0/virtio1/driver").symlink_to("/nowhere/virtio_gpu")
+        (root / "usr/lib/modules/6.0-test/modules.dep").write_text("kernel/gpu/virtio-gpu.ko.zst:\n")
+        text = subprocess.run([ctl, "inventory", "--json", "--root", root], capture_output=True, check=True).stdout
+        (self.root / "virtio.json").write_text(json.dumps(self.plan(text)))
+        r = subprocess.run([ctl, "reconcile", "--plan", self.root / "virtio.json", "--root", root], capture_output=True, text=True)
+        self.assertIn("RECONCILE=MATCH", r.stdout)
         # A kernel without the driver, one whose drivers are not listed, another architecture.
         root = self.recorded("bare", one)
         listed = root / "usr/lib/modules/6.0-test/modules.dep"

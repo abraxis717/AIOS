@@ -22,7 +22,7 @@ Every node says what it can be addressed by, on what that claim rests, and what 
 | `affinity` | a thread can be confined to it | logical processors that this process may use |
 | `device` | work is given to the whole | a GPU or accelerator with a driver |
 | `engine` | work can be queued to it | engines of i915 and xe |
-| `subdevice` | an interface offers the part as a target | none at present: no such interface is asked |
+| `subdevice` | an interface offers the part as a target | connectors, for pictures; no part that computes: no such interface is asked |
 | `unknown` | nothing here says | GPUs on macOS |
 
 Twenty-nine execution units in the list are twenty-nine names. What runs on them is decided inside the

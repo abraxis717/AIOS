@@ -241,6 +241,17 @@ static void test_sparse(void) {
     CHECK(f && aios_inventory_inside(g,gpu,AIOS_UNIT_EU,ids,64,&n)==AIOS_OK && n==29);
     while(fscanf(f,"%31s",want)==1){aios_unit u;CHECK(at<n && aios_inventory_unit(g,ids[at++],&u)==AIOS_OK && !strcmp(u.key,want));}
     CHECK(at==29 && fclose(f)==0);
+    /* A picture of them in rows of four, two or anything has the same names in it, and the graph stays as it is: rows and
+       columns belong to the picture, and no fact speaks of them. */
+    char *before=json(g,0);
+    for(uint32_t wide=1;wide<=8;wide++) {
+        char cell[32][8][32]={{{0}}};uint32_t seen=0;aios_unit u;
+        for(uint32_t i=0;i<n;i++){CHECK(aios_inventory_unit(g,ids[i],&u)==AIOS_OK);(void)snprintf(cell[i/wide][i%wide],32,"%s",u.key);}
+        for(uint32_t row=0;row<32;row++)for(uint32_t column=0;column<8;column++)
+            if(cell[row][column][0]){uint32_t id;CHECK(aios_inventory_find(g,AIOS_UNIT_EU,cell[row][column],&id)==AIOS_OK && id==ids[seen]);seen++;}
+        char *after=json(g,0);CHECK(seen==29 && !strcmp(before,after));free(after);
+    }
+    CHECK(!strstr(before,"\"row") && !strstr(before,"\"column") && !strstr(before,"\"layout"));free(before);
     /* None of it is a target; the device and its engines are. */
     uint32_t targets=0;
     for(uint32_t i=0;i<info(g).nodes;i++) {
@@ -398,6 +409,14 @@ static void test_many(void) {
 }
 static void test_others(void) {
     aios_graphics_choice c;aios_graphics_candidate l[64];uint32_t n;
+    /* As Linux 7 showed it in QEMU: the entries are of the PCI function, the driver that draws is below it. */
+    new_machine();processors("0\n");
+    function("pci0000:00/0000:00:03.0","0x1af4\n","0x1050\n","0x030000\n","virtio-pci");
+    entry("pci0000:00/0000:00:03.0","drm","card0",NULL);put("sys/devices/pci0000:00/0000:00:03.0/virtio1/status","0x0000000f\n");
+    aios_inventory *carried=look();
+    CHECK(says(carried,node(carried,AIOS_UNIT_GPU,"0000:00:03.0"),"gpu.driver","virtio-pci"));end(carried);
+    point("sys/devices/pci0000:00/0000:00:03.0/virtio1/driver","../../../../bus/virtio/drivers/virtio_gpu");carried=look();
+    CHECK(says(carried,node(carried,AIOS_UNIT_GPU,"0000:00:03.0"),"gpu.driver","virtio_gpu") && says(carried,node(carried,AIOS_UNIT_PCI_FUNCTION,"0000:00:03.0"),"pci.driver","virtio-pci"));end(carried);
     /* No driver, a hypervisor's device, a picture of the firmware, software, an accelerator, a virtual function. */
     new_machine();processors("0\n");put("proc/cpuinfo","flags : fpu nohypervisor hypervisor\n");
     function("pci0000:00/0000:00:03.0","0x10de\n","0x2684\n","0x030200\n",NULL);

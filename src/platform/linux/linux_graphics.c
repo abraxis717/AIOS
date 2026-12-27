@@ -79,6 +79,24 @@ static void nature(scan *s,uint32_t unit,const char *driver) {
     if(!vendor && !driver)aios_graph_missing(g,unit,"gpu.nature",AIOS_FACT_UNAVAILABLE,"driver, vendor",AIOS_SCOPE_BOOT,"no driver and no vendor are known");
     else aios_graph_derived_text(g,unit,"gpu.nature",what,"driver, vendor",AIOS_SCOPE_BOOT,why);
 }
+/* virtio-pci only carries a virtio device, which is below it and has the driver that draws. */
+static int beneath(scan *s,const char *class,const char *name,uint32_t unit) {
+    char path[SCAN_PATH],at[256],to[SCAN_PATH];int found=0;
+    (void)snprintf(at,sizeof(at),"class/%s/%s/device",class,name);
+    if(scan_path(s,path,sizeof(path),"sys",at)!=0)return 0;
+    listing l=scan_list(s,path);
+    for(uint32_t i=0;i<l.count && !found;i++) {
+        const char *n=scan_name(&l,i);
+        if(strncmp(n,"virtio",6) || snprintf(at,sizeof(at),"class/%s/%s/device/%.64s/driver",class,name,n)>=(int)sizeof(at) || scan_path(s,path,sizeof(path),"sys",at)!=0)continue;
+        const ssize_t got=readlink(path,to,sizeof(to)-1);
+        if(got<=0)continue;
+        to[got]=0;
+        const char *last=strrchr(to,'/');
+        aios_graph_text(s->g,unit,"gpu.driver",last?last+1:to,"device/virtio/driver",AIOS_SCOPE_BOOT);found=1;
+    }
+    scan_release(s,&l);
+    return found;
+}
 static void driver_of(scan *s,const char *class,const char *name,uint32_t unit) {
     char path[SCAN_PATH],to[SCAN_PATH];
     char link[256];(void)snprintf(link,sizeof(link),"class/%s/%s/device/driver",class,name);
@@ -87,7 +105,8 @@ static void driver_of(scan *s,const char *class,const char *name,uint32_t unit) 
     if(n<=0)return;
     to[n]=0;
     const char *last=strrchr(to,'/');
-    aios_graph_text(s->g,unit,"gpu.driver",last?last+1:to,"device/driver",AIOS_SCOPE_BOOT);
+    last=last?last+1:to;
+    if(strcmp(last,"virtio-pci") || !beneath(s,class,name,unit))aios_graph_text(s->g,unit,"gpu.driver",last,"device/driver",AIOS_SCOPE_BOOT);
 }
 
 /* --- what the drivers answer -------------------------------------------------------- */

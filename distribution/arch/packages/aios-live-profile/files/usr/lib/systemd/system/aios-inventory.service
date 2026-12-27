@@ -15,9 +15,8 @@ ExecStartPre=-/usr/bin/udevadm settle --timeout=20
 ExecStart=/usr/bin/aiosctl reconcile --read-only
 # 1: it differs, or it is not known whether it does. That is an answer and no failure.
 SuccessExitStatus=1
-StandardOutput=file:/run/aios-inventory/reconcile
-RuntimeDirectory=aios-inventory
-RuntimeDirectoryPreserve=yes
+# Opened before a directory of the unit would be there.
+StandardOutput=truncate:/run/aios-reconcile
 TimeoutStartSec=30
 RuntimeMaxSec=20
 MemoryMax=64M

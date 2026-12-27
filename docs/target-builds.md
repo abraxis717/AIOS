@@ -88,7 +88,7 @@ unknown about the machine. Bundles without it, and all older ones, stay valid an
 ## At the start
 
 `aios-inventory.service` of the live system reads the machine again, in memory, and compares it with the plan in
-`/usr/share/aios/target/plan.json`. The result is in `/run/aios-inventory/reconcile`:
+`/usr/share/aios/target/plan.json`. The result is in `/run/aios-reconcile`:
 
 `MATCH` · `DIFFERS` (a device is missing or new, another driver or none, no access, another architecture) ·
 `UNKNOWN` · `PORTABLE` (there is no plan)

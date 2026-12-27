@@ -263,7 +263,10 @@ class Machine:
         self.check(s('ss -tlnH') == '', 'nothing listens on the network: ' + s('ss -tlnH'))
         self.check(bool(self.until(lambda: s('nmcli -t -f STATE general').startswith('connected'), 60)) and s('ip -4 -br addr show scope global').find('10.0.2.') > 0, 'wired network has an address')
         self.check(s('id aios').startswith('uid=1000(aios)') and s('runuser -u aios -- sudo -n id -u') == '0' and s('getent shadow aios').split(':')[1].startswith('!'), 'user aios, without a password, may use sudo')
-        self.check(s('ls /usr/lib/libaios-*.so* 2>/dev/null; lsmod | grep -E "^nvidia(_uvm|_drm|_modeset|_peermem)? "; true') == '', 'no adapter and no proprietary driver: processors only')
+        # A portable image has processors only; one with a plan has the adapters of the plan.
+        planned = sorted(p.removeprefix('aios-') for p in (build.get('target') or {}).get('own_packages', []))
+        there = sorted(set(re.findall(r'libaios-(\w+)\.so', s('ls /usr/lib/libaios-*.so* 2>/dev/null; true'))))
+        self.check(there == planned and s('lsmod | grep -E "^nvidia(_uvm|_drm|_modeset|_peermem)? "; true') == '', f'no proprietary driver, and no adapter but those of a plan: {there}')
         doctor = s('aiosctl doctor', user=True)
         self.check(self.code == 0 and 'works here' in doctor, 'aiosctl doctor')
         self.check(s('aiosctl version') == 'aiosctl %s\nlibaios %s, ABI 1' % (version, version), 'aiosctl version')
@@ -445,7 +448,7 @@ def core_pressure():
 
 def machine_as_planned(m, card):
     """What the start said about this machine, against what was put into it."""
-    said = m.until(lambda: (lambda a: a if 'CHANGES=NONE' in a else None)(m.sh('cat /run/aios-inventory/reconcile 2>/dev/null; true')), 60) or ''
+    said = m.until(lambda: (lambda a: a if 'CHANGES=NONE' in a else None)(m.sh('cat /run/aios-reconcile 2>/dev/null; true')), 60) or ''
     verdict = (re.findall('^RECONCILE=(.*)$', said, re.M) or ['none'])[0]
     plan = build.get('target')
     seen = json.loads(m.sh('aiosctl inventory --json'))
