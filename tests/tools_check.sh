@@ -155,4 +155,6 @@ expect 0 'CPUQuota=200% -- taskset -c 0 ls ' "$r" --show --processors 0 --cpus 2
 expect 2 'list such as' "$r" --processors 2- ls
 if command -v taskset >/dev/null; then expect 0 'allowed_list:.0$' "$r" --processors 0 -- grep Cpus_allowed_list /proc/thread-self/status; fi
 expect 2 'usage' "$r" --memory 1G
+expect 0 'MemoryMax=1G -p MemorySwapMax=0 -p Delegate=yes -- /.*/aios-run --divide -- ls -l' "$r" --show --memory 1G --delegate ls -l
+expect 1 'cannot be divided' "$r" --divide --
 echo "SUITE=tools ASSERTIONS=$n RESULT=PASS"

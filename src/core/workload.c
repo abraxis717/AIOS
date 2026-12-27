@@ -456,13 +456,16 @@ int aios_workload_start(aios_workloads *t,aios_workload h,const void *launch) {
     void *process=NULL;
     rc=unlock(t,AIOS_OK);if(rc!=AIOS_OK)return rc;
     int started=t->adapter.start(t->adapter.context,&s,&process);
+    aios_workload_observation o;memset(&o,0,sizeof(o));
+    if(started!=AIOS_OK && process &&          /* it may know why */
+       (t->adapter.observe(t->adapter.context,process,0,&o)!=AIOS_OK || o.end!=AIOS_END_NOT_STARTED))o.code=0;
     rc=lock(t);if(rc!=AIOS_OK)return rc;
     e->process=process;
     if(started==AIOS_OK && !process)started=AIOS_INTERNAL;
     if(started!=AIOS_OK) {
         if(started>0)started=AIOS_INTERNAL;
         bump(&t->stats.adapter_errors);
-        because(e,AIOS_CAUSE_NOT_STARTED);e->seen.end=AIOS_END_NOT_STARTED;
+        because(e,AIOS_CAUSE_NOT_STARTED);e->seen.end=AIOS_END_NOT_STARTED;e->seen.code=o.code;
         become(t,e,AIOS_WORKLOAD_CLEARING);
         e->working=0;
         uint64_t next;
@@ -644,12 +647,19 @@ static void when(const aios_workloads *t,const load *e,uint64_t now,uint64_t *ne
         if(k->seen.stored)sooner(next,SOON);
     }
 }
+/* What an application may be waiting for: a state, and answers that have arrived. */
+static uint32_t visible(const load *e) {
+    uint32_t v=(uint32_t)e->state<<AIOS_WORKLOAD_LINKS;
+    for(uint32_t i=0;i<e->spec.links;i++)v|=(uint32_t)(e->lanes[i].seen.arrived!=0)<<i;
+    return v;
+}
 /* The lock is held, and held again on return unless that is GONE. */
 static int turn(aios_workloads *t,load *e,uint64_t *next) {
     *next=UINT64_MAX;
     if(!IN(e,ALIVE))return AIOS_OK;
     if(e->working){*next=SOON;return AIOS_BUSY;}
     e->working=1;
+    const uint32_t before=visible(e);
     uint64_t now=clock_of(t);
     int rc;
     if(e->state!=AIOS_WORKLOAD_CLEARING) {
@@ -678,6 +688,7 @@ static int turn(aios_workloads *t,load *e,uint64_t *next) {
     }
     e->working=0;
     when(t,e,now,next);
+    if(visible(e)!=before)*next=0;
     return AIOS_OK;
 }
 int aios_workload_step(aios_workloads *t,aios_workload h,uint64_t *next) {

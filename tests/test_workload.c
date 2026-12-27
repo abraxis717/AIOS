@@ -546,11 +546,17 @@ static void test_next(void) {
     CHECK(aios_workload_admit(T,h)==AIOS_OK && aios_workload_start(T,h,NULL)==AIOS_OK);
     CHECK(aios_workloads_step(T,&next)==AIOS_OK && next==5000);
     pass(4000);CHECK(aios_workloads_step(T,&next)==AIOS_OK && next==1000);
-    CHECK(aios_workload_declare_ready(T,h)==AIOS_OK && aios_workloads_step(T,&next)==AIOS_OK && next==100000000);
+    CHECK(aios_workload_declare_ready(T,h)==AIOS_OK && aios_workloads_step(T,&next)==AIOS_OK && next==0);    /* news */
+    CHECK(aios_workloads_step(T,&next)==AIOS_OK && next==100000000);
     rig_capacity(&w.g,1);
     CHECK(aios_workload_send(T,h,0,"x",1,777)==AIOS_OK && aios_workloads_step(T,&next)==AIOS_OK && next==777);
+    {scripted *p=rig_process(&w,h);char b[8];uint32_t n;memcpy(p->from[0],"\1\0\0\0y",5);p->from_bytes[0]=5;
+    CHECK(aios_workloads_step(T,&next)==AIOS_OK && next==0 && aios_workloads_step(T,&next)==AIOS_OK && next==100000000);
+    CHECK(aios_workload_receive(T,h,0,b,8,&n)==AIOS_OK && n==1);}
     CHECK(aios_workload_drain(T,h,100,0)==AIOS_OK && aios_workloads_step(T,&next)==AIOS_OK && next==100);
-    CHECK(aios_workload_terminate(T,h)==AIOS_OK && aios_workloads_step(T,&next)==AIOS_OK && next==UINT64_MAX);
+    /* The step that sees the end says so, and then there is nothing to wait for. */
+    CHECK(aios_workloads_step(T,&next)==AIOS_OK && next==0 && rig_look(&w,h).state==AIOS_WORKLOAD_ENDED);
+    CHECK(aios_workloads_step(T,&next)==AIOS_OK && next==UINT64_MAX);
     CHECK(rig_look(&w,h).state==AIOS_WORKLOAD_ENDED && aios_workload_retire(T,h)==AIOS_OK);
     rig_workloads_shut(&w);
 }

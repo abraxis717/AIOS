@@ -218,8 +218,9 @@ int aios_workload_retire(aios_workloads *,aios_workload);
 
 /* One round for one, or for all: notices ends and deadlines, moves frames and diagnostics,
  * measures if that is due, clears away. AIOS_BUSY: another thread is at it. *next_ns, which
- * may be NULL: when to come again at the latest, as a duration; UINT64_MAX: nothing to do
- * until something is asked for. */
+ * may be NULL: when to come again at the latest, as a duration. 0: a state has changed or an
+ * answer has arrived, so look before waiting. UINT64_MAX: nothing to do until something is
+ * asked for. */
 int aios_workload_step(aios_workloads *,aios_workload,uint64_t *next_ns);
 int aios_workloads_step(aios_workloads *,uint64_t *next_ns);
 

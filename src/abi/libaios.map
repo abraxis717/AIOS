@@ -283,6 +283,12 @@ global:
     aios_link_receive;
     aios_link_send;
     aios_link_service;
+    aios_processes_adapter;
+    aios_processes_create;
+    aios_processes_descriptor;
+    aios_processes_destroy;
+    aios_processes_get_stats;
+    aios_processes_wait;
     aios_workload_admit;
     aios_workload_declare_ready;
     aios_workload_drain;
