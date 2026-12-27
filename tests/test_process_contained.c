@@ -81,6 +81,21 @@ static void test_memory(void) {
     q=guest_over(&r,h);
     CHECK(q.state==AIOS_WORKLOAD_FAILED && q.cause==AIOS_CAUSE_NOT_STARTED && q.end==AIOS_END_SIGNAL && q.code==SIGKILL);
 }
+/* A program that grows while it is measured: its present is never above its peak. */
+static void test_consistent(void) {
+    unsigned looked=0,wrong=0;
+    for(int i=0;i<20;i++) {
+        aios_workload h=guest_running(&r,NULL,"eat","48");
+        aios_workload_snapshot q;uint64_t last=0;
+        do {
+            guest_step(&r,h);q=guest_look(&r,h);
+            if(q.measured_ns!=last){last=q.measured_ns;looked++;wrong+=q.peak_bytes<q.current_bytes;}
+        } while(q.current_bytes<48*MIB);
+        CHECK(aios_workload_terminate(T,h)==AIOS_OK);guest_over(&r,h);
+    }
+    printf("measured while growing: %u, of them with a peak below the present: %u\n",looked,wrong);
+    CHECK(!wrong);
+}
 static void test_processes(void) {
     /* 7 at most, and what it leaves behind, in its session and out of it, is ended with it. */
     aios_workload_spec s=guest_spec();s.tasks=7;
@@ -178,7 +193,7 @@ int main(void) {
     uint32_t fds=open_descriptors();
     CHECK(groups(NULL,0)==0);
     rig_processes_open(&r,group,4,2);
-    test_placement();test_memory();test_processes();test_enforcement();test_groups();
+    test_placement();test_memory();test_consistent();test_processes();test_enforcement();test_groups();
     CHECK(children()==0 && groups(NULL,0)==0);
     rig_processes_shut(&r);
     CHECK(open_descriptors()==fds);

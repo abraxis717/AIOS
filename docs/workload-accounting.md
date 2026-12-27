@@ -16,7 +16,7 @@ different quantities, and none is computed from another.
 | given back | `reclaimed_bytes` | the reservation, once its end is confirmed | the ledger |
 | supervision | `overhead_bytes` of the table, `bytes` of the adapter | what AIOS itself uses for it | the ledger, as metadata |
 
-Each has a bit in `known`. Without the bit it was not measured, and is not zero.
+The peak is never below what is in use in the same snapshot. Each has a bit in `known`. Without the bit it was not measured, and is not zero.
 
 ## Charged once
 

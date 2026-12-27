@@ -391,11 +391,15 @@ static void measure(process *p,aios_workload_observation *o) {
     }
     if(p->leaf<0)return;
     if(group_number(p->leaf,"memory.max",&n)==0){o->ceiling_bytes=n;o->known|=AIOS_WORKLOAD_KNOWS_CEILING;}
-    if(group_number(p->leaf,"memory.peak",&n)==0){o->peak_bytes=n;o->known|=AIOS_WORKLOAD_KNOWS_PEAK;}
+    /* What is in use before the most that was: it may grow in between. The kernel changes the two
+       one after the other as well, and what has been in use was in use. */
+    if(p->child && group_number(p->leaf,"memory.current",&n)==0){o->current_bytes=n;o->known|=AIOS_WORKLOAD_KNOWS_CURRENT;}
+    if(group_number(p->leaf,"memory.peak",&n)==0) {
+        o->peak_bytes=n>o->current_bytes?n:o->current_bytes;o->known|=AIOS_WORKLOAD_KNOWS_PEAK;
+    }
     if(group_read(p->leaf,"memory.events",text,sizeof(text))==0 && aios_linux_parse_key(text,"oom_kill",&n)==0)
         o->memory_kills=n>UINT32_MAX?UINT32_MAX:(uint32_t)n;
     if(!p->child)return;
-    if(group_number(p->leaf,"memory.current",&n)==0){o->current_bytes=n;o->known|=AIOS_WORKLOAD_KNOWS_CURRENT;}
     if(group_number(p->leaf,"pids.current",&n)==0){o->tasks=(uint32_t)n;o->known|=AIOS_WORKLOAD_KNOWS_TASKS;}
     uint64_t active,inactive;
     if(group_read(p->leaf,"memory.stat",text,sizeof(text))==0 && aios_linux_parse_key(text,"inactive_file",&inactive)==0 &&
