@@ -1,5 +1,7 @@
 # Processors: what is there, and where work may run
 
+Caches, buses and graphics devices are in [inventory.md](inventory.md); this is what lanes are placed by.
+
 [`aios/topology.h`](../include/aios/topology.h) says what the operating system reports
 about the processors of the machine, and lets an application choose which of them the
 lanes of its runtime may use. Both are optional. By default nothing is pinned.

@@ -59,6 +59,20 @@ Open: containment has run in virtual machines only, and CI skips it; only Linux 
 Next: `process_contained` on a computer with systemd, then the first live run of
 [elpis-compatibility.md](elpis-compatibility.md#before-a-first-live-run), if both owners want it.
 
+## R10 in brief
+
+| | |
+|---|---|
+| Graph | `aios/inventory.h`; `src/platform/common/inventory*.c`: store, answers of i915 and xe, assessment, text. No header of a system in there |
+| Read by | `src/platform/linux/linux_{inventory,graphics,drm}.c`; `src/platform/darwin/darwin_graph.c` (tested) and `darwin_inventory.c` (compiled against stubs, never run on a Mac) |
+| Plan | `distribution/deployment/target_plan.py` and `distribution/arch/archiso/target/policy.json`; acts in `image_build.sh`, where `packages.x86_64` is made |
+| Start | `aios-inventory.service`, `aiosctl reconcile` |
+| Never | a unit inside a GPU as a target because it has a name; a zero for unknown; the builder for the target; a package name from anywhere but the policy; a plan taken at its word; the card node opened by a scan |
+
+Open: no Intel, AMD or NVIDIA device and no Mac has been read; every answer of a driver in the tests is made up or
+random. First on hardware: `aiosctl inventory --json` on a computer with i915, compared with
+`/sys/kernel/debug/dri/*/i915_sseu_status`; then the commands for a Mac in `docs/inventory.md`.
+
 ## SEND BACK
 
 Return a compact terminal receipt with `PHASE`, `SOURCE_HEAD`, `STATUS`, `PLATFORMS`, `BUILD_EXIT`, `TEST_COUNTS`, `ARM_RESULT`, `SHAS`, `BLOCKERS`, `PRODUCTION_QUALIFIED=false` unless comprehensively demonstrated, and `NEXT`. Retain verbose logs and archives locally; no user-upload requirement. No invented PASS or parity claims.

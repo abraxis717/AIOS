@@ -1,0 +1,94 @@
+# An image for one machine
+
+By default an image is for any x86_64 computer. A target plan adds what one machine can use on top of that:
+the inventory of the target ([inventory.md](inventory.md)) selects groups of a policy, and the groups select packages.
+Nothing is taken away, so the image still starts elsewhere, with the same rescue entries and software rendering.
+
+    make target-plan TARGET=host                          look at it, for this machine
+    make target-plan TARGET=target.json PLAN=plan.json    keep it, for another one
+    make live-image PLAN=plan.json                        the image, in out/image-target-DIGEST
+    make live-image-check PLAN=plan.json
+    make usb-wheel PLAN=plan.json                         the bundle for a USB stick
+    aiosctl reconcile                                     on the machine: is it the one?
+
+or without `make`:
+
+    aiosctl inventory --json > target.json                on the target
+    distribution/deployment/target_plan.py plan --target-snapshot target.json --dry-run
+    distribution/deployment/target_plan.py plan --target-snapshot target.json --output plan.json
+    distribution/arch/scripts/live_image.sh --target-plan plan.json
+    distribution/deployment/target_plan.py compare plan.json --release-dir out/image-target-DIGEST
+    distribution/deployment/build_wheel.py --release-dir … --output … --commit … --target-plan plan.json
+
+## Three modes, and no fourth
+
+| | |
+|---|---|
+| `--portable`, or no plan | as always |
+| `--target-host` | the machine that runs the command. The inventory comes through a pipe and is not stored |
+| `--target-snapshot FILE` | another machine; `-` reads a pipe |
+
+The builder is never taken for the target. A target that is missing, malformed, incomplete or of an
+architecture without an image ends the command before anything is written, and nothing takes its place. In a
+virtual machine on a Mac (Lima) `--target-host` is the virtual machine, and the plan says so
+(`source-virtual`); for the Mac, take its own inventory there and import it. macOS shows which devices there
+are; that Linux drives them it can not show (`source-not-linux`).
+
+## What decides
+
+[`policy.json`](../distribution/arch/archiso/target/policy.json) is the only place with names of packages and modules. A
+group has a kind of device and a vendor, free drivers only, and the image profiles it is for. From an inventory the
+planner takes architecture, system, vendor and device numbers, how many of each, and whether a driver was
+bound. No text of it gets into a package list, a path or a command.
+
+| Target has | Added to the desktop image |
+|---|---|
+| Intel GPU | `vulkan-icd-loader vulkan-intel aios-vulkan` |
+| AMD GPU | `vulkan-icd-loader vulkan-radeon aios-vulkan` |
+| NVIDIA GPU | `vulkan-icd-loader vulkan-nouveau aios-vulkan` |
+| virtio GPU | `vulkan-icd-loader vulkan-virtio aios-vulkan` |
+| Mellanox, QLogic, Netronome, Cavium network cards | the firmware package of each, else in the extended image only |
+
+Kernel drivers, firmware of GPUs and Mesa are in every desktop image already: the plan requires the module and adds nothing.
+
+The digest covers all that decides: devices, groups, packages, modules, architecture, the policy, what is
+unknown. It does not depend on order, clocks, load, free memory, link speeds or bus numbers. Where the inventory
+came from and the bus numbers stand beside it as `evidence`.
+
+A plan is not trusted. Whoever takes one derives it again from its devices and the policy of the source being
+built, and refuses it if anything else is in it, whatever its digest says.
+
+## Where it acts
+
+`image_build.sh` puts the package list of a profile together, `packages.x86_64`, which `mkarchiso` installs. The plan's
+packages are appended there, then `pacman` resolves the whole list without installing it, so that a missing
+package or a conflict ends the build at once. After that nothing changes the contents: `build_wheel.py` puts a
+finished image into partitions and never modifies it.
+
+`build.json` then has `target`: the plan's digest, the groups, what was asked for and what was added. Every
+image, also a portable one, has `target_modules`: which of the policy's drivers its kernel has.
+
+## An image that exists already
+
+`compare` and `build_wheel.py --target-plan` read `build.json` and `packages.txt`, if `SHA256SUMS` vouches for them:
+
+| | |
+|---|---|
+| `compatible` | all that the plan asks for is proven to be there, also if the image was built without it |
+| `incompatible` | something is missing. No bundle is made: build an image with the plan |
+| `unknown` | older images do not say which modules they have. No bundle is made either |
+
+Without `--target-plan` a bundle can still be made of any image; it claims then only what the image itself was
+built for. The bundle's `manifest.json` has `target` with the digest, and `complete`: false as long as something is
+unknown about the machine. Bundles without it, and all older ones, stay valid and claim nothing.
+
+## At the start
+
+`aios-inventory.service` of the live system reads the machine again, in memory, and compares it with the plan in
+`/usr/share/aios/target/plan.json`. The result is in `/run/aios-inventory/reconcile`:
+
+`MATCH` · `DIFFERS` (a device is missing or new, another driver or none, no access, another architecture) ·
+`UNKNOWN` · `PORTABLE` (there is no plan)
+
+Bus numbers may have changed; that is noted and never matters, because nothing is bound by them. The start does not
+wait for the unit, nothing is loaded, installed or changed, and whatever it says the desktop comes up as in any image.

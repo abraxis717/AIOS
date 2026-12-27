@@ -358,6 +358,73 @@ class TargetPlanTests(unittest.TestCase):
         plan = json.loads(r.stdout)
         self.assertEqual((plan["mode"], plan["evidence"]["collected"]), ("target", "native"))
 
+    def recorded(self, name, *devices, access="granted"):
+        """A tree of files that says it is a machine with (address, vendor, device, driver)."""
+        root = self.root / name
+
+        def put(path, text):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text)
+
+        put("proc/sys/kernel/arch", "x86_64\n")
+        put("proc/sys/kernel/osrelease", "6.0-test\n")
+        put("proc/cpuinfo", "flags\t: fpu\n")
+        (root / "sys/bus/pci/devices").mkdir(parents=True)
+        for i, (address, vendor, device, driver) in enumerate(devices):
+            at = f"sys/devices/pci0000:00/{address}"
+            for file, text in (("vendor", vendor), ("device", device), ("class", "0x030000")):
+                put(f"{at}/{file}", text + "\n")
+            (root / "sys/bus/pci/devices" / address).symlink_to(f"../../../devices/pci0000:00/{address}")
+            if driver:
+                (root / at / "driver").symlink_to(f"/nowhere/{driver}")
+                node = f"renderD{128 + i}"
+                (root / at / "drm" / node).mkdir(parents=True)
+                (root / at / "drm" / node / "device").symlink_to("../..")
+                (root / "sys/class/drm").mkdir(parents=True, exist_ok=True)
+                (root / "sys/class/drm" / node).symlink_to(f"../../devices/pci0000:00/{address}/drm/{node}")
+                put(f"query/{node}/access", access)
+        put("usr/lib/modules/6.0-test/modules.dep", "kernel/gpu/i915.ko.zst: x\nkernel/gpu/xe.ko.zst:\n")
+        return root
+
+    @unittest.skipUnless(os.environ.get("AIOS_COLLECTOR"), "AIOS_COLLECTOR names no aiosctl")
+    def test_from_a_machine_to_its_start(self):
+        ctl = os.environ["AIOS_COLLECTOR"]
+        one = ("0000:00:02.0", "0x8086", "0x8a5a", "i915")
+        text = subprocess.run([ctl, "inventory", "--json", "--root", self.recorded("planned", one)], capture_output=True, check=True).stdout
+        plan = self.plan(text)
+        self.assertEqual((plan["groups"], plan["unknown"], plan["evidence"]["addresses"]), (["intel-graphics"], ["source-recorded"], {"gpu-0x8086-0x8a5a": ["0000:00:02.0"]}))
+        file = self.root / "plan.json"
+        file.write_text(json.dumps(plan))
+        other = ("0000:01:00.0", "0x10de", "0x2684", "nouveau")
+        for name, devices, more, verdict, words in (
+            ("same", [one], {}, "MATCH", "AS PLANNED  gpu 0000:00:02.0"),
+            ("moved", [("0000:03:00.0", *one[1:])], {}, "MATCH", "another bus number"),
+            ("gone", [], {}, "DIFFERS", "planned 1, found 0"),
+            ("twice", [one, ("0000:04:00.0", *one[1:])], {}, "DIFFERS", "planned 1, found 2"),
+            ("new", [one, other], {}, "DIFFERS", r"gpu 0000:01:00.0 \(0x10de:0x2684\): not in the plan"),
+            ("swapped", [other], {}, "DIFFERS", "planned 1, found 0"),
+            ("unbound", [(*one[:3], None)], {}, "DIFFERS", "no driver is bound"),
+            ("passed", [(*one[:3], "vfio-pci")], {}, "DIFFERS", "bound to vfio-pci, which was not planned"),
+            ("denied", [one], {"access": "denied"}, "DIFFERS", "may not open renderD128"),
+        ):
+            root = self.recorded(name, *devices, **more)
+            before = sorted(p for p in root.rglob("*"))
+            r = subprocess.run([ctl, "reconcile", "--read-only", "--plan", file, "--root", root], capture_output=True, text=True)
+            self.assertRegex(r.stdout, words, name)
+            self.assertIn(f"RECONCILE={verdict}\nCHANGES=NONE\n", r.stdout, name)
+            self.assertEqual(r.returncode, 0 if verdict == "MATCH" else 1, name)
+            self.assertEqual(sorted(root.rglob("*")), before)
+        # A kernel without the driver, one whose drivers are not listed, another architecture.
+        root = self.recorded("bare", one)
+        listed = root / "usr/lib/modules/6.0-test/modules.dep"
+        ask = lambda: subprocess.run([ctl, "reconcile", "--plan", file, "--root", root], capture_output=True, text=True).stdout
+        listed.write_text("kernel/gpu/i915.ko.zst:\n")
+        self.assertIn("DIFFERS  module xe: not in this system", ask())
+        listed.unlink()
+        self.assertIn("RECONCILE=UNKNOWN", ask())
+        (root / "proc/sys/kernel/arch").write_text("aarch64\n")
+        self.assertIn("DIFFERS  architecture: planned x86_64, found aarch64", ask())
+
 
 if __name__ == "__main__":
     unittest.main()

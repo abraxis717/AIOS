@@ -1,6 +1,5 @@
 [Unit]
 Description=Compare this computer with the one that the image was made for
-Documentation=file:///usr/share/doc/aios/inventory.md
 # Nothing waits for it, and nothing depends on what it says: it reads, writes into memory
 # and ends. Outside the targets' own order, so that they do not wait either.
 DefaultDependencies=no

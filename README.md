@@ -57,6 +57,7 @@ disks of the computer alone. It has run in QEMU only, not on physical hardware.
 | [docs/deployment.md](docs/deployment.md) | parts, owners, boundaries |
 | [docs/arch-packages.md](docs/arch-packages.md) | packages: build, install, use the library |
 | [docs/live-image.md](docs/live-image.md), [docs/usb-deployment.md](docs/usb-deployment.md) | the image; USB sticks and persistence |
+| [docs/inventory.md](docs/inventory.md), [docs/target-builds.md](docs/target-builds.md) | what a machine is made of and what of it can be addressed; an image for one machine |
 | [docs/heterogeneous-architecture.md](docs/heterogeneous-architecture.md), [docs/devices.md](docs/devices.md), [docs/topology.md](docs/topology.md) | accelerators: who decides what, memory, queues, fences; processors and placement |
 | [docs/device-adapters.md](docs/device-adapters.md), [docs/cuda.md](docs/cuda.md), [docs/vulkan.md](docs/vulkan.md), [docs/metal.md](docs/metal.md) | adapters: write one, and the three that exist |
 | [docs/device-qualification.md](docs/device-qualification.md), [docs/physical-devices.md](docs/physical-devices.md) | what has been shown about devices and what not; testing yours |
@@ -83,6 +84,7 @@ disks of the computer alone. It has run in QEMU only, not on physical hardware.
 | Devices | `aios/device.h`, `aios/backend.h` | Memory domains, queues, operations, fences and entitlements of accelerators ([more](docs/devices.md)) |
 | Managed workloads | `aios/workload.h`, `aios/link.h`, `aios/process.h` | Programs in processes of their own: admission, memory, frames, their end ([more](docs/managed-workloads.md)); processes: Linux |
 | Topology | `aios/topology.h` | Processors, nodes, classes; optional placement ([more](docs/topology.md)); Linux |
+| Inventory | `aios/inventory.h` | What the machine is made of, connected and addressable; it only describes ([more](docs/inventory.md)); Linux, macOS not yet run |
 | Host collectors | `aios/host.h` | Linux and Darwin measurements ([differences](docs/platforms.md)) |
 | Local services | `aios/service.h`, `aios/client.h` | A versioned protocol for other processes ([more](docs/local-services.md)); Linux |
 

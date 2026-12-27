@@ -133,6 +133,10 @@ if(BUILD_TESTING)
     target_compile_options(aios_python_native PRIVATE ${AIOS_WARNINGS})
     add_test(NAME python COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_python.py
       $<TARGET_FILE:aios_shared> $<TARGET_FILE:aios_python_native> $<TARGET_FILE:aios_spare>)
+    # The planner with the collector just built: from a machine to a plan, and back at its start.
+    add_test(NAME target_plan COMMAND ${Python3_EXECUTABLE} -B -m unittest test_target_plan)
+    set_tests_properties(target_plan PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/distribution/deployment
+      ENVIRONMENT "AIOS_COLLECTOR=$<TARGET_FILE:aiosctl>" FAIL_REGULAR_EXPRESSION "skipped")
     # An instrumented library needs its runtime in the interpreter first, and the
     # interpreter itself keeps memory until it ends.
     if(CMAKE_C_FLAGS MATCHES "fsanitize=(address|thread)")

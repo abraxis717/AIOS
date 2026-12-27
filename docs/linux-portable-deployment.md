@@ -37,6 +37,9 @@ recorded in the release metadata.
 The usb target currently provides interactive planning,
 not physical deployment.
 
+With a target plan ([target-builds.md](target-builds.md)) `make usb-wheel PLAN=plan.json` refuses an image that does not
+prove what the plan asks for, and the manifest names the plan. Without one a bundle is portable, as before.
+
 ## Bundle layout
 
 - EFI.img: 200 MiB FAT32 boot partition.
