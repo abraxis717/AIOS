@@ -450,6 +450,7 @@ What they are is in [managed-workloads.md](managed-workloads.md), which bytes ar
 | `workload_faults` | every allocation, every mutex and every answer of an adapter fails once; nothing is lost |
 | `link` | the contract of frames; 200,000 operations on random streams |
 | `process` | real programs: pieces, truncated frames, silence, floods, death, descendants, descriptors that must not be there, each step at which a start can fail |
+| `process_without_clone3` | the same where the system has no `clone3`, as in many containers |
 | `process_cycles` | 1,820 processes one after the other and side by side; descriptors, children, heap and resident memory before and after |
 | `process_contained` | memory and process limits hold, swap is off, a group is frozen and killed as a whole, processor time is limited, entitlement withdrawn from a program that computes |
 | `elpis_profile` | every byte of both questions and both kinds of reply, each wrong in turn |

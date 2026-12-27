@@ -50,7 +50,7 @@ There is no second authority, scheduler, registry or ledger, and no new class of
         registry           │ of the ledger    │ of the authority
                     └──────┴───── FMS publishes ───┘
                                       │
-                    adapter: aios/process.h (Linux: clone3, cgroup v2, pidfd, pipes)
+                    adapter: aios/process.h (Linux: cgroup v2, clone, pidfd, pipes)
                                       │
                     the program: its own process, memory, control group; pipes only
 ```
@@ -185,10 +185,10 @@ empty and the kernel has removed it.
 
 | Needed | Otherwise |
 |---|---|
-| Linux 5.14, cgroup v2, a delegated group with the memory and pids controllers | `aios_processes_create` is `AIOS_REFUSED` |
+| Linux 5.14 with `clone3`, cgroup v2, a delegated group with the memory and pids controllers | `aios_processes_create` is `AIOS_REFUSED` |
 | not the superuser, or `AIOS_PROCESSES_AS_ROOT` | `AIOS_REFUSED` |
 
-`AIOS_CONTAIN_NONE` does without groups, for tests and for where that is acceptable. Then no limit
+`AIOS_CONTAIN_NONE` does without groups (and without `clone3`, which filters of containers often do not allow), for tests and for where that is acceptable. Then no limit
 is enforced on memory, none is reported (the ceiling is *unknown* in a snapshot, not the one that
 was asked for), and a descendant that has left the session is not found again.
 

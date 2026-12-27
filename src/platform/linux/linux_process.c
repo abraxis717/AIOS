@@ -239,6 +239,16 @@ _Noreturn static void new_process(birth *b) {
            l->environment?(char *const *)(uintptr_t)l->environment:nothing);
     complain(report,AIOS_LAUNCH_EXECUTE);
 }
+/* A copy of this process, and a descriptor of it. Only the newer call can put it into a group from
+   its first moment on; where that is not wanted the older one is enough, which filters of system
+   calls, such as those of containers, know better. */
+static long create_in(int group,int *pidfd) {
+    struct clone_args c;memset(&c,0,sizeof(c));
+    c.flags=CLONE_PIDFD|CLONE_INTO_CGROUP;c.exit_signal=SIGCHLD;
+    c.pidfd=(uint64_t)(uintptr_t)pidfd;c.cgroup=(uint64_t)group;
+    return syscall(SYS_clone3,&c,sizeof(c));
+}
+static long create(int *pidfd){return syscall(SYS_clone,(unsigned long)(CLONE_PIDFD|SIGCHLD),NULL,pidfd,NULL,NULL);}
 static int texts(const char *const *list) {
     uint32_t n=0;
     while(list[n])if(++n>AIOS_PROCESS_TEXTS)return 0;
@@ -316,12 +326,9 @@ static int start(void *context,const aios_workload_start_info *s,void **out) {
     p->report=b.report[0];b.report[0]=-1;counted(a,1);
     if(set_nonblocking(p->report)!=0 || watch(a,p->report,EPOLLIN)!=0)goto over;
     step=AIOS_LAUNCH_CREATE;
-    struct clone_args c;memset(&c,0,sizeof(c));
-    c.flags=CLONE_PIDFD|(contained?CLONE_INTO_CGROUP:0);
-    c.pidfd=(uint64_t)(uintptr_t)&p->pidfd;c.exit_signal=SIGCHLD;c.cgroup=contained?(uint64_t)p->leaf:0;
     sigset_t all,before;sigfillset(&all);
     pthread_sigmask(SIG_SETMASK,&all,&before);
-    long pid=syscall(SYS_clone3,&c,contained?sizeof(c):offsetof(struct clone_args,cgroup));
+    long pid=contained?create_in(p->leaf,&p->pidfd):create(&p->pidfd);
     if(pid==0)new_process(&b);
     error=errno;
     pthread_sigmask(SIG_SETMASK,&before,NULL);
@@ -507,6 +514,7 @@ int aios_processes_create(const aios_processes_config *c,aios_processes **out) {
     if(rc==AIOS_OK && c->group) {
         a->group=open(c->group,O_RDONLY|O_DIRECTORY|O_CLOEXEC);
         if(a->group<0 || !delegated(a->group))rc=AIOS_REFUSED;
+        if(syscall(SYS_clone3,NULL,0)<0 && errno==ENOSYS)rc=AIOS_REFUSED;     /* nothing to create: EINVAL */
     }
     if(rc==AIOS_OK && pthread_mutex_init(&a->mutex,NULL)!=0)rc=AIOS_INTERNAL;
     if(rc!=AIOS_OK) {

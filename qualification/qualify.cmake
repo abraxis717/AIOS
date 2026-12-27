@@ -300,9 +300,10 @@ elseif(NOT CMAKE_HOST_APPLE)
       if(test_name MATCHES "timing$" OR test_name MATCHES "\\.")
         continue()
       endif()
-      # They create processes with clone3, which Valgrind answers with ENOSYS.
+      # They need a descriptor of each process that they create. Valgrind refuses CLONE_PIDFD, and
+      # has no clone3.
       if(test_name MATCHES "^test_(process|process_cycles|process_contained|elpis_transport)$")
-        list(APPEND na_arms "valgrind ${test_name} (Valgrind has no clone3)")
+        list(APPEND na_arms "valgrind ${test_name} (Valgrind has no CLONE_PIDFD)")
         continue()
       endif()
       math(EXPR count "${count} + 1")
