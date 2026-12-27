@@ -1,0 +1,424 @@
+{
+ "format": 1,
+ "phase": "AIOS_R9_MANAGED_NATIVE_WORKLOADS",
+ "status": "PARTIAL",
+ "why_partial": "containment was shown in virtual machines under software emulation and not on a computer; Elpis was not run",
+ "source_head": "4e9049107cd251f271c4d79944ce281f5c16dcc6",
+ "source_tree_clean": true,
+ "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39; x86_64",
+ "results": {
+  "portable_and_native_processes": "PASS",
+  "containment_in_a_minimal_machine": "PASS",
+  "containment_with_systemd": "PASS",
+  "containment_on_this_host": "BLOCKED: no delegated group of cgroup v2 here",
+  "persistent_writes": "PASS"
+ },
+ "not_run": [],
+ "elpis": {
+  "STATIC_CONTRACT_COMPATIBILITY": "PASS",
+  "SYNTHETIC_TRANSPORT_COMPATIBILITY": "PASS",
+  "HOST_PREREQUISITES": {
+   "this_host": "FAIL",
+   "minimal_machine": "PASS",
+   "machine_with_systemd": "PASS"
+  },
+  "LIVE_ELPIS_INTEGRATION": "NOT_RUN",
+  "reference": [
+   "commit 182064efd19c00eb79e3698d0c16583d532bb11a",
+   "tree f5bc606cfc3b9d53098b832ec61c50fda07b994d",
+   "the checkout has no changes and no other files",
+   "sha256 8a49c44ebe33a685c7e826d216ce9b786c469ac5670f26f802806152a7a40c6b ELPIS_SYSTEM.json",
+   "sha256 6f88346f37141a7c4677eff9892c508fb4a2a5d3059f073b68fa2e71b0485afa source/native/runtime/model_protocol/include/elpis/model_ipc.h",
+   "sha256 d735a05f83bc57dfeccf1ad1c3263dc89b1fc41e41252101272fdf9b4918738c source/native/runtime/model_protocol/include/elpis/model_protocol.h",
+   "sha256 16969cf2c8e8f2007be1345163a824da8a1243d80657b5860fac74ac7bc71ce5 source/native/runtime/model_protocol/src/host_loop.rs",
+   "sha256 fbdbaface8af2e5362f78addcfc47760facc73bb1e06ac6525c50b61d7ce6a80 source/native/runtime/model_protocol/src/host_main.rs",
+   "sha256 00ad290e59ecd42868754c9f8d777e90ab9d03f585d8b2a2f43b628417aebdd6 source/native/runtime/model_protocol/src/ipc_guard.c",
+   "sha256 7860a9aa69c127236ef00a275a2e73375391f4a86ea2f59ab5a53d481e2d0195 source/native/runtime/model_protocol/src/model_dispatch.rs",
+   "sha256 e9a5b575cdaa7c745265bf9ad1f8d8e46109a45cf0a630665cc6441f337a039b source/native/runtime/model_protocol/src/model_ipc.c",
+   "sha256 bc67c4e78ee96c7f7171d99d205f6cb4fe681daaf41544660839f4c8ce01a33b source/native/runtime/model_protocol/src/model_protocol.c",
+   "ELPIS_FRAME_MAX = 2308  include/elpis/model_ipc.h",
+   "ELPIS_PACKET_MAX = 2312  include/elpis/model_ipc.h",
+   "ELPIS_PACKET_MAX = 2312  src/ipc_guard.c",
+   "ELPIS_MODEL_LANE = 0  include/elpis/model_ipc.h",
+   "ELPIS_OPERATOR_LANE = 1  include/elpis/model_ipc.h",
+   "ELPIS_REQUESTS = 4096  src/host_loop.rs",
+   "ELPIS_REQUESTS = 4096  src/model_dispatch.rs",
+   "ELPIS_TICKS = 65536  src/host_loop.rs",
+   "ELPIS_POLL_MS = 100  src/host_loop.rs",
+   "ELPIS_LANDLOCK_ABI = 5  src/ipc_guard.c",
+   "ELPIS_GUARD_EXIT = 125  src/ipc_guard.c",
+   "ELPIS_INSPECT_REQUEST = 32  include/elpis/model_protocol.h",
+   "ELPIS_INSPECT_ERROR = 32  include/elpis/model_protocol.h",
+   "ELPIS_STATUS_REQUEST = 24  src/host_loop.rs",
+   "ELPIS_STATUS_REPLY = 128  src/host_loop.rs",
+   "INSPECT is operation 1 and its answer has 128 bytes after the header  src/model_protocol.c",
+   "a request has no status, and one of INSPECT no payload  src/model_protocol.c",
+   "requests begin with ELQ1, answers with ELR1  src/model_protocol.c",
+   "numbers on the model lane have no gap  src/model_dispatch.rs",
+   "the operator lane: ELO1, version 1, numbers without a gap  src/host_loop.rs",
+   "STATUS is operation 1 and names no proposal  src/host_loop.rs",
+   "the coordinate of STATUS begins at 32  src/host_loop.rs",
+   "a program without arguments  src/host_main.rs",
+   "lanes on 3, 4 and 5, 6  src/model_ipc.c",
+   "a part of a frame written ends the lane  include/elpis/model_ipc.h",
+   "the end of a lane by its peer  src/model_ipc.c",
+   "128 MiB to 4 GiB and no swap  src/ipc_guard.c",
+   "no swap on the machine  src/ipc_guard.c",
+   "an ordinary user without capabilities  src/ipc_guard.c",
+   "one task  src/ipc_guard.c",
+   "six different anonymous pipes  src/ipc_guard.c",
+   "ready  src/ipc_guard.c",
+   "a clean end  src/host_loop.rs",
+   "ELPIS_PACKET_MAX = 2312  ELPIS_SYSTEM.json max_packet",
+   "ELPIS_POLL_MS = 100  ELPIS_SYSTEM.json poll_max_ms",
+   "ELPIS_TICKS = 65536  ELPIS_SYSTEM.json host_ticks",
+   "ELPIS_REQUESTS = 4096  ELPIS_SYSTEM.json model_attempts",
+   "ELPIS_REQUESTS = 4096  ELPIS_SYSTEM.json operator_commands"
+  ]
+ },
+ "suites": {
+  "core": {
+   "link": {
+    "assertions": 1169,
+    "result": "PASS"
+   },
+   "workload": {
+    "assertions": 512,
+    "result": "PASS"
+   },
+   "workload_stress": {
+    "assertions": 7,
+    "result": "PASS"
+   },
+   "workload_faults": {
+    "assertions": 281,
+    "result": "PASS"
+   },
+   "process": {
+    "assertions": 271,
+    "result": "PASS"
+   },
+   "process_cycles": {
+    "assertions": 16,
+    "result": "PASS"
+   },
+   "elpis_profile": {
+    "assertions": 2936,
+    "result": "PASS"
+   },
+   "elpis_transport": {
+    "assertions": 189,
+    "result": "PASS"
+   }
+  },
+  "vm": {
+   "process_contained": {
+    "assertions": 77,
+    "result": "PASS"
+   },
+   "process_cycles": {
+    "assertions": 16,
+    "result": "PASS"
+   },
+   "elpis_transport": {
+    "assertions": 189,
+    "result": "PASS"
+   }
+  },
+  "systemd": {
+   "process_contained": {
+    "assertions": 77,
+    "result": "PASS"
+   },
+   "process_cycles": {
+    "assertions": 16,
+    "result": "PASS"
+   },
+   "elpis_transport": {
+    "assertions": 189,
+    "result": "PASS"
+   },
+   "workloads_with_systemd": {
+    "assertions": 11,
+    "result": "PASS"
+   }
+  }
+ },
+ "counts": {
+  "lifecycle_transitions": 150011,
+  "starts": 15577,
+  "framed_operations": 200000,
+  "process_cycles": {
+   "core": {
+    "processes": 1820,
+    "contained": 0,
+    "descriptors_before": 5,
+    "descriptors_after": 5,
+    "peak_descriptors_of_adapter": 26,
+    "children_after": 0
+   },
+   "vm": {
+    "processes": 1820,
+    "contained": 1,
+    "descriptors_before": 7,
+    "descriptors_after": 7,
+    "peak_descriptors_of_adapter": 31,
+    "children_after": 0
+   },
+   "systemd": {
+    "processes": 1820,
+    "contained": 1,
+    "descriptors_before": 6,
+    "descriptors_after": 6,
+    "peak_descriptors_of_adapter": 31,
+    "children_after": 0
+   }
+  }
+ },
+ "measurements": {
+  "native_without_groups": {
+   "footprint_1_links": {
+    "table_fixed_bytes": 432,
+    "adapter_fixed_bytes": 168,
+    "table_place_bytes": 18208,
+    "adapter_place_bytes": 128
+   },
+   "footprint_2_links": {
+    "table_fixed_bytes": 432,
+    "adapter_fixed_bytes": 168,
+    "table_place_bytes": 26400,
+    "adapter_place_bytes": 128
+   },
+   "table_register": {
+    "p50_us": 0.1,
+    "p95_us": 0.14,
+    "p99_us": 0.18,
+    "max_us": 40.33
+   },
+   "table_admission": {
+    "p50_us": 0.18,
+    "p95_us": 0.29,
+    "p99_us": 0.36,
+    "max_us": 29.64
+   },
+   "table_snapshot": {
+    "p50_us": 0.12,
+    "p95_us": 0.17,
+    "p99_us": 0.2,
+    "max_us": 32.24
+   },
+   "table_retire": {
+    "p50_us": 0.08,
+    "p95_us": 0.14,
+    "p99_us": 0.2,
+    "max_us": 43.71
+   },
+   "snapshot_running": {
+    "p50_us": 0.12,
+    "p95_us": 0.12,
+    "p99_us": 0.21,
+    "max_us": 24.74
+   },
+   "table": {
+    "transitions": 100004
+   },
+   "round_trip_64": {
+    "p50_us": 29.6,
+    "p95_us": 44.87,
+    "p99_us": 60.59,
+    "max_us": 286.08
+   },
+   "round_trip_4092": {
+    "p50_us": 30.04,
+    "p95_us": 45.92,
+    "p99_us": 67.62,
+    "max_us": 1365.94
+   },
+   "admission": {
+    "p50_us": 1.34,
+    "p95_us": 1.67,
+    "p99_us": 2.37,
+    "max_us": 8.98
+   },
+   "start_call": {
+    "p50_us": 163.66,
+    "p95_us": 233.67,
+    "p99_us": 337.71,
+    "max_us": 391.65
+   },
+   "start_until_ready": {
+    "p50_us": 1304.98,
+    "p95_us": 1595.03,
+    "p99_us": 1973.59,
+    "max_us": 2400.3
+   },
+   "shutdown": {
+    "p50_us": 200.97,
+    "p95_us": 323.67,
+    "p99_us": 367.05,
+    "max_us": 613.88
+   },
+   "reclamation": {
+    "p50_us": 18.29,
+    "p95_us": 29.06,
+    "p99_us": 43.09,
+    "max_us": 112.58
+   },
+   "kill_until_reclaimed": {
+    "p50_us": 203.54,
+    "p95_us": 320.53,
+    "p99_us": 373.46,
+    "max_us": 433.37
+   },
+   "cycles": {
+    "processes": 1000,
+    "collected": 1000,
+    "children_after": 0,
+    "peak_children": 1,
+    "groups_after": 0,
+    "descriptors_before": 5,
+    "descriptors_with_one": 12,
+    "descriptors_after": 5,
+    "reserved_before": 0,
+    "reserved_after": 0,
+    "committed_before": 211632,
+    "committed_after": 211632
+   },
+   "active": {
+    "heap_of_registered": 0,
+    "heap_of_started": 0,
+    "descriptors_each": 7,
+    "guest_resident_bytes": 1249280
+   }
+  },
+  "emulated_with_groups": {
+   "footprint_1_links": {
+    "table_fixed_bytes": 432,
+    "adapter_fixed_bytes": 168,
+    "table_place_bytes": 18208,
+    "adapter_place_bytes": 128
+   },
+   "footprint_2_links": {
+    "table_fixed_bytes": 432,
+    "adapter_fixed_bytes": 168,
+    "table_place_bytes": 26400,
+    "adapter_place_bytes": 128
+   },
+   "table_register": {
+    "p50_us": 1.31,
+    "p95_us": 1.56,
+    "p99_us": 2.05,
+    "max_us": 625.25
+   },
+   "table_admission": {
+    "p50_us": 2.43,
+    "p95_us": 3.2,
+    "p99_us": 5.76,
+    "max_us": 2462.41
+   },
+   "table_snapshot": {
+    "p50_us": 1.76,
+    "p95_us": 2.1,
+    "p99_us": 3.0,
+    "max_us": 613.24
+   },
+   "table_retire": {
+    "p50_us": 1.3,
+    "p95_us": 1.76,
+    "p99_us": 3.23,
+    "max_us": 928.32
+   },
+   "snapshot_running": {
+    "p50_us": 0.8,
+    "p95_us": 1.35,
+    "p99_us": 1.69,
+    "max_us": 3633.64
+   },
+   "table": {
+    "transitions": 100004
+   },
+   "round_trip_64": {
+    "p50_us": 171.54,
+    "p95_us": 415.5,
+    "p99_us": 690.12,
+    "max_us": 3421.92
+   },
+   "round_trip_4092": {
+    "p50_us": 245.58,
+    "p95_us": 687.37,
+    "p99_us": 1080.32,
+    "max_us": 3544.61
+   },
+   "admission": {
+    "p50_us": 47.71,
+    "p95_us": 255.64,
+    "p99_us": 5104.76,
+    "max_us": 5104.76
+   },
+   "start_call": {
+    "p50_us": 9122.07,
+    "p95_us": 13570.01,
+    "p99_us": 14865.98,
+    "max_us": 14865.98
+   },
+   "start_until_ready": {
+    "p50_us": 18925.68,
+    "p95_us": 25858.1,
+    "p99_us": 30316.46,
+    "max_us": 30316.46
+   },
+   "shutdown": {
+    "p50_us": 3174.07,
+    "p95_us": 4729.04,
+    "p99_us": 6675.17,
+    "max_us": 6675.17
+   },
+   "reclamation": {
+    "p50_us": 1676.94,
+    "p95_us": 2740.65,
+    "p99_us": 4022.43,
+    "max_us": 4022.43
+   },
+   "kill_until_reclaimed": {
+    "p50_us": 4880.48,
+    "p95_us": 6990.85,
+    "p99_us": 8723.91,
+    "max_us": 8723.91
+   },
+   "cycles": {
+    "processes": 200,
+    "collected": 200,
+    "children_after": 0,
+    "peak_children": 1,
+    "groups_after": 0,
+    "descriptors_before": 7,
+    "descriptors_with_one": 15,
+    "descriptors_after": 7,
+    "reserved_before": 0,
+    "reserved_after": 0,
+    "committed_before": 211632,
+    "committed_after": 211632
+   },
+   "active": {
+    "heap_of_registered": 0,
+    "heap_of_started": 0,
+    "descriptors_each": 8,
+    "guest_resident_bytes": 753664,
+    "guest_group_bytes": 315392,
+    "guest_group_peak_bytes": 524288
+   }
+  },
+  "note": "the second comes from a machine without hardware virtualization: its times say nothing of a computer"
+ },
+ "logs_sha256": {
+  "core.log": "c32a8e6a2189fcc1b72d6404c726ca4c0b8fdb5bf5154ac1af619a8d5d733673",
+  "measured.log": "c0fe5d080f6b7e6913f58e7826a1ad650e360e74825a073b1d19273dad9ec7ac",
+  "vm.log": "2813c1788a5b9964b2e734ff396d3dd93ed8f83995df3f890746250eba2bf8bd",
+  "vm-measured.log": "c980b72f5ee21fa239fe509bcfd6aaaa0c7f549957374b57caf55ccb33a9816a",
+  "systemd.log": "bf7d780820e85ce2cf713bbea79168f08fbb75459ec1d2d62d12781c033ad893",
+  "reference.log": "cad6ee48e6039576f7d30a3f9fce2ef8f73dde1191c3c3e823f95cae3d5b85e3",
+  "host.log": "430565fda07f7fbf5d968170c1a9bf2200bab389bc13782492d9894041b1a7d2",
+  "writes.log": "4b53c72a154b127cf016fd8e0c96dce48ea21ee10a95326995e65ff1e4e4a09b"
+ },
+ "production_qualified": false
+}

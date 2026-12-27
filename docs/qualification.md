@@ -457,6 +457,24 @@ What they are is in [managed-workloads.md](managed-workloads.md), which bytes ar
 | `elpis_transport` | a stand-in that behaves as published: guard, 4,096 questions on each lane, one lane closed, both closed, its own end |
 | `example_supervise` | the example against the installed library, seen with `aiosctl workloads` |
 
+### Results for commit `4e90491`
+
+* **Runtime**: 90 of 91 tests with GCC and Clang, release and debug, and with GCC's address, undefined and thread sanitizers;
+  53 programs under Valgrind: `r9_runtime_receipt.json`. The other one is `process_contained`, *skipped* because this host has no
+  delegated group. Clang's sanitizers are missing here, so the receipt says `PARTIAL`. On Arch the same with GCC 16.2, and it builds
+  with Clang 23.1.
+* **Containment**: under Linux 7.3.11 with nothing but cgroup v2, as an ordinary user, in two virtual machines: a minimal one, and the
+  core image of S10 with systemd 263 and `aios-run --delegate`. Software emulation: the kernel is real, the times are not those of
+  a computer. **Never on a computer itself.**
+* **Counts**: 150,011 transitions compared with the ledger, 200,000 operations on frames, 1,820 processes in each of three
+  environments: `r9_workloads_receipt.json`, with the latencies.
+* **Packages, desktop, deployment**: the four packages of Arch built from this commit, with 49 checks of installing, using and
+  removing them; the seven suites of the desktop; 136 tests of sticks and persistence. No new image was built.
+* **Files**: 10,820 calls that open or make something, none of them for writing outside control groups.
+
+What the full matrix and the systemd machine found is fixed and has a test: a hang between copying a process and `execve`, crashes
+that reached `systemd-coredump`, a peak below the present, arguments that `systemd-run` changed, and starts in containers without `clone3`.
+
 ## Coverage
 
 | Requirement | Suites |

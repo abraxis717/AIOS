@@ -44,6 +44,21 @@ only promised here. The published Elpis host is compared with it and was not sta
 (`docs/elpis-compatibility.md`, with what a first live run needs); `src/integration/elpis` must never learn to approve anything.
 Status in `docs/qualification.md`.
 
+## R9 in brief
+
+| | |
+|---|---|
+| Portable part | `src/core/workload.c` (states, reservation, ticket, output), `src/core/link.c` (frames) |
+| Linux | `src/platform/linux/linux_process.c`, the only file that knows processes and control groups |
+| Run it | `ctest -R 'workload\|link\|process\|elpis'`; `make workload-vm KERNEL=vmlinuz` for real limits; `aios-run --delegate` on a machine with systemd |
+| Lock order | async, workloads, devices, …; none is held while an adapter is called |
+| Never | a second ledger or scheduler for processes; a function of a library between copy and `execve`; a zero for what was not measured; anything that approves in `src/integration/elpis` |
+
+Open: containment has run in virtual machines only, and CI skips it; only Linux has an adapter; the new calls carry the version
+0.10.0 until somebody makes a release; a workload that computes counts twice for the FMS, as a lane and as load of the host.
+Next: `process_contained` on a computer with systemd, then the first live run of
+[elpis-compatibility.md](elpis-compatibility.md#before-a-first-live-run), if both owners want it.
+
 ## SEND BACK
 
 Return a compact terminal receipt with `PHASE`, `SOURCE_HEAD`, `STATUS`, `PLATFORMS`, `BUILD_EXIT`, `TEST_COUNTS`, `ARM_RESULT`, `SHAS`, `BLOCKERS`, `PRODUCTION_QUALIFIED=false` unless comprehensively demonstrated, and `NEXT`. Retain verbose logs and archives locally; no user-upload requirement. No invented PASS or parity claims.
