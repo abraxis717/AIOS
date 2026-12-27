@@ -265,13 +265,20 @@ def compile_iso(iso, output, version, commit, expected, target=None):
         system_image = work / "SYSTEM.img"
         make_image(system_image, SYSTEM_BYTES)
 
-        run(
-            "mkfs.ext4", "-F", "-m", "0",
-            "-L", "AIOS_SYSTEM",
-            "-U", system_uuid,
-            "-E", "lazy_itable_init=0,lazy_journal_init=0",
-            "-d", system, system_image,
-        )
+        try:
+            run(
+                "mkfs.ext4", "-F", "-m", "0",
+                "-L", "AIOS_SYSTEM",
+                "-U", system_uuid,
+                "-E", "lazy_itable_init=0,lazy_journal_init=0",
+                "-d", system, system_image,
+            )
+        except subprocess.CalledProcessError as error:
+            size = (tree / "aios/x86_64/airootfs.sfs").stat().st_size
+            raise RuntimeError(
+                f"The system filesystem was not made: the system of this image has {size} bytes, "
+                f"the partition {SYSTEM_BYTES} with what the filesystem itself needs"
+            ) from error
 
         run("e2fsck", "-fn", system_image)
 
@@ -305,10 +312,10 @@ def compile_iso(iso, output, version, commit, expected, target=None):
         for source in efi.rglob("*"):
             if source.is_file():
                 relative = source.relative_to(efi)
-                target = resolve_fat_path(efi_readback, str(relative))
+                written = resolve_fat_path(efi_readback, str(relative))
 
                 require(
-                    target.is_file() and digest(source) == digest(target),
+                    written.is_file() and digest(source) == digest(written),
                     f"EFI readback mismatch: {relative}",
                 )
 

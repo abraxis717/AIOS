@@ -12,6 +12,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+import compile_iso
 import target_plan as tp
 
 from assemble import assemble
@@ -348,6 +349,35 @@ class TargetPlanTests(unittest.TestCase):
             manifest = (self.root / "with/manifest.json").read_bytes()
             self.assertIn(hashlib.sha256(manifest).hexdigest() + "  manifest.json", (self.root / "with/SHA256SUMS").read_text())
         self.assertNotIn("target", json.loads((self.root / "without/manifest.json").read_text()))
+
+    def test_only_the_target_given_reaches_the_bundle(self):
+        # The tools are not run; what the assembler is called with is.
+        iso, calls = self.root / "x.iso", []
+        iso.write_bytes(b"iso")
+
+        def efi(tree, boot, out):
+            (out / "EFI").mkdir(parents=True)
+            (out / "EFI/entry.conf").write_text("entry")
+
+        def run(*arguments, capture=False):
+            calls.append([str(a) for a in arguments])
+            if arguments[0] == "mcopy" and "::*" in arguments:      # reading back what was written
+                (arguments[-1] / "EFI").mkdir()
+                (arguments[-1] / "EFI/entry.conf").write_text("entry")
+            if arguments[0] == "debugfs":
+                Path(arguments[2].split()[-1]).write_bytes(b"system")
+            return "11111111-2222-3333-4444-555555555555"
+
+        with mock.patch.multiple(compile_iso, run=run, extract_iso=lambda *a: (None, None), extract_efi=efi, bind_entries=lambda *a: 1,
+                                 make_image=lambda *a: None, prepare_system=lambda *a: hashlib.sha512(b"system").hexdigest(),
+                                 stage=lambda *a: None), \
+                mock.patch.object(compile_iso.uuid, "uuid4", lambda: "11111111-2222-3333-4444-555555555555"), \
+                mock.patch.object(compile_iso.shutil, "disk_usage", lambda p: mock.Mock(free=1 << 40)), redirect_stdout(io.StringIO()):
+            for given in ("target.json", None):
+                compile_iso.compile_iso(iso, self.root / "out", "0.10.0", "a" * 40, hashlib.sha256(b"iso").hexdigest(), given)
+                last = calls[-1]
+                self.assertIn("assemble.py", last[1])
+                self.assertEqual(last[last.index("--target") + 1:] if "--target" in last else None, [given] if given else None)
 
     # --- from the collector's own words, if one was built
 
