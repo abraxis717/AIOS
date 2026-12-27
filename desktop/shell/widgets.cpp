@@ -2,7 +2,6 @@
 #include "../config/config.h"
 #include "../ui/calendar.h"
 #include "../ui/compute.h"
-#include <QDateTime>
 #include <QLocale>
 using namespace aios;
 namespace {
@@ -41,7 +40,7 @@ const QList<WidgetKind> &widgetKinds() {
     using V = const WidgetView &;
     static const QList<WidgetKind> k{
         {"clock", "Clock", "", 1000, false, [](QPainter &p, const QRect &r, V v) {
-            const QDateTime n = QDateTime::currentDateTime();
+            const QDateTime &n = v.now;
             const Theme &t = Theme::current();
             QFont f = t.font(true); f.setPixelSize(std::clamp(r.height() / 2, t.pixels, 160));
             const QJsonObject c = Config::load("desktop").value["clock"].toObject();
@@ -54,8 +53,8 @@ const QList<WidgetKind> &widgetKinds() {
             p.setFont(small);
             p.drawText(r.adjusted(0, r.height() * 2 / 3, 0, 0), Qt::AlignCenter, m.elidedText(day, Qt::ElideRight, r.width()));
         }, nullptr, nullptr},
-        {"calendar", "Calendar", "", 60000, false, [](QPainter &p, const QRect &r, V v) { paintMonth(p, r, QDate::currentDate().addMonths(v.at), QDate::currentDate(), false, v.pixels); },
-         [](V v) { return QLocale().toString(QDate::currentDate().addMonths(v.at), "MMMM yyyy"); }, [](V) { return qMakePair(-1200, 1200); }},
+        {"calendar", "Calendar", "", 60000, false, [](QPainter &p, const QRect &r, V v) { paintMonth(p, r, v.now.date().addMonths(v.at), v.now.date(), false, v.pixels); },
+         [](V v) { return QLocale().toString(v.now.date().addMonths(v.at), "MMMM yyyy"); }, [](V) { return qMakePair(-1200, 1200); }},
         {"cpu", "Processors", "aios-properties.desktop", 1000, true, [](QPainter &p, const QRect &r, V v) {
             const auto &s = v.sample;
             gauge(p, r, v, s.cpu >= 0 ? QString("%1 % busy").arg(s.cpu * 100, 0, 'f', 0) : "measuring...", s.cpu);

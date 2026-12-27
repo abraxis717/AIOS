@@ -5,6 +5,7 @@
 #include "widgets.h"
 #include <QJsonArray>
 #include <QJsonObject>
+#include <optional>
 
 // One tile: an application, or a widget with a title bar and controls of its own. How
 // large it is, is the grid's business alone.
@@ -16,6 +17,7 @@ public:
     const WidgetKind *kind = nullptr;
     QString service = "not configured";
     int interval = 0; qint64 due = 0;
+    static std::optional<QDateTime> moment;  // what all tiles take for the present; nothing: the present
     QSize cells() const;
     QString opens() const;
     void refresh();                          // what the widget shows may have changed
