@@ -443,6 +443,30 @@ def core_pressure():
     return m
 
 
+def machine_as_planned(m, card):
+    """What the start said about this machine, against what was put into it."""
+    said = m.until(lambda: (lambda a: a if 'CHANGES=NONE' in a else None)(m.sh('cat /run/aios-inventory/reconcile 2>/dev/null; true')), 60) or ''
+    verdict = (re.findall('^RECONCILE=(.*)$', said, re.M) or ['none'])[0]
+    plan = build.get('target')
+    seen = json.loads(m.sh('aiosctl inventory --json'))
+    gpus = [n for n in seen['nodes'] if n['kind'] == 'gpu' and n['facts'].get('gpu.nature', {}).get('value') not in ('software', 'firmware-framebuffer')]
+    value = lambda n, f: n['facts'].get(f, {}).get('value')
+    ids = ['0x%04x:0x%04x' % (value(seen['nodes'][n['in']], 'pci.vendor'), value(seen['nodes'][n['in']], 'pci.device')) for n in gpus]
+    m.check(ids == [{'VGA': '0x1234:0x1111', 'virtio-vga': '0x1af4:0x1050'}[card]] and seen['nodes'][0]['facts']['machine.virtual']['value'] == 1, f'the inventory has the one graphics device of this virtual machine: {ids}')
+    active = [n['key'] for n in seen['nodes'] if n['kind'] == 'connector' and value(n, 'connector.active') == 1]
+    m.check(len(active) == 1, f'and the connector that shows the desktop: {active}')
+    if plan:
+        planned = sorted(set(re.findall('gpu ([0-9a-fx]{6}:[0-9a-fx]{6})', m.sh("sed -n 's/.*\"gpu-\\(0x....\\)-\\(0x....\\)\".*/gpu \\1:\\2/p' /usr/share/aios/target/plan.json"))))
+        wanted = 'MATCH' if planned == ids else 'DIFFERS'
+    else:
+        wanted = 'PORTABLE'
+    m.check(verdict == wanted, f'compared with the plan at the start: {verdict}, as it should')
+    m.check(m.sh('systemctl show -P Result aios-inventory.service') == 'success', 'which is no failed unit, whatever it said')
+    (m.dir / 'reconcile.txt').write_text(said)
+    (m.dir / 'inventory.json').write_text(json.dumps(seen, indent=1))
+    (m.dir / 'inventory.txt').write_text(m.sh('aiosctl inventory'))
+
+
 def desktop_uefi():
     """UEFI, from a USB stick: the desktop, used by mouse and keyboard, and turned off from its menu."""
     m = Machine('desktop-uefi')
@@ -452,6 +476,7 @@ def desktop_uefi():
         time.sleep(15)
         m.memory('memory_used_after_start_bytes')
         m.shares()
+        machine_as_planned(m, 'VGA')
         m.press('taskbar', 'start')
         m.check(bool(m.until(lambda: m.part('start-menu', 'Settings'), 20)), 'a click on Start opens the menu')
         m.picture('start-menu')
@@ -578,6 +603,7 @@ def desktop_bios():
     m.menu('text console')
     m.up()
     if m.desktop():
+        machine_as_planned(m, 'virtio-vga')
         # Metro by the setting, a click on Start, and the keyboard; and the menu, which stays.
         surface = lambda name: next((s['at'] for s in (m.state() or {}).get('surfaces', []) if s['name'] == name), None)
         m.sh('aios-config set desktop start.mode metro && aios-config reload', user=True)

@@ -136,18 +136,17 @@ static void ask(scan *s,uint32_t unit,const char *entry,const char *file,ask_wha
     default:break;
     }
 }
-/* From the entry that a program without rights may usually open; the other one if that fails. */
+/* Only through the render node. The first who opens the card node becomes the master of the
+   display, and a display server that starts at that moment would be refused. */
 static void question(scan *s,uint32_t unit) {
     aios_inventory *g=s->g;
     /* The text stays where it is; the fact itself may move when others are added. */
     const graph_fact *known=aios_graph_known(g,unit,"gpu.driver");
     const char *d=known?known->text:NULL;
     const int i915=d && !strcmp(d,"i915"),xe=d && !strcmp(d,"xe");
-    uint32_t entry=NONE;int best=-1;
+    uint32_t entry=NONE;
     for(uint32_t c=g->node[unit].child;c!=NONE;c=g->node[c].next) {
-        if(g->node[c].kind!=AIOS_UNIT_ENDPOINT)continue;
-        const int render=!strncmp(g->node[c].key,"renderD",7),open=aios_graph_known(g,c,"endpoint.access")!=NULL,worth=open*2+render;
-        if(worth>best){best=worth;entry=c;}
+        if(g->node[c].kind==AIOS_UNIT_ENDPOINT && !strncmp(g->node[c].key,"renderD",7)){entry=c;break;}
     }
     if(!i915 && !xe) {
         const int amd=d && !strcmp(d,"amdgpu");
@@ -156,7 +155,7 @@ static void question(scan *s,uint32_t unit) {
             "this collector knows no documented read-only query of the driver for its units");
         return;
     }
-    if(entry==NONE){aios_graph_missing(g,unit,"eu.count",AIOS_FACT_UNAVAILABLE,i915?"i915":"xe",AIOS_SCOPE_HARDWARE,"the driver offers no entry to ask");return;}
+    if(entry==NONE){aios_graph_missing(g,unit,"eu.count",AIOS_FACT_UNAVAILABLE,i915?"i915":"xe",AIOS_SCOPE_HARDWARE,"the driver has no render node, and the card node is not opened: that could take the display");return;}
     known=aios_graph_known(g,entry,"endpoint.file");
     const char *key=g->node[entry].key,*file=known?known->text:NULL;
     if(!file)return;

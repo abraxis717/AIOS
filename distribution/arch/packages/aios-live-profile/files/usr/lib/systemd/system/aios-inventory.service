@@ -1,0 +1,34 @@
+[Unit]
+Description=Compare this computer with the one that the image was made for
+Documentation=file:///usr/share/doc/aios/inventory.md
+# Nothing waits for it, and nothing depends on what it says: it reads, writes into memory
+# and ends. Outside the targets' own order, so that they do not wait either.
+DefaultDependencies=no
+After=basic.target
+Conflicts=shutdown.target
+Before=shutdown.target
+ConditionPathExists=/run/archiso
+
+[Service]
+Type=exec
+# Drivers come with their devices. A computer that never settles is read as it is.
+ExecStartPre=-/usr/bin/udevadm settle --timeout=20
+ExecStart=/usr/bin/aiosctl reconcile --read-only
+# 1: it differs, or it is not known whether it does. That is an answer and no failure.
+SuccessExitStatus=1
+StandardOutput=file:/run/aios-inventory/reconcile
+RuntimeDirectory=aios-inventory
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=30
+RuntimeMaxSec=20
+MemoryMax=64M
+TasksMax=4
+Nice=10
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

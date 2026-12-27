@@ -55,7 +55,7 @@ static int in_list(const json *list,const char *t) {
 }
 /* 1 there, 0 not, -1 unknown: from what the installed kernel lists. Nothing is loaded. */
 static int module(const aios_inventory *g,const char *root,const char *name) {
-    aios_fact release;char path[512],want[80],line[4096];
+    aios_fact release;char path[512],want[80],line[4096];   /* virtio_gpu is in virtio-gpu.ko */
     const int loaded=snprintf(path,sizeof(path),"%s/sys/module/%s",root?root:"",name)<(int)sizeof(path) && access(path,F_OK)==0;
     if(loaded)return 1;
     if(aios_inventory_get(g,0,"os.release",&release)!=AIOS_OK || !release.text)return -1;
@@ -67,7 +67,7 @@ static int module(const aios_inventory *g,const char *root,const char *name) {
         FILE *f=fopen(path,"re");
         if(!f)continue;
         if(found<0)found=0;
-        while(found<1 && fgets(line,sizeof(line),f)){line[strcspn(line,":")]=0;const char *at=strstr(line,want);if(at && (!at[strlen(want)] || at[strlen(want)]=='.' || at[strlen(want)]=='\n'))found=1;}
+        while(found<1 && fgets(line,sizeof(line),f)){line[strcspn(line,":")]=0;for(char *p=line;*p;p++)if(*p=='-')*p='_';const char *at=strstr(line,want);if(at && (!at[strlen(want)] || at[strlen(want)]=='.' || at[strlen(want)]=='\n'))found=1;}
         (void)fclose(f);
     }
     return found;
@@ -90,11 +90,21 @@ static void compare(const aios_inventory *g,const char *root,const json *plan,ve
     if(info.truncated&(AIOS_INVENTORY_CUT_PCI|AIOS_INVENTORY_CUT_GRAPHICS|AIOS_INVENTORY_CUT_TIME)){puts("UNKNOWN  the machine could not be read completely; what seems to be missing may be there");r->unknown++;}
     const json *devices=aios_json_get(plan,"devices");
     for(const json *d=devices && devices->type==JSON_ARRAY?devices->child:NULL;d;d=d->next) {
-        uint64_t vendor,device;const json *count=aios_json_get(d,"count"),*modules=aios_json_get(d,"modules"),*where=aios_json_get(d,"addresses");
+        uint64_t vendor,device;const json *count=aios_json_get(d,"count"),*modules=aios_json_get(d,"modules"),*where;
         const char *kind=text_of(d,"kind"),*vt=text_of(d,"vendor"),*dt=text_of(d,"device");
         if(!kind || hex(vt,&vendor)!=0 || hex(dt,&device)!=0 || !count || count->type!=JSON_NUMBER){puts("UNKNOWN  an entry of the plan makes no sense");r->unknown++;continue;}
-        uint32_t found=0,moved=0,places=0;
+        char name[96];uint32_t found=0,moved=0,places=0;
+        (void)snprintf(name,sizeof(name),"%s-%s-%s",kind,vt,dt);
+        where=aios_json_get(aios_json_get(aios_json_get(plan,"evidence"),"addresses"),name);
         for(const json *x=where && where->type==JSON_ARRAY?where->child:NULL;x;x=x->next)places++;
+        /* Of network controllers the numbers are compared, and nothing else. */
+        for(uint32_t i=0;!strcmp(kind,"network") && i<info.nodes;i++) {
+            aios_unit u;aios_fact v;
+            if(aios_inventory_unit(g,i,&u)!=AIOS_OK || u.kind!=AIOS_UNIT_PCI_FUNCTION || aios_inventory_get(g,i,"pci.vendor",&v)!=AIOS_OK || v.state!=AIOS_FACT_REPORTED || v.value!=vendor ||
+               aios_inventory_get(g,i,"pci.device",&v)!=AIOS_OK || v.state!=AIOS_FACT_REPORTED || v.value!=device)continue;
+            found++;
+            if(places && !in_list(where,u.key))moved++;
+        }
         for(uint32_t i=0;i<n;i++) {
             aios_unit u;
             if(planned[i] || !matches(g,units[i],vendor,device) || aios_inventory_unit(g,units[i],&u)!=AIOS_OK || strcmp(aios_unit_name(u.kind),kind))continue;
@@ -110,12 +120,15 @@ static void compare(const aios_inventory *g,const char *root,const json *plan,ve
                     }
         }
         const uint32_t wanted=(uint32_t)count->number;
+        if(found==wanted && !strcmp(kind,"network"))printf("AS PLANNED  %u network controllers %s:%s\n",found,vt,dt);
         if(found<wanted){printf("%s  %s %s:%s: planned %u, found %u\n",info.truncated?"UNKNOWN":"DIFFERS",kind,vt,dt,wanted,found);if(info.truncated)r->unknown++;else r->differ++;}
         else if(found>wanted){printf("DIFFERS  %s %s:%s: planned %u, found %u\n",kind,vt,dt,wanted,found);r->differ++;}
         if(moved)printf("NOTE  %s %s:%s: at another bus number than when it was planned; bus numbers were never used to bind anything\n",kind,vt,dt);
     }
     for(uint32_t i=0;i<n;i++) {
         aios_unit u,up;aios_fact v,d;
+        /* A picture of the firmware or of software is on any machine, and no device. */
+        if(aios_inventory_get(g,units[i],"gpu.nature",&v)==AIOS_OK && v.text && (!strcmp(v.text,"software") || !strcmp(v.text,"firmware-framebuffer")))continue;
         if(planned[i] || aios_inventory_unit(g,units[i],&u)!=AIOS_OK || aios_inventory_unit(g,u.parent,&up)!=AIOS_OK)continue;
         if(aios_inventory_get(g,u.parent,"pci.vendor",&v)==AIOS_OK && v.state==AIOS_FACT_REPORTED && aios_inventory_get(g,u.parent,"pci.device",&d)==AIOS_OK)
             printf("DIFFERS  %s %s (0x%04llx:0x%04llx): not in the plan\n",aios_unit_name(u.kind),u.key,(unsigned long long)v.value,(unsigned long long)d.value);
@@ -124,7 +137,7 @@ static void compare(const aios_inventory *g,const char *root,const json *plan,ve
     }
     const json *modules=aios_json_get(plan,"modules");
     for(const json *x=modules && modules->type==JSON_ARRAY?modules->child:NULL;x;x=x->next) {
-        if(x->type!=JSON_STRING || strlen(x->text)>64 || strspn(x->text,"abcdefghijklmnopqrstuvwxyz0123456789_-")!=strlen(x->text)){puts("UNKNOWN  a module of the plan has no proper name");r->unknown++;continue;}
+        if(x->type!=JSON_STRING || strlen(x->text)>64 || strspn(x->text,"abcdefghijklmnopqrstuvwxyz0123456789_")!=strlen(x->text)){puts("UNKNOWN  a module of the plan has no proper name");r->unknown++;continue;}
         const int there=module(g,root,x->text);
         if(there<0){printf("UNKNOWN  module %s: this system does not list its modules\n",x->text);r->unknown++;}
         else if(!there){printf("DIFFERS  module %s: not in this system\n",x->text);r->differ++;}
