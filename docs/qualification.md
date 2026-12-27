@@ -425,6 +425,37 @@ Not shown, in one place:
 
 [physical-devices.md](physical-devices.md) has the procedures.
 
+## R9: programs in processes of their own
+
+What they are is in [managed-workloads.md](managed-workloads.md), which bytes are which in
+[workload-accounting.md](workload-accounting.md), the frames in [workload-links.md](workload-links.md).
+**The published Elpis host was read, and neither built nor started**
+([elpis-compatibility.md](elpis-compatibility.md)).
+
+| Stage | Status | Evidence |
+|-------|--------|----------|
+| R9A lifecycle | PASS | `workload`, `workload_stress`, `workload_faults` |
+| R9B accounting | PASS | the same; `process_contained` for the limit and the measurements of the kernel |
+| R9C supervision on Linux | PASS in virtual machines; `process_contained` is *skipped* where there is no delegated group | `process`, `process_cycles`, `process_contained`, `make workload-vm`, `systemd_vm.py` |
+| R9D frames | PASS | `link`, `process` |
+| R9E entitlement | PASS | `workload`, `workload_stress`, `process_contained` |
+| R9F profile of Elpis | contract PASS, synthetic transport PASS, live `NOT_RUN` | `elpis_profile`, `elpis_transport`, `reference_check.py`, `aios-elpis-check` |
+| R9G snapshot | PASS | `service`, `example_supervise`, `desktop_apps` |
+| R9H integration | PASS within the bounds above | `r9_runtime_receipt.json`, `r9_workloads_receipt.json` |
+
+| Suite | Checks |
+|-------|--------|
+| `workload` | every state and every call that does not fit it, handles after their time, entitlement that is there, zero, expired, taken away and back, what is charged and given back |
+| `workload_stress` | 150,000 transitions by random calls, table and ledger compared after every 64; four threads at the same workloads |
+| `workload_faults` | every allocation, every mutex and every answer of an adapter fails once; nothing is lost |
+| `link` | the contract of frames; 200,000 operations on random streams |
+| `process` | real programs: pieces, truncated frames, silence, floods, death, descendants, descriptors that must not be there, each step at which a start can fail |
+| `process_cycles` | 1,820 processes one after the other and side by side; descriptors, children, heap and resident memory before and after |
+| `process_contained` | memory and process limits hold, swap is off, a group is frozen and killed as a whole, processor time is limited, entitlement withdrawn from a program that computes |
+| `elpis_profile` | every byte of both questions and both kinds of reply, each wrong in turn |
+| `elpis_transport` | a stand-in that behaves as published: guard, 4,096 questions on each lane, one lane closed, both closed, its own end |
+| `example_supervise` | the example against the installed library, seen with `aiosctl workloads` |
+
 ## Coverage
 
 | Requirement | Suites |
@@ -460,6 +491,7 @@ Not shown, in one place:
 | Everything at once, for as long as wanted | `soak`; [S8](#s8-optimization-and-sustained-use) |
 | Compatibility of the binary interface | `abi_exports` (names and versions), `packages` (programs in C, Rust, Python) |
 | An application from outside, start to end | `external_*`, `example_*`; [S9](#s9-applications-from-outside) |
+| Programs in processes of their own | `workload*`, `link`, `process*`; [R9](#r9-programs-in-processes-of-their-own) |
 | Other processes | `local_service`, `external_service`, `example_local_service`, `service` of the desktop |
 
 `runtime_timing` keeps callback time (`callback_ns`) apart from the runtime's own.
@@ -494,5 +526,7 @@ host, or runs a model.
 | `qualification/s10_runtime_receipt.json` | The runtime with S10's additions on Ubuntu, full matrix |
 | `qualification/s10_integration_receipt.json` | The external fixture with simulated devices: every stage, latencies, soak |
 | `qualification/s10_environment_receipt.json` | Packages, desktop, both images and virtual machines of S10 |
+| `qualification/r9_runtime_receipt.json` | The runtime with managed workloads on Ubuntu, full matrix |
+| `qualification/r9_workloads_receipt.json` | Managed workloads: real processes, virtual machines, measurements, the profile of Elpis |
 | `docs/optimization/s10.json` | S9 and S10 compared, runtime and desktop; what the bookkeeping for devices costs |
 | `docs/optimization/measurements.json` | Every figure of the comparison with S7, and the soaks |

@@ -14,6 +14,7 @@
 #include "aios/ledger.h"
 #include "aios/memory.h"
 #include "aios/pool.h"
+#include "aios/process.h"
 #include "aios/resource.h"
 #include "aios/service.h"
 #include "aios/simulated.h"
@@ -96,6 +97,15 @@ SIZE(aios_topology_config,24);SIZE(aios_topology_info,120);AT(aios_topology_info
 AT(aios_topology_info,quota_cores,104);SIZE(aios_processor,24);SIZE(aios_topology_node,32);
 SIZE(aios_processor_class,28);SIZE(aios_placement_config,16);SIZE(aios_placement_info,32);
 SIZE(aios_setup,232);AT(aios_setup,profile,8);AT(aios_setup,tuning,176);AT(aios_setup,placement,216);
+SIZE(aios_link_io,24);SIZE(aios_link_config,16);SIZE(aios_link_status,72);AT(aios_link_status,sent,16);
+SIZE(aios_workload,16);SIZE(aios_workloads_config,24);SIZE(aios_workload_spec,136);AT(aios_workload_spec,link,40);
+AT(aios_workload_spec,ready_line,112);SIZE(aios_workload_adapter,64);AT(aios_workload_adapter,clear,56);
+SIZE(aios_workload_start_info,32);SIZE(aios_workload_observation,72);AT(aios_workload_observation,memory_kills,68);
+SIZE(aios_workload_link_status,48);SIZE(aios_workload_snapshot,480);AT(aios_workload_snapshot,known,84);
+AT(aios_workload_snapshot,reserved_bytes,112);AT(aios_workload_snapshot,charge,184);AT(aios_workload_snapshot,link,216);
+AT(aios_workload_snapshot,measured_ns,472);SIZE(aios_workloads_stats,176);AT(aios_workloads_stats,adapter_errors,168);
+SIZE(aios_processes_config,32);SIZE(aios_launch,96);AT(aios_launch,link,28);AT(aios_launch,file_bytes,72);
+SIZE(aios_processes_stats,80);AT(aios_processes_stats,bytes,72);
 #endif
 _Static_assert(AIOS_ABI_VERSION==1u,"ABI version");
 _Static_assert(AIOS_OK==0 && AIOS_REFUSED==1 && AIOS_BUSY==2 && AIOS_INVALID==-1 &&

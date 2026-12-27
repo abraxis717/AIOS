@@ -38,6 +38,10 @@ S10 added devices of any kind behind one contract (`docs/heterogeneous-architect
 `docs/devices.md`): the FMS entitles each by its own evidence, the pool runs what they need, and adapters
 for CUDA, Vulkan and Metal are libraries of their own. None of them has met hardware
 (`docs/device-qualification.md`). The desktop got a grid of squares and a launcher over the whole display.
+R9 added programs in processes of their own (`docs/managed-workloads.md`): each is a context of the one registry, with
+a reservation in the one ledger and a ticket of the one authority. Control groups of the kernel enforce what is
+only promised here. The published Elpis host is compared with it and was not started
+(`docs/elpis-compatibility.md`, with what a first live run needs); `src/integration/elpis` must never learn to approve anything.
 Status in `docs/qualification.md`.
 
 ## SEND BACK

@@ -62,12 +62,12 @@ drones. The three are independent.
 ## Ownership, locking and lifetime
 
 - One authority has at most one publisher (FMS), one bound registry, one ledger,
-  one pool, one arena, one directory, one exchange and one control service. Several
+  one pool, one arena, one directory, one exchange, one table of workloads and one control service. Several
   async services may share the pool.
 - The authority's mutex makes publication, admission and ticket transitions
   linearizable. No lock is held while a callback of the application runs, nor
   during operations of the host on memory.
-- Lock order: async, exchange, port, directory, authority, registry, memory,
+- Lock order: async, workloads, devices, exchange, port, directory, authority, registry, memory,
   ledger, pool. The control service takes none of them while holding its own. The pool's
   lock is the innermost: ticket calls that the pool makes happen without it.
 - A context has *pins*, for what the application must finish first (running tasks,
@@ -76,7 +76,10 @@ drones. The three are independent.
 - An FMS tick evaluates a copy of the policy and commits it only if the
   authority accepts the publication. Evaluation is bounded arithmetic with no
   allocation, I/O or clock read; it runs under the authority lock.
-- Destroy order: control service, async services, pool, FMS, exchange, directory,
+- A [managed workload](managed-workloads.md) is a context whose private memory is in a process
+  of its own. Its limit is a reservation in the ledger, what it has in use is drawn from that, and it
+  holds one ticket while it has requests. There is no second authority for processes.
+- Destroy order: workloads, control service, async services, pool, FMS, exchange, directory,
   arena, ledger and registry, authority. Each refuses (`AIOS_BUSY`) while something
   still depends on it. `close` stops new grants and admissions first.
 
@@ -106,6 +109,8 @@ drones. The three are independent.
   entitlement shared by them, are deferred ([why](local-services.md#not-included)).
 - Separate instances in one process do not know of each other; `aios_instance_open_shared` is
   for those who want one entitlement ([more](external-integration.md#several-runtimes-in-one-process)).
+- Withdrawing an entitlement ends admissions and requests of a managed workload, not its process. The
+  kernel limits its memory; whoever wants it to stop computing freezes or ends it.
 - Deferred: durable state, moving blocks to undo
   fragmentation, hot replacement of an adapter, NUMA placement, work on accelerators
   ([what exists for it](abi-contracts.md)).

@@ -260,6 +260,7 @@ descriptor.
 | C, C++ | [`graph.c`](../examples/external/graph.c), [`revocation.c`](../examples/external/revocation.c), [`devices.c`](../examples/external/devices.c) | headers have `extern "C"` |
 | Rust | [`graph.rs`](../examples/rust_consumer/src/bin/graph.rs), [`devices.rs`](../examples/rust_consumer/src/bin/devices.rs) | declarations and a safe wrapper in the example; `Send` state per context |
 | Python | [`main.py`](../examples/python_consumer/main.py) | `import aios`. A native function as callback never touches the interpreter; one written in Python takes its lock, so there is no parallel speed-up |
+| A program that you start and supervise | [`supervise.c`](../examples/external/supervise.c) | [managed-workloads.md](managed-workloads.md) |
 | Another process | [`service.c`](../examples/external/service.c), [`client.c`](../examples/external/client.c), [`service.py`](../examples/python_consumer/service.py) | [local-services.md](local-services.md) |
 
 ## Mistakes that are easy to make
