@@ -9,6 +9,8 @@ home and a runtime directory of its own. Screenshots and measurements go to OUTP
 import argparse, builtins, concurrent.futures, json, math, os, pathlib, re, shutil, signal, socket, subprocess, sys, tempfile, time, traceback
 
 LIGHT, HIGHLIGHT, SHADOW, DARK, SURFACE, TEAL = (255,) * 3, (223,) * 3, (128,) * 3, (64,) * 3, (192,) * 3, (0, 128, 128)
+BAR, CHOSEN = 36, (0, 0, 128)            # height of the taskbar as shipped; behind the words of a chosen icon
+SOLID = {'desktop': {'wallpaper': {'mode': 'solid'}}}          # a colour in place of the picture
 
 
 XORG = '/usr/lib/Xorg'
@@ -40,6 +42,14 @@ EndSection
 """
 
 
+def around(points):
+    points = list(points)
+    if not points:
+        return None
+    (x, y), (right, below) = ([f(p[k] for p in points) for k in (0, 1)] for f in (min, max))
+    return [x, y, right - x + 1, below - y + 1]
+
+
 class Picture:
     def __init__(self, file):
         data = open(file, 'rb').read()
@@ -55,6 +65,21 @@ class Picture:
 
     def crop(self, r):
         return [self.at(x, y) for y in range(r[1], r[1] + r[3]) for x in range(r[0], r[0] + r[2])]
+
+    def differs(self, other, r):
+        """The least rectangle within r where the two are not the same; None: nowhere."""
+        x, y, w, h = r
+        rows = [j for j in range(y, y + h) if self.row(x, j, w) != other.row(x, j, w)]
+        return around((i, j) for j in rows for i in range(x, x + w) if self.at(i, j) != other.at(i, j))
+
+    def where(self, colour, r):
+        """The least rectangle within r that has all of this colour."""
+        x, y, w, h = r
+        return around((i, j) for j in range(y, y + h) for i in range(x, x + w) if self.at(i, j) == colour)
+
+    def row(self, x, y, w):
+        i = 3 * (y * self.width + x)
+        return self.data[i:i + 3 * w]
 
     def bordered(self, r, raised, lines=2, width=1):
         x, y, w, h = r
@@ -249,15 +274,16 @@ def shell():
     s = Session('shell')
     w, h = s.size
     bar = s.surface('taskbar')
-    s.check(bar['at'] == [0, h - 28, w, 28], 'the taskbar lies at the bottom, as wide as the screen')
+    s.check(bar['at'] == [0, h - BAR, w, BAR], 'the taskbar lies at the bottom, as wide as the screen')
     p = bar['parts']
-    order = sorted((k for k in p if k in ('start', 'tasks', 'tray', 'clock', 'chat')), key=lambda k: (p[k][0], p[k][0] + p[k][2]))
-    s.check(order == ['start', 'tasks', 'tray', 'clock', 'chat'], f'order from left to right: {order}')
+    order = sorted((k for k in p if k in ('start', 'tasks', 'tray', 'network', 'settings', 'clock', 'chat')), key=lambda k: (p[k][0], p[k][0] + p[k][2]))
+    s.check(order == ['start', 'tasks', 'tray', 'network', 'settings', 'clock', 'chat'], f'order from left to right: {order}')
     s.check(p['start'][0] == 2 and p['chat'][0] + p['chat'][2] == w - 2, 'Start is leftmost and Chat rightmost')
     s.check(p['clock'][0] + p['clock'][2] + 3 == p['chat'][0], 'the clock is immediately left of Chat')
     at_rest = s.look('default-desktop')
-    s.check(at_rest.at(w // 2, h // 2) == TEAL, 'the background')
-    s.check(at_rest.bordered([0, h - 28, w, 28], True, lines=1), 'the taskbar is raised')
+    behind = [0, 0, w, h - BAR]
+    s.check(TEAL not in at_rest.colours([180, 0, w - 180, h - BAR]) and len(at_rest.colours(behind)) > 10000, 'a picture is the background, up to every edge')
+    s.check(at_rest.bordered([0, h - BAR, w, BAR], True, lines=1), 'the taskbar is raised')
     s.check(at_rest.bordered(s.part('taskbar', 'start'), True), 'Start is raised')
 
     # Windows: opening, choosing, minimizing, closing.
@@ -321,7 +347,7 @@ def shell():
     s.check(s.until(lambda: s.surface('start-menu')), 'Start opens the menu')
     time.sleep(0.2)
     m = s.surface('start-menu')
-    s.check(m['at'][0] == 2 and m['at'][1] + m['at'][3] == h - 28, 'on top of the button')
+    s.check(m['at'][0] == 2 and m['at'][1] + m['at'][3] == h - BAR, 'on top of the button')
     for e in ('Applications', 'System Utilities', 'Settings', 'Search...', 'Metro', 'Session'):
         s.check(e in m['parts'], f'the menu has {e}')
     s.move(700, 300)
@@ -472,7 +498,7 @@ def metro():
     s.move(w - 20, h // 2 + 200)
     v = s.look('metro')
     s.check(v.bordered([0, m['parts']['metro-close'][1] - 6, w, h - m['parts']['metro-close'][1] + 6], True), 'nothing is seen of the taskbar')
-    s.check(s.surface('taskbar')['at'] == [0, h - 28, w, 28], 'which is as it was')
+    s.check(s.surface('taskbar')['at'] == [0, h - BAR, w, BAR], 'which is as it was')
     grid = raised_squares(s, v, 'at rest')
     s.check(grid[:2] == SQUARES[:2], f'of the configured size: {grid}')
     tiles = tiles_of(s)
@@ -703,7 +729,7 @@ def start():
     opens('metro', lambda: s.click(button))
     opens('start-menu', lambda: s.click(s.part('metro', 'metro-menu')))
     at = s.surface('start-menu')['at']
-    s.check(at[2] < w // 3 and at[1] + at[3] == h - 28, f'small, on the taskbar: {at}')
+    s.check(at[2] < w // 3 and at[1] + at[3] == h - BAR, f'small, on the taskbar: {at}')
     closed()
     s.click([w // 2, h // 2, 2, 2], 3)
     m = s.until(lambda: s.surface('desktop-menu'))
@@ -746,14 +772,21 @@ def displays():
             s.metrics['side'] = grid[0]
         s.key('Escape')
         s.check(s.until(lambda: not s.surface('metro')), 'and back')
-        # The icons: squares too, highlighted as a whole.
+        # The icons: squares too, without a surface of their own. The words of the chosen one are marked.
         time.sleep(0.3)
         icons = [r for k, r in s.surface('desktop')['parts'].items() if k.startswith('icon:')]
         s.check(squares(s, icons) and builtins.all(r[2] == r[3] for r in icons), f'the icons are squares: {icons}')
         icon = s.part('desktop', 'icon:aios-properties.desktop')
-        s.over(icon)
-        v = s.look('desktop-icon-highlight' if size == (1024, 768) else None)
-        s.check(icon[2] == icon[3] and v.bordered(icon, True, width=int(scale)), 'and so is the highlight')
+        s.over([size[0] // 2, size[1] // 3, 2, 2])
+        before = s.settled()
+        s.click(icon)
+        v = s.settled()
+        s.look('desktop-icon-chosen' if size == (1024, 768) else None)
+        mark = before.differs(v, [0, 0, *size])
+        s.check(icon[2] == icon[3] and mark and all_inside([mark], icon), f'only the chosen icon is marked: {mark} in {icon}')
+        # Exactly behind the words. Their shadow, one pixel of the scale further down, is not needed then.
+        blue, shadow = v.where(CHOSEN, icon), math.ceil(scale)
+        s.check(mark and blue and blue[:3] == mark[:3] and 0 < mark[3] - blue[3] <= shadow and not before.where(CHOSEN, icon), f'behind its words: {blue}')
         s.end()
         return s
 
@@ -851,7 +884,9 @@ def two_displays():
     s = Session('two-displays', (1024, 768), second=(800, 600))
     left, right = [0, 0, 1024, 768], [1024, 0, 800, 600]
     s.check(sorted(d['at'] for d in s.state()['screens']) == [left, right], f'there are two: {s.state()["screens"]}')
-    s.check(s.surface('taskbar')['at'] == [0, 740, 1024, 28], 'the taskbar is on the primary one')
+    s.check(s.surface('taskbar')['at'] == [0, 768 - BAR, 1024, BAR], 'the taskbar is on the primary one')
+    s.move(1400, 300)
+    before = s.settled()
 
     def opened(x, y, how):
         s.move(x, y)
@@ -865,11 +900,11 @@ def two_displays():
     s.check(opened(1400, 300, key) == right, 'the one with the pointer')
     v = s.look('metro-second-display')
     raised_squares(s, v, 'on the second display')
-    s.check(v.bordered([0, 740, 1024, 28], True, lines=1) and v.at(500, 400) == TEAL, 'the other one stays as it is')
+    s.check(v.bordered([0, 768 - BAR, 1024, BAR], True, lines=1) and v.differs(before, [0, 0, 1024, 768 - BAR]) is None, 'the other one stays as it is')
     s.key('Escape')
     s.until(lambda: not s.surface('metro'))
     s.check(opened(300, 300, key) == left, 'and now the first')
-    s.check(s.look().at(1400, 300) == TEAL, 'the second is left alone')
+    s.check(s.look().differs(before, right) is None, 'the second is left alone')
     s.key('Escape')
     s.until(lambda: not s.surface('metro'))
     for name, at in (('primary', left), ('DUMMY1', right), ('none-such', right)):
@@ -892,13 +927,13 @@ def two_displays():
 
 
 def recovery():
-    good = json.dumps({'taskbar': {'height': 36}, 'clock': {'format': "'12:00'"}})
-    s = Session('recovery', files={'.config/aios/desktop.json': '{"taskbar": {"height": 36,}', '.local/state/aios/last-known-good/desktop.json': good, '.config/aios/metro.json': '[]', '.config/aios/chat.json': '\0'})
-    s.check(s.surface('taskbar')['at'][3] == 36 and s.state()['recovered'], 'the last working version is used')
+    good = json.dumps({'taskbar': {'height': 44}, 'clock': {'format': "'12:00'"}})
+    s = Session('recovery', files={'.config/aios/desktop.json': '{"taskbar": {"height": 48,}', '.local/state/aios/last-known-good/desktop.json': good, '.config/aios/metro.json': '[]', '.config/aios/chat.json': '\0'})
+    s.check(s.surface('taskbar')['at'][3] == 44 and s.state()['recovered'], 'the last working version is used')
     s.check(s.until(lambda: s.surface('problems')), 'and the mistake is told')
     time.sleep(0.4)
     s.look('configuration-recovery')
-    s.check((s.conf / 'desktop.json').read_text() == '{"taskbar": {"height": 36,}', 'the faulty file is left alone')
+    s.check((s.conf / 'desktop.json').read_text() == '{"taskbar": {"height": 48,}', 'the faulty file is left alone')
     s.run('aios-shellctl', 'metro')
     s.check(s.until(lambda: s.surface('metro')), 'Metro opens with a faulty file')
     s.key('Escape')
@@ -917,7 +952,8 @@ def recovery():
     time.sleep(0.3)
     v = s.look()
     red = sum(v.at(x, y) == (255, 0, 0) for r in [s.part('taskbar', 'start')] for x in range(r[0], r[0] + r[2]) for y in range(r[1], r[1] + r[3]))
-    s.check(red == 24 * 24, f'is enlarged without blur: {red} pixels')
+    side = round(0.95 * (44 - 12))      # of what the height of the taskbar leaves
+    s.check(red == side * side, f'is enlarged without blur: {red} pixels, not {side} by {side}')
     s.run('aios-config', 'set', 'desktop', 'start.logo', '/nonexistent.png')
     s.run('aios-shellctl', 'reload')
     time.sleep(0.3)
@@ -930,11 +966,12 @@ def recovery():
     # Order, height and colours are configuration too.
     s.run('aios-config', 'set', 'desktop', 'taskbar.order', '["chat","tasks","start"]')
     s.run('aios-config', 'set', 'desktop', 'theme.palette.desktop_background', '#336699')
+    s.run('aios-config', 'set', 'desktop', 'desktop.wallpaper.mode', 'solid')
     s.run('aios-shellctl', 'reload')
     p = s.surface('taskbar')['parts']
     s.check(p['chat'][0] < p['tasks'][0] < p['start'][0] and 'clock' not in p, 'another order')
     time.sleep(0.2)
-    s.check(s.look().at(700, 300) == (0x33, 0x66, 0x99), 'another background')
+    s.check(s.look().colours([180, 0, s.size[0] - 180, 600]) == {(0x33, 0x66, 0x99)}, 'another background, and no picture')
     # A shell that crashes comes back; one that keeps crashing with factory settings.
     for n in ('One', 'Two'):
         s.start(helpers / 'window', n).stdout.readline()
@@ -944,7 +981,7 @@ def recovery():
         os.kill(old, signal.SIGKILL)
         s.check(s.until(lambda: pid() not in (0, old) and s.state(), 10), f'the shell returns ({i + 1})')
     st = s.state()
-    s.check(st['factory'] and s.surface('taskbar')['at'][3] == 28, 'at last with factory settings')
+    s.check(st['factory'] and s.surface('taskbar')['at'][3] == BAR, 'at last with factory settings')
     s.check([w['title'] for w in st['windows']] == ['One', 'Two'], 'open windows stay, in their order')
     s.check(s.run('aios-config', 'show', 'desktop', 'taskbar.order').stdout.count('"') == 6, 'the person\'s settings are still there')
     s.end()
@@ -955,7 +992,7 @@ def recovery():
     time.sleep(0.2)
     s2.look('notice')
     s2.check(not (s2.run_directory / 'aios-session/notice').exists(), 'once')
-    s2.check(s2.state()['factory'] and s2.surface('taskbar')['at'][3] == 28, 'a safe session ignores the person\'s files')
+    s2.check(s2.state()['factory'] and s2.surface('taskbar')['at'][3] == BAR, 'a safe session ignores the person\'s files')
     s2.window('Notice') and s2.key('alt+F4')
     s2.run('aios-shellctl', 'metro')
     s2.check(s2.until(lambda: s2.surface('metro')) and s2.surface('metro')['at'] == [0, 0, *s2.size], 'Metro covers the display')
@@ -1091,7 +1128,7 @@ def scales():
     # where they belong.
     marks = {}
     for depth in (24, 16):
-        s = Session(f'depth-{depth}', depth=depth)
+        s = Session(f'depth-{depth}', depth=depth, config=SOLID)
         s.click(s.part('taskbar', 'start'))
         s.check(s.until(lambda: s.surface('start-menu')), 'the menu opens')
         s.move(700, 20)

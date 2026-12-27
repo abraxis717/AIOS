@@ -1,6 +1,6 @@
 # The desktop
 
-A shell with a taskbar, a Start menu and a launcher, in gray relief on teal. It is inspired by
+A shell with a taskbar, a Start menu and a launcher, in gray relief on a picture. It is inspired by
 desktops of the late nineties and contains no code, image, font or icon of any of them.
 
 - [relief-style.md](relief-style.md): how surfaces are drawn
@@ -63,13 +63,14 @@ Useful values, all in `desktop.json`; the schemas in `/usr/share/aios/schemas` d
 |-------|---|
 | `theme.palette.*` | eight colors |
 | `theme.scale` | 1 to 4 for everything; from the next session |
-| `taskbar.height`, `taskbar.order` | parts from left to right: `start` `quick` `tasks` `tray` `clock` `chat` |
+| `taskbar.height`, `taskbar.order` | parts from left to right: `start` `quick` `tasks` `tray` `network` `settings` `clock` `chat` |
 | `taskbar.quick_launch`, `start.shortcuts` | desktop entries |
 | `start.mode` | what Start opens: `menu` or `metro` ([metro.md](metro.md#what-start-opens)) |
 | `start.label`, `start.logo` | |
 | `clock.hours`, `.seconds`, `.date`, `.format` | 12 or 24; `format` replaces them, for example `ddd HH:mm` |
 | `desktop.icons` | name, icon, and what it opens |
 | `desktop.grid` | side of the square of an icon, and the gap between two |
+| `desktop.wallpaper.image`, `.mode` | the picture; `fill` `fit` `stretch` `center`, or `solid`: only the color `theme.palette.desktop_background` |
 
 **The logo** is an ordinary PNG file. Copy yours to `~/.local/share/aios/start-logo.png` and run
 `aios-config reload`; nothing has to be rebuilt. [logo.md](logo.md) has the details.
