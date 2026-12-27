@@ -451,6 +451,7 @@ What they are is in [managed-workloads.md](managed-workloads.md), which bytes ar
 | `link` | the contract of frames; 200,000 operations on random streams |
 | `process` | real programs: pieces, truncated frames, silence, floods, death, descendants, descriptors that must not be there, each step at which a start can fail |
 | `process_without_clone3` | the same where the system has no `clone3`, as in many containers |
+| `process_without_core` | the same where no core file is allowed to begin with, as under `sudo` |
 | `process_cycles` | 1,820 processes one after the other and side by side; descriptors, children, heap and resident memory before and after |
 | `process_contained` | memory and process limits hold, swap is off, a group is frozen and killed as a whole, processor time is limited, entitlement withdrawn from a program that computes |
 | `elpis_profile` | every byte of both questions and both kinds of reply, each wrong in turn |
@@ -474,6 +475,27 @@ What they are is in [managed-workloads.md](managed-workloads.md), which bytes ar
 
 What the full matrix and the systemd machine found is fixed and has a test: a hang between copying a process and `execve`, crashes
 that reached `systemd-coredump`, a peak below the present, arguments that `systemd-run` changed, and starts in containers without `clone3`.
+
+### Results for commit `02d5cd6`
+
+The first run of all this on GitHub failed, in tests that assumed something about their surroundings. No limit, state or picture
+that is shipped has changed for it; `r9r_environment_receipt.json` has each cause.
+
+| Failed | Because | Now |
+|--------|---------|-----|
+| `process` in the packages | `sudo` allows no core file, so the workload got 0 and not 1; [a lower limit stays](managed-workloads.md) | what is expected follows from the limit of the test itself; `process_without_core` |
+| `process` in a container | its first process collects nothing, and what was killed stayed as a zombie | the test collects it and sees what ended it |
+| `desktop_grid` | the clock changed between two pictures when one scale took more than 9 s | the tiles paint a moment that stands still |
+| `desktop_session` | 27 checks described the desktop before its wallpaper; also on `main` | they describe the one that is shipped |
+| `service` of `desktop_session` | the window gave up on a hanging service later than the terminal | the test waits for the window |
+
+* **Runtime**: 91 of 92 tests in every build, `process_contained` skipped. Here with GCC and Clang, and GCC's sanitizers
+  (`r9r_runtime_receipt.json`, `PARTIAL` for want of Clang's); on GitHub, Ubuntu 24.04 and Arch, with Clang's as well.
+* **Containment**: again in both virtual machines, `r9r_workloads_receipt.json`. **On a computer: BLOCKED**, and a green run on
+  GitHub says nothing about it.
+* **Desktop**: 7 suites, and 575 checks of whole sessions, here and on GitHub.
+* **Packages**: built under `sudo`, installed, used and removed with 49 checks, here and on GitHub. 136 tests of sticks and persistence.
+* **ABI**: no symbol of the base is gone or has another version, no public header of it has changed; `AIOS_1.4` has 32 calls.
 
 ## Coverage
 
@@ -547,5 +569,8 @@ host, or runs a model.
 | `qualification/s10_environment_receipt.json` | Packages, desktop, both images and virtual machines of S10 |
 | `qualification/r9_runtime_receipt.json` | The runtime with managed workloads on Ubuntu, full matrix |
 | `qualification/r9_workloads_receipt.json` | Managed workloads: real processes, virtual machines, measurements, the profile of Elpis |
+| `qualification/r9r_runtime_receipt.json` | The same matrix after the corrections for GitHub |
+| `qualification/r9r_workloads_receipt.json` | Managed workloads again, with the same source |
+| `qualification/r9r_environment_receipt.json` | What failed on GitHub and why; packages, desktop, ABI, both runs there |
 | `docs/optimization/s10.json` | S9 and S10 compared, runtime and desktop; what the bookkeeping for devices costs |
 | `docs/optimization/measurements.json` | Every figure of the comparison with S7, and the soaks |
