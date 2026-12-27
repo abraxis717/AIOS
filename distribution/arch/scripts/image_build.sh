@@ -58,7 +58,7 @@ rm -r packages exclude target; cd /
 if [ -n "$plan" ]; then
     # That all of it exists and goes together shows in a moment, and not after ten minutes.
     mkdir "$work/db"
-    pacman -Syp --noconfirm --config "$work/profile/pacman.conf" --dbpath "$work/db" --print-format '%n %v' - <"$work/profile/packages.x86_64" >"$work/resolved" ||
+    pacman -Syp --noconfirm --config "$work/profile/pacman.conf" --dbpath "$work/db" --print-format '%n %v' $(<"$work/profile/packages.x86_64") >"$work/resolved" ||
         { echo "the packages of the plan can not be installed together" >&2; exit 1; }
 fi
 iso=$out/$AIOS_IMAGE-$version-x86_64.iso

@@ -30,6 +30,8 @@ pac -U "$(one aios-runtime-devel)" "$(one aios-tools)" >/dev/null; ok "devel and
 pac -Qkk aios-runtime aios-runtime-devel aios-tools >/dev/null; ok "installed files match the packages"
 [ "$(in_root "$root" pkg-config --modversion aios)" = "$version" ]; ok "pkg-config finds $version"
 
+in_root "$root" bash -c 'aiosctl inventory >/tmp/seen && grep -q "^Processors" /tmp/seen && aiosctl inventory --json | grep -q "^{\"schema\":\"aios-inventory\",\"version\":1," &&
+    aiosctl reconcile | grep -qx "RECONCILE=PORTABLE"'; ok "aiosctl describes the machine, and finds no plan to compare it with"
 cp -r /aios/examples "$root/tmp/examples"      # nothing else of the repository
 cp /aios/tests/example_service.sh "$root/tmp/"; cp -r /aios/qualification/external "$root/tmp/fixture"
 in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror examples/consumer/main.c $(pkg-config --cflags --libs aios) -o by_pkgconfig && ./by_pkgconfig /usr/share/aios/profiles/live.json'
@@ -47,7 +49,7 @@ ok "an application with a loop, data and algorithm of its own uses the installed
 in_root "$root" bash -c 'cd /tmp && cmake -S fixture -B f >/dev/null && cmake --build f >/dev/null && ./f/external_fixture resources contexts dependencies governance service matrix devices device_matrix'
 ok "the external fixture, built with the installed packages, passes"
 # Programs of the documentation, from where the package puts them.
-in_root "$root" bash -c 'cd /tmp && cmake -S /usr/share/doc/aios/examples/external -B e >/dev/null && cmake --build e >/dev/null && ./e/graph && ./e/revocation && ./e/devices ./e/libaios-spare.so none-such'
+in_root "$root" bash -c 'cd /tmp && cmake -S /usr/share/doc/aios/examples/external -B e >/dev/null && cmake --build e >/dev/null && ./e/inventory >/dev/null && ./e/graph && ./e/revocation && ./e/devices ./e/libaios-spare.so none-such'
 ok "dependent steps, shared and private state, revocation and recovery, a device adapter, with the installed examples"
 in_root "$root" bash /tmp/example_service.sh /tmp/e/service /tmp/e/client /usr/bin/aiosctl; ok "a local service is used, killed, started again and stopped"
 pac -S --needed python >/tmp/python.log 2>&1 || { tail -5 /tmp/python.log; exit 1; }
