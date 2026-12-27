@@ -268,6 +268,8 @@ def compile_iso(iso, output, version, commit, expected, target=None):
         try:
             run(
                 "mkfs.ext4", "-F", "-m", "0",
+                # It holds a few files. The usual table for 65536 takes 16 MiB of the partition.
+                "-N", "1024",
                 "-L", "AIOS_SYSTEM",
                 "-U", system_uuid,
                 "-E", "lazy_itable_init=0,lazy_journal_init=0",

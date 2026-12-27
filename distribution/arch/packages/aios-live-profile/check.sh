@@ -39,5 +39,6 @@ done; ok "no unit enables itself"
 u=$files/usr/lib/systemd/system/aios-inventory.service
 grep -qx 'DefaultDependencies=no' "$u" && ! grep -E '^(Before|RequiredBy)=.*(multi-user|graphical|sysinit|basic)\.target' "$u" || no "starting waits for the inventory"
 grep -qx 'StandardOutput=truncate:/run/[^/]*' "$u" && ! grep -E '^(StateDirectory|CacheDirectory|LogsDirectory|ReadWritePaths)=' "$u" || no "the inventory is stored, or its file is in a directory that is not there yet"
+grep -qx 'CapabilityBoundingSet=' "$u" && ! grep -q '^ProtectKernelModules=' "$u" || no "the inventory may load modules, or can not read which there are"
 grep -q '^RuntimeMaxSec=' "$u" || no "the inventory has no end"; ok "the comparison with the target delays nothing, ends, and stays in memory"
 echo "SUITE=live_profile ASSERTIONS=$n RESULT=PASS"

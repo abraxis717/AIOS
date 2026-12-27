@@ -139,7 +139,7 @@ static void compare(const aios_inventory *g,const char *root,const json *plan,ve
     for(const json *x=modules && modules->type==JSON_ARRAY?modules->child:NULL;x;x=x->next) {
         if(x->type!=JSON_STRING || strlen(x->text)>64 || strspn(x->text,"abcdefghijklmnopqrstuvwxyz0123456789_")!=strlen(x->text)){puts("UNKNOWN  a module of the plan has no proper name");r->unknown++;continue;}
         const int there=module(g,root,x->text);
-        if(there<0){printf("UNKNOWN  module %s: this system does not list its modules\n",x->text);r->unknown++;}
+        if(there<0){printf("UNKNOWN  module %s: the list of modules can not be read\n",x->text);r->unknown++;}
         else if(!there){printf("DIFFERS  module %s: not in this system\n",x->text);r->differ++;}
         else printf("AS PLANNED  module %s is in this system\n",x->text);
     }

@@ -464,10 +464,11 @@ def machine_as_planned(m, card):
     else:
         wanted = 'PORTABLE'
     m.check(verdict == wanted, f'compared with the plan at the start: {verdict}, as it should')
+    m.check('UNKNOWN' not in said, 'and it could read all that it was to compare')
     m.check(m.sh('systemctl show -P Result aios-inventory.service') == 'success', 'which is no failed unit, whatever it said')
-    (m.dir / 'reconcile.txt').write_text(said)
-    (m.dir / 'inventory.json').write_text(json.dumps(seen, indent=1))
-    (m.dir / 'inventory.txt').write_text(m.sh('aiosctl inventory'))
+    (out / f'{m.name}-reconcile.txt').write_text(said)
+    (out / f'{m.name}-inventory.json').write_text(json.dumps(seen, indent=1))
+    (out / f'{m.name}-inventory.txt').write_text(m.sh('aiosctl inventory'))
 
 
 def desktop_uefi():

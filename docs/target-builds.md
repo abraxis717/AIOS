@@ -78,7 +78,7 @@ image, also a portable one, has `target_modules`: which of the policy's drivers 
 | `incompatible` | something is missing. No bundle is made: build an image with the plan |
 | `unknown` | older images do not say which modules they have. No bundle is made either |
 
-The system partition of a bundle has 1024 MiB, and the desktop image fills it but for a few MiB. A plan that adds firmware
+The system partition of a bundle has 1024 MiB, and the desktop image fills it but for some 20 MiB. The driver of one GPU goes in; a plan that adds firmware
 can make an image that starts from CD and does not fit: `build_wheel.py` then says so and makes nothing.
 
 Without `--target-plan` a bundle can still be made of any image; it claims then only what the image itself was
