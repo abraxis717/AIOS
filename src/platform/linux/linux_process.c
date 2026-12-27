@@ -184,59 +184,62 @@ typedef struct {
     int gate[2],report[2];
     pid_t parent;
 } birth;
-_Noreturn static void complain(int fd,int step) {
+/* In a copy of this program with one thread, while the others may have held any lock at the moment of
+   copying, also one of the C library or of a tool that this is built with. So nothing here goes
+   through a function of theirs: only system calls, on what is on the stack. It never returns, and
+   every signal is blocked until the end. */
+#define CALL(n,...) syscall(SYS_##n,__VA_ARGS__)
+#define ALONE __attribute__((no_sanitize_thread))
+_Noreturn ALONE static void leave(void){for(;;)CALL(exit_group,127);}
+_Noreturn ALONE static void complain(int fd,int step) {
     complaint c={step,errno};
-    ssize_t n=write(fd,&c,sizeof(c));(void)n;
-    _exit(127);
+    CALL(write,fd,&c,sizeof(c));
+    leave();
 }
-/* In a copy of this program with one thread: nothing here allocates, locks or returns. Every
-   signal is blocked until the end. */
-_Noreturn static void new_process(birth *b) {
+_Noreturn ALONE static void new_process(birth *b) {
     const aios_launch *l=b->launch;
-    int report=b->report[1];char go;ssize_t n;
-    close(b->gate[1]);
-    do n=read(b->gate[0],&go,1);while(n<0 && errno==EINTR);
-    if(n!=1)_exit(127);                        /* it was not to be */
-    if(setsid()<0)complain(report,AIOS_LAUNCH_SESSION);
+    int report=b->report[1];char go;long n;
+    CALL(close,b->gate[1]);
+    do n=CALL(read,b->gate[0],&go,1);while(n<0 && errno==EINTR);
+    if(n!=1)leave();                           /* it was not to be */
+    if(syscall(SYS_setsid)<0)complain(report,AIOS_LAUNCH_SESSION);
     if(!(l->flags&AIOS_LAUNCH_OUTLIVES_THREAD)) {
-        if(prctl(PR_SET_PDEATHSIG,SIGKILL,0,0,0)!=0)complain(report,AIOS_LAUNCH_SESSION);
-        if(getppid()!=b->parent)_exit(127);    /* it was over before */
+        if(CALL(prctl,PR_SET_PDEATHSIG,SIGKILL,0,0,0)!=0)complain(report,AIOS_LAUNCH_SESSION);
+        if(syscall(SYS_getppid)!=b->parent)leave();     /* it was over before */
     }
-    umask(077);
-    if(chdir("/")!=0)complain(report,AIOS_LAUNCH_SESSION);
+    CALL(umask,077);
+    if(CALL(chdir,"/")!=0)complain(report,AIOS_LAUNCH_SESSION);
     /* First all out of the way, then each to its place, and then nothing else is left. */
-    int high=fcntl(report,F_DUPFD_CLOEXEC,HIGH);
+    int high=(int)CALL(fcntl,report,F_DUPFD_CLOEXEC,HIGH);
     if(high<0)complain(report,AIOS_LAUNCH_DESCRIPTORS);
     report=high;
     for(int i=0;i<b->n;i++)
-        if((b->source[i]=fcntl(b->source[i],F_DUPFD_CLOEXEC,HIGH))<0)complain(report,AIOS_LAUNCH_DESCRIPTORS);
-    unsigned char kept[HIGH]={0};
+        if((b->source[i]=(int)CALL(fcntl,b->source[i],F_DUPFD_CLOEXEC,HIGH))<0)complain(report,AIOS_LAUNCH_DESCRIPTORS);
+    uint64_t kept=0;
     for(int i=0;i<b->n;i++) {
-        if(dup2(b->source[i],b->target[i])<0)complain(report,AIOS_LAUNCH_DESCRIPTORS);
-        kept[b->target[i]]=1;
+        if(CALL(dup3,b->source[i],b->target[i],0)<0)complain(report,AIOS_LAUNCH_DESCRIPTORS);
+        kept|=UINT64_C(1)<<b->target[i];
     }
-    for(int i=0;i<HIGH;i++)if(!kept[i])close(i);
-    if(syscall(SYS_close_range,(unsigned)HIGH,~0u,CLOSE_RANGE_CLOEXEC)!=0)complain(report,AIOS_LAUNCH_DESCRIPTORS);
+    for(int i=0;i<HIGH;i++)if(!(kept&(UINT64_C(1)<<i)))CALL(close,i);
+    if(CALL(close_range,(unsigned)HIGH,~0u,CLOSE_RANGE_CLOEXEC)!=0)complain(report,AIOS_LAUNCH_DESCRIPTORS);
     /* One byte of a core file is too few for one. 0 would not do where the system pipes them to a
        program of its own (systemd-coredump): then the kernel looks at no limit but this one. */
     const struct {int what;uint64_t most;} bounds[]={{RLIMIT_CORE,1},{RLIMIT_FSIZE,l->file_bytes},
-        {RLIMIT_NOFILE,l->descriptors?l->descriptors:HIGH},{RLIMIT_AS,l->address_bytes?l->address_bytes:RLIM_INFINITY}};
+        {RLIMIT_NOFILE,l->descriptors?l->descriptors:HIGH},{RLIMIT_AS,l->address_bytes?l->address_bytes:UINT64_MAX}};
     for(size_t i=0;i<sizeof(bounds)/sizeof(bounds[0]);i++) {
-        struct rlimit now,r={bounds[i].most,bounds[i].most};
+        uint64_t now[2],r[2]={bounds[i].most,bounds[i].most};                 /* as the kernel has them: soft, hard */
         if(bounds[i].what==RLIMIT_AS && !l->address_bytes)continue;
-        if(getrlimit((__rlimit_resource_t)bounds[i].what,&now)!=0)complain(report,AIOS_LAUNCH_RESOURCES);
-        if(now.rlim_max<r.rlim_max)r.rlim_cur=r.rlim_max=now.rlim_max;       /* a lower one stays */
-        if(setrlimit((__rlimit_resource_t)bounds[i].what,&r)!=0)complain(report,AIOS_LAUNCH_RESOURCES);
+        if(CALL(prlimit64,0,bounds[i].what,NULL,now)!=0)complain(report,AIOS_LAUNCH_RESOURCES);
+        if(now[1]<r[1])r[0]=r[1]=now[1];                                     /* a lower one stays */
+        if(CALL(prlimit64,0,bounds[i].what,r,NULL)!=0)complain(report,AIOS_LAUNCH_RESOURCES);
     }
-    if(prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0)!=0 || prctl(PR_CAP_AMBIENT,PR_CAP_AMBIENT_CLEAR_ALL,0,0,0)!=0)
+    if(CALL(prctl,PR_SET_NO_NEW_PRIVS,1,0,0,0)!=0 || CALL(prctl,PR_CAP_AMBIENT,PR_CAP_AMBIENT_CLEAR_ALL,0,0,0)!=0)
         complain(report,AIOS_LAUNCH_PRIVILEGES);
-    struct sigaction usual;memset(&usual,0,sizeof(usual));usual.sa_handler=SIG_DFL;
-    for(int s=1;s<=64;s++)(void)sigaction(s,&usual,NULL);                    /* also those ignored */
-    sigset_t none;sigemptyset(&none);
-    static char *const nothing[]={NULL};
-    sigprocmask(SIG_SETMASK,&none,NULL);
-    execve(l->program,(char *const *)(uintptr_t)l->arguments,
-           l->environment?(char *const *)(uintptr_t)l->environment:nothing);
+    static const uint64_t usual[8],none;       /* larger than the kernel's: the usual action, no flags, no mask */
+    for(int s=1;s<=64;s++)CALL(rt_sigaction,s,usual,NULL,sizeof(none));      /* also those ignored */
+    CALL(rt_sigprocmask,SIG_SETMASK,&none,NULL,sizeof(none));
+    char *const nothing[]={NULL};
+    CALL(execve,l->program,l->arguments,l->environment?(const void *)l->environment:nothing);
     complain(report,AIOS_LAUNCH_EXECUTE);
 }
 /* A copy of this process, and a descriptor of it. Only the newer call can put it into a group from

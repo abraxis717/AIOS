@@ -177,7 +177,8 @@ goes on: session of its own, death with its supervisor, umask 077, directory `/`
 where it wants them and no others, limits for core files (1 byte, so that there is none, and
 `systemd-coredump` is not called either, which a limit of 0 does not achieve), written files (0 unless
 asked for) and descriptors, `no_new_privs`, all signals as at the start, `execve` with exactly the arguments
-and the environment that were given. There is no shell and no `PATH`.
+and the environment that were given. There is no shell and no `PATH`. From the copy to `execve` there are only
+system calls: whatever lock another thread held when the copy was made cannot matter.
 
 At the end `cgroup.kill` reaches every process in the group, also those that have left the
 session. `clear` answers `AIOS_OK` only when the first process has been collected, the group is

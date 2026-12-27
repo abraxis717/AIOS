@@ -397,6 +397,11 @@ int aios_workload_receive(aios_workloads *t,aios_workload h,uint32_t link,void *
 }
 
 /* --- diagnostic streams ------------------------------------------------------------- */
+/* Not memcmp: of a comparison with 0 some compilers make a call of bcmp, which not every C library has. */
+static int same(const char *a,const char *b,uint32_t n) {
+    for(uint32_t i=0;i<n;i++)if(a[i]!=b[i])return 0;
+    return 1;
+}
 static void keep(aios_workloads *t,load *e,uint32_t stream,const char *s,uint32_t n) {
     tail *o=&e->out[stream];uint32_t size=t->config.output_bytes;
     int listening=stream==0 && e->spec.ready==AIOS_READY_LINE && !e->ready;
@@ -410,7 +415,7 @@ static void keep(aios_workloads *t,load *e,uint32_t stream,const char *s,uint32_
         o->at=o->at+1==size?0:o->at+1;
         if(!listening)continue;
         if(s[i]=='\n') {
-            if(e->line_bytes==e->ready_bytes && !memcmp(e->line,e->ready_line,e->line_bytes)){e->ready=1;listening=0;}
+            if(e->line_bytes==e->ready_bytes && same(e->line,e->ready_line,e->line_bytes)){e->ready=1;listening=0;}
             e->line_bytes=0;
         } else if(e->line_bytes<LINE)e->line[e->line_bytes++]=s[i];
     }

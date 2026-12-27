@@ -73,7 +73,10 @@ static void test_generations(void) {
 }
 /* The mutex of the table fails, at each place where it is taken in the life of a workload.
    Whatever is answered, no more is given back than was taken, and nothing twice. */
-static struct {aios_workloads *t;rig g;} kept[200];      /* what leaks here is meant to */
+/* What leaks here is meant to, and is still reachable. Not static: nobody reads it, and a compiler that
+   knows this leaves it out. */
+extern struct kept {aios_workloads *t;rig g;} kept[200];
+struct kept kept[200];
 static void test_mutex(void) {
     int places=0,lost=0;
     for(int at=0;at<200;at++) {
