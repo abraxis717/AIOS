@@ -1289,8 +1289,11 @@ def service():
     r = ctl('test')
     s.check(r.returncode == 1 and 'did not answer in time' in r.stderr, 'a service that hangs is no service')
     p.send_signal(signal.SIGCONT)
+    # While the window still waits for the one before it sends nothing, and the words stay: Return again.
+    # When it gives up is its own affair, and not when the terminal did.
     write('awake')
-    s.check(s.until(lambda: answers().endswith('awake\n\n'), 10), 'it goes on when the service does')
+    s.check(s.until(lambda: answers().endswith('awake\n\n') or s.key('Return'), 10), 'it goes on when the service does')
+    s.check(answers().count('You: awake') == 1, 'and has what was written once')
     # What the window held is given back when it closes in the middle of an answer.
     write('/slow')
     s.check(s.until(lambda: 'made-up' in (t := s.run('aiosctl', 'services').stdout) and '1 of 4' in t, 5), 'one connection within an answer')
