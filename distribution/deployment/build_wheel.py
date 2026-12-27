@@ -15,10 +15,11 @@ from bundle import (
     verify_bundle,
     regular_file,
     sha256_file,
+    validate_target,
 )
 
 from controller import TransferProgress
-from provenance import verify_provenance
+from provenance import verify_provenance, verify_target
 
 
 def require(condition, message):
@@ -109,7 +110,7 @@ def verify_with_progress(directory):
     return verify_bundle(directory, progress)
 
 
-def build(directory, output, commit):
+def build(directory, output, commit, target_plan=None):
     started = time.monotonic()
 
     require(
@@ -126,6 +127,15 @@ def build(directory, output, commit):
     provenance = verify_provenance(directory, commit)
     print(f"SOURCE_TREE={provenance['tree']}")
     print("SOURCE_PROVENANCE=PASS")
+
+    target = verify_target(directory, target_plan)
+    if target is None:
+        print("TARGET=PORTABLE")
+    else:
+        validate_target(target)
+        print(f"TARGET_PLAN={target['plan_digest']}")
+        print(f"TARGET_IMAGE={target['image']}")
+        print("TARGET_UNKNOWN=" + (",".join(target["unknown"]) or "NONE"))
 
     print(f"ISO={release['iso']}")
     print(f"VERSION={release['version']}")
@@ -171,6 +181,7 @@ def build(directory, output, commit):
             "--version", release["version"],
             "--commit", commit,
             "--sha256", release["sha256"],
+            *(("--target", json.dumps(target)) if target else ()),
         ],
         check=True,
     )
@@ -189,6 +200,11 @@ def build(directory, output, commit):
         "Bundle version mismatch",
     )
 
+    require(
+        manifest.get("target") == target,
+        "Bundle target mismatch",
+    )
+
     receipt = {
         "source_commit": commit,
         "iso_sha256": actual,
@@ -197,6 +213,7 @@ def build(directory, output, commit):
         "elapsed_seconds": round(
             time.monotonic() - started, 3
         ),
+        "target_plan": target and target["plan_digest"],
         "physical_writes": False,
     }
 
@@ -228,12 +245,19 @@ def main():
         required=True,
     )
 
+    parser.add_argument(
+        "--target-plan",
+        type=Path,
+        help="refuse an image that does not prove what this plan needs",
+    )
+
     args = parser.parse_args()
 
     build(
         args.release_dir,
         args.output,
         args.commit,
+        args.target_plan,
     )
 
 

@@ -95,7 +95,7 @@ def copy_payload(source, destination, expected):
     return digest.hexdigest()
 
 
-def assemble(efi, system, output, version, commit):
+def assemble(efi, system, output, version, commit, target=None):
     output = Path(output).absolute()
 
     require(
@@ -123,6 +123,9 @@ def assemble(efi, system, output, version, commit):
         "minimum_target_bytes": MIN_TARGET_BYTES,
         "payloads": {},
     }
+
+    if target is not None:
+        manifest["target"] = target
 
     for role, (filename, size) in PAYLOADS.items():
         path = regular_file(inputs[role])
@@ -223,6 +226,7 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--target", type=json.loads)
 
     args = parser.parse_args()
 
@@ -233,6 +237,7 @@ def main():
             args.output,
             args.version,
             args.commit,
+            args.target,
         )
 
     except (BundleError, OSError, ValueError) as exc:

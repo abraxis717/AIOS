@@ -1,0 +1,363 @@
+import copy
+import hashlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+import target_plan as tp
+
+from assemble import assemble
+from bundle import PAYLOADS, BundleError, validate_manifest, verify_bundle
+from provenance import verify_target
+
+HERE = Path(__file__).resolve().parent
+LISTS = HERE.parent / "arch/archiso/packages"
+IMAGE_BUILD = HERE.parent / "arch/scripts/image_build.sh"
+
+
+def fact(value, **more):
+    return dict(state="reported", value=value, source="test", scope="hardware", **more)
+
+
+def machine(devices, architecture="x86_64", system="linux", virtual=0, **header):
+    """An inventory with (kind, vendor, device, driver) on a bus each, in the order given."""
+    nodes = [dict(id=0, kind="machine", key="machine", facts={
+        "machine.architecture": fact(architecture), "os.name": fact(system),
+        "machine.virtual": fact(virtual), "pci.functions": fact(len(devices))})]
+    nodes.append({"id": 1, "in": 0, "kind": "pci-root", "key": "pci0000:00", "facts": {}})
+    for i, (kind, vendor, device, driver, *address) in enumerate(devices):
+        key = address[0] if address else f"0000:{i + 1:02x}:00.0"
+        base = {"gpu": 0x030000, "accelerator": 0x120000, "network": 0x020000, "bridge": 0x060400}[kind]
+        nodes.append({"id": len(nodes), "in": 1, "kind": "pci-function", "key": key, "facts": {
+            "pci.vendor": fact(vendor), "pci.device": fact(device), "pci.class": fact(base)}})
+        if kind in ("gpu", "accelerator"):
+            nodes.append({"id": len(nodes), "in": len(nodes) - 1, "kind": kind, "key": key, "facts": {
+                "gpu.driver": fact(driver) if driver else dict(state="unavailable", source="driver", scope="boot", reason="none is bound"),
+                "gpu.nature": fact("hardware")}})
+    return dict(dict(schema="aios-inventory", version=1, fingerprint="0" * 16, recorded=False, changing=False,
+                     truncated=[], nodes=nodes, relations=[]), **header)
+
+
+INTEL = ("gpu", 0x8086, 0x8A5A, "i915")
+AMD = ("gpu", 0x1002, 0x73DF, "amdgpu")
+CARD = ("network", 0x15B3, 0x1017, "mlx5_core")
+
+
+class TargetPlanTests(unittest.TestCase):
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.policy = tp.load_policy()
+
+    def plan(self, inventory, profile="desktop"):
+        data = inventory if isinstance(inventory, bytes) else json.dumps(inventory).encode()
+        plan = tp.derive(tp.Snapshot(data), *self.policy, profile, "imported")
+        return tp.check_plan(plan, *self.policy)
+
+    def refused(self, inventory, words):
+        with self.assertRaisesRegex(tp.PlanError, words):
+            self.plan(inventory)
+
+    def lists(self, profile):
+        names = {"core": ["core"], "desktop": ["core", "desktop"], "extended": ["core", "desktop", "extended"]}[profile]
+        path = self.root / ("list-" + profile)
+        path.write_text("".join((LISTS / n).read_text() for n in names))
+        return path
+
+    # --- what follows from a machine
+
+    def test_two_targets_differ_where_the_image_is_composed(self):
+        intel, amd = self.plan(machine([INTEL])), self.plan(machine([AMD, AMD, CARD]))
+        listed = self.lists("desktop")
+        before = listed.read_text()
+        self.assertEqual(tp.compose(intel, "desktop", listed), ["vulkan-icd-loader", "vulkan-intel", "aios-vulkan"])
+        self.assertEqual(tp.compose(amd, "desktop", listed), ["linux-firmware-mellanox", "vulkan-icd-loader", "vulkan-radeon", "aios-vulkan"])
+        self.assertEqual(listed.read_text(), before)
+        self.assertEqual((intel["modules"], amd["modules"]), (["i915", "xe"], ["amdgpu", "mlx4_core", "mlx5_core", "radeon"]))
+        self.assertEqual([(d["device"], d["count"]) for d in amd["devices"]], [("0x73df", 2), ("0x1017", 1)])
+        self.assertNotEqual(intel["digest"], amd["digest"])
+        self.assertEqual(intel["unknown"], [])
+
+    def test_portable_adds_nothing(self):
+        plan = tp.check_plan(tp.portable(*self.policy, "desktop"), *self.policy)
+        for profile in tp.PROFILES:
+            p = tp.portable(*self.policy, profile)
+            self.assertEqual(tp.compose(p, profile, self.lists(profile)), [])
+        self.assertNotIn("evidence", plan)
+
+    def test_what_an_image_has_already_is_not_added(self):
+        plan = self.plan(machine([INTEL, CARD]), "extended")
+        self.assertEqual(tp.compose(plan, "extended", self.lists("extended")), ["vulkan-icd-loader", "aios-vulkan"])
+        core = self.plan(machine([INTEL, CARD]), "core")
+        self.assertEqual((core["groups"], core["packages"]), (["mellanox-network"], ["linux-firmware-mellanox"]))
+        with self.assertRaisesRegex(tp.PlanError, "for the core image"):
+            tp.compose(core, "desktop", self.lists("desktop"))
+
+    def test_same_plan_whatever_the_order_and_the_moment(self):
+        one = machine([INTEL, AMD, CARD])
+        two = machine([CARD, AMD, INTEL])
+        for node in two["nodes"]:       # what changes by itself, and other bus numbers
+            node["facts"]["pci.link_speed"] = fact(2500)
+            node["facts"]["memory.available_bytes"] = fact(7)
+        two["fingerprint"] = "f" * 16
+        a, b = self.plan(one), self.plan(two)
+        self.assertEqual(a["digest"], b["digest"])
+        self.assertNotEqual(a["evidence"], b["evidence"])
+        again = json.loads(json.dumps(a, indent=1))
+        self.assertEqual(tp.check_plan(again, *self.policy)["digest"], a["digest"])
+
+    def test_what_is_not_known_is_said(self):
+        for inventory, word in (
+            (machine([("gpu", 0x8086, 1, None)]), "driver-unbound"),
+            (machine([("gpu", 0x8086, 1, "vfio-pci")]), "driver-other"),
+            (machine([("gpu", 0x1A03, 0x2000, "ast")]), "device-unmatched"),
+            (machine([INTEL], system="darwin"), "source-not-linux"),
+            (machine([INTEL], virtual=1), "source-virtual"),
+            (machine([INTEL], recorded=True), "source-recorded"),
+            (machine([INTEL], truncated=["processors"]), "processors-cut"),
+        ):
+            self.assertEqual(self.plan(inventory)["unknown"], [word])
+        platform = machine([])
+        platform["nodes"].append({"id": 2, "in": 0, "kind": "platform-device", "key": "gpu.0", "facts": {}})
+        platform["nodes"].append({"id": 3, "in": 2, "kind": "gpu", "key": "gpu.0", "facts": {}})
+        self.assertEqual(self.plan(platform)["unknown"], ["device-unidentified"])
+        platform["nodes"][3]["facts"]["gpu.nature"] = fact("firmware-framebuffer")
+        self.assertEqual(self.plan(platform)["unknown"], [])
+
+    def test_a_mac_is_not_the_virtual_machine_on_it(self):
+        mac = self.plan(machine([("gpu", 0x8086, 0x8A5A, "AppleIntelICLGraphics")], system="darwin"))
+        guest = self.plan(machine([], virtual=1))
+        self.assertEqual((mac["groups"], mac["unknown"], mac["evidence"]["virtual"]), (["intel-graphics"], ["source-not-linux"], False))
+        self.assertEqual((guest["groups"], guest["unknown"], guest["evidence"]["virtual"]), ([], ["source-virtual"], True))
+
+    # --- what is refused
+
+    def test_refused_inventories(self):
+        good = machine([INTEL])
+        self.refused(b"", "not valid JSON")
+        self.refused(b"[" * 100000, "not valid JSON")
+        self.refused(b" " * (tp.SNAPSHOT_BYTES + 1), "longer than")
+        self.refused(b'{"schema":"aios-inventory","schema":"x"}', "twice")
+        self.refused(json.dumps(good).replace('"version": 1', '"version": 1.0').encode(), "whole numbers")
+        self.refused(json.dumps(good).replace('"version": 1', '"version": 2').encode(), "version")
+        self.refused(json.dumps(good).replace('"version": 1', '"version": NaN').encode(), "whole numbers")
+        self.refused(json.dumps(good).replace('"version": 1', '"version": ' + "9" * 5000).encode(), "too long")
+        self.refused(machine([INTEL], truncated=["pci"]), "incomplete")
+        self.refused(machine([INTEL], truncated=["graphics"]), "incomplete")
+        self.refused(machine([INTEL], truncated=["time"]), "incomplete")
+        self.refused(machine([INTEL], truncated=["what"]), "header")
+        self.refused(machine([INTEL], changing=True), "came or went")
+        self.refused(machine([INTEL], architecture="aarch64"), "no image")
+        self.refused(machine([INTEL], architecture="x86_64; rm -rf /"), "no image")
+        self.refused(machine([INTEL], system="plan9"), "does not know")
+        self.refused(machine([("gpu", 0x8086, i, "i915") for i in range(65)]), "more devices")
+        for change, words in (
+            (lambda n: n[3].update({"in": 3}), "earlier"),
+            (lambda n: n[2].update({"in": 3}), "earlier"),
+            (lambda n: n[3].update(id=2), "double"),
+            (lambda n: n[0].update({"in": 0}), "earlier"),
+            (lambda n: n.append(dict(n[2], id=4)), "same unit twice"),
+            (lambda n: n[2]["facts"]["pci.vendor"].pop("value"), "does not fit"),
+            (lambda n: n[2]["facts"]["pci.vendor"].update(state="denied"), "does not fit"),
+            (lambda n: n[2]["facts"]["pci.vendor"].update(state="certain"), "without a state"),
+            (lambda n: n[2]["facts"]["pci.vendor"].update(value=True), "does not fit"),
+            (lambda n: n[0]["facts"].pop("machine.architecture"), "which architecture"),
+            (lambda n: n[0]["facts"].pop("pci.functions"), "does not list PCI"),
+        ):
+            bad = copy.deepcopy(good)
+            change(bad["nodes"])
+            self.refused(bad, words)
+        bad = copy.deepcopy(good)
+        bad["relations"] = [{"kind": "shares", "from": 0, "to": 99}]
+        self.refused(bad, "nowhere")
+
+    def test_text_of_an_inventory_gets_nowhere(self):
+        evil = machine([("gpu", 0x8086, 0x8A5A, "$(touch /tmp/x)", "../../etc/passwd")])
+        evil["nodes"][0]["facts"]["cpu.model"] = fact("evil-package")
+        evil["nodes"][2]["facts"]["packages"] = fact("evil-package")
+        text = json.dumps(self.plan(evil))
+        for word in ("touch", "passwd", "evil"):
+            self.assertNotIn(word, text)
+        evil["nodes"][2]["facts"]["pci.vendor"]["value"] = "0x8086 evil"
+        self.assertEqual(self.plan(evil)["unknown"], ["device-unidentified"])
+        evil["nodes"][2]["facts"]["pci.vendor"]["value"] = -1
+        self.assertEqual(self.plan(evil)["unknown"], ["device-unidentified"])
+
+    def test_edited_plans_are_refused(self):
+        good = self.plan(machine([INTEL]))
+        self.assertEqual(tp.check_plan(copy.deepcopy(good), *self.policy), good)
+
+        def edited(change):
+            plan = copy.deepcopy(good)
+            change(plan)
+            # Also with a digest that fits to the edit.
+            for sign in (False, True):
+                if sign:
+                    plan["digest"] = hashlib.sha256(tp.canonical({k: v for k, v in plan.items() if k not in ("digest", "evidence")})).hexdigest()
+                with self.assertRaises(tp.PlanError):
+                    tp.check_plan(plan, *self.policy)
+
+        edited(lambda p: p["packages"].append("evil"))
+        edited(lambda p: p["own_packages"].append("aios-cuda"))
+        edited(lambda p: p["modules"].append("../x"))
+        edited(lambda p: p["groups"].append("amd-graphics"))
+        edited(lambda p: p.update(hook="sh -c x"))
+        edited(lambda p: p["devices"][0].update(vendor="0x8086;x"))
+        edited(lambda p: p["devices"][0].update(count=True))
+        edited(lambda p: p["devices"][0].update(modules=["nvidia"]))
+        edited(lambda p: p["devices"].append(p["devices"][0]))
+        edited(lambda p: p["target"].update(architecture="aarch64"))
+        edited(lambda p: p.update(mode="portable"))
+        edited(lambda p: p.update(unknown=["anything"]))
+        edited(lambda p: p.update(policy_sha256="0" * 64))
+        edited(lambda p: p.update(version=True))
+        edited(lambda p: p["evidence"]["addresses"].update({"gpu-0x8086-0x8a5a": ["../x"]}))
+        edited(lambda p: p["evidence"].update(host="name"))
+
+    def test_policy_only_adds_what_is_free_and_known(self):
+        policy, _ = self.policy
+        words = json.dumps(policy["groups"])
+        self.assertNotIn("nvidia-utils", words)
+        self.assertNotIn("aios-cuda", words)
+        broken = copy.deepcopy(policy)
+        broken["groups"]["intel-graphics"]["packages"] = ["x y"]
+        path = self.root / "policy.json"
+        path.write_text(json.dumps(broken))
+        with self.assertRaisesRegex(tp.PlanError, "a name in"):
+            tp.load_policy(path)
+
+    # --- the command
+
+    def run_it(self, *arguments, **more):
+        return subprocess.run([sys.executable, "-B", str(HERE / "target_plan.py"), *map(str, arguments)], capture_output=True, text=True, **more)
+
+    def test_nothing_is_written_if_the_target_is_wrong(self):
+        out = self.root / "plan.json"
+        bad = self.root / "bad.json"
+        bad.write_text(json.dumps(machine([INTEL], architecture="riscv64")))
+        for source in (bad, self.root / "missing.json"):
+            r = self.run_it("plan", "--target-snapshot", source, "--output", out)
+            self.assertEqual((r.returncode, out.exists()), (1, False))
+            self.assertIn("AIOS TARGET ERROR", r.stderr)
+        r = self.run_it("plan", "--target-host", "--collector", "/bin/false", "--output", out)
+        self.assertEqual((r.returncode, out.exists()), (1, False))
+        r = self.run_it("plan", "--target-host", "--collector", self.root / "none", "--output", out)
+        self.assertEqual((r.returncode, out.exists()), (1, False))
+        self.assertEqual(self.run_it("plan", "--output", out).returncode, 2)
+
+    def test_command_from_pipe_to_package_list(self):
+        out, text = self.root / "plan.json", json.dumps(machine([AMD]))
+        r = self.run_it("plan", "--target-snapshot", "-", "--output", out, input=text)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("VALID", self.run_it("verify", out).stdout)
+        dry = self.run_it("plan", "--target-snapshot", "-", "--dry-run", input=text)
+        self.assertEqual(json.loads(dry.stdout), json.loads(out.read_text()))
+        self.assertEqual(self.run_it("plan", "--target-snapshot", "-", "--output", out, input=text).returncode, 1)
+        r = self.run_it("compose", out, "--profile", "desktop", "--package-list", self.lists("desktop"))
+        self.assertEqual(r.stdout.split(), ["vulkan-icd-loader", "vulkan-radeon", "aios-vulkan"])
+        # The place where the image is composed asks exactly this.
+        self.assertIn('compose "$plan" --policy target/policy.json --profile "$kind" --package-list packages.x86_64', IMAGE_BUILD.read_text())
+
+    def test_collector_is_bounded(self):
+        script = self.root / "endless"
+        script.write_text("#!/bin/sh\nexec cat /dev/zero\n")
+        script.chmod(0o755)
+        with self.assertRaisesRegex(tp.PlanError, "longer|more than"):
+            tp.collect(str(script))
+
+    # --- a finished image, and the wheel
+
+    def release(self, packages=(), modules=(), **more):
+        directory = Path(tempfile.mkdtemp(dir=self.root))
+        build = dict(profile="desktop", image="aios-0.10.0-x86_64.iso", **more)
+        if modules is not None:
+            build["target_modules"] = list(modules)
+        (directory / "build.json").write_text(json.dumps(build))
+        (directory / "packages.txt").write_text("# name\n" + "".join(p + "\t1\t2\tx\n" for p in packages))
+        (directory / "SHA256SUMS").write_text("".join(
+            f"{hashlib.sha256((directory / n).read_bytes()).hexdigest()}  {n}\n" for n in ("build.json", "packages.txt")))
+        return directory
+
+    def test_existing_images(self):
+        plan, file = self.plan(machine([INTEL])), self.root / "p.json"
+        file.write_text(json.dumps(plan))
+        needs = plan["packages"] + plan["own_packages"]
+        self.assertEqual(tp.compare(plan, self.release(needs, plan["modules"]))[0], "compatible")
+        status, reasons = tp.compare(plan, self.release(["mesa"], plan["modules"]))
+        self.assertEqual((status, reasons), ("incompatible", ["package vulkan-icd-loader", "package vulkan-intel", "package aios-vulkan"]))
+        self.assertEqual(tp.compare(plan, self.release(needs, None)), ("unknown", ["module i915", "module xe"]))
+        with self.assertRaisesRegex(RuntimeError, "build one with this plan"):
+            verify_target(self.release(["mesa"], plan["modules"]), file)
+        with self.assertRaisesRegex(RuntimeError, "does not prove"):
+            verify_target(self.release(needs, None), file)
+        target = verify_target(self.release(needs, plan["modules"]), file)
+        self.assertEqual((target["image"], target["complete"], target["plan_digest"]), ("compatible", True, plan["digest"]))
+        changed = self.release(needs, plan["modules"])
+        (changed / "packages.txt").write_text("other")
+        with self.assertRaisesRegex(tp.PlanError, "SHA256SUMS"):
+            tp.compare(plan, changed)
+
+    def built(self, plan):
+        return dict({k: plan[k] for k in ("schema", "version", "policy_sha256", "packages", "own_packages", "modules", "unknown")}, plan_digest=plan["digest"])
+
+    def test_manifest(self):
+        self.assertIsNone(verify_target(self.release()))
+        plan = self.plan(machine([INTEL], virtual=1))
+        needs = plan["packages"] + plan["own_packages"]
+        directory = self.release(needs, plan["modules"], target=self.built(plan))
+        target = verify_target(directory)
+        self.assertEqual((target["image"], target["complete"], target["unknown"]), ("built-for-plan", False, ["source-virtual"]))
+        file = self.root / "p.json"
+        file.write_text(json.dumps(plan))
+        self.assertEqual(verify_target(directory, file), target)
+        other = self.root / "portable.json"
+        other.write_text(json.dumps(tp.portable(*self.policy, "desktop")))
+        self.assertIsNone(verify_target(self.release(), other))
+        with self.assertRaisesRegex(RuntimeError, "portable"):
+            verify_target(directory, other)
+        manifest = {"schema": 1, "architecture": "x86_64", "boot_mode": "uefi", "profile": "desktop", "version": "0.10.0", "source_commit": "a" * 40,
+                    "minimum_target_bytes": 2_000_000_000, "payloads": {
+                        "efi": {"file": "EFI.img", "bytes": 200 << 20, "sha256": "0" * 64}, "system": {"file": "SYSTEM.img", "bytes": 1 << 30, "sha256": "0" * 64}}}
+        validate_manifest(manifest)                       # as before, and no claim
+        validate_manifest(dict(manifest, target=target))
+        for change in (dict(complete=True), dict(plan_digest="x"), dict(version=2), dict(image="certified"), dict(packages=["a b"]), dict(modules="i915")):
+            with self.assertRaises(BundleError):
+                validate_manifest(dict(manifest, target=dict(target, **change)))
+
+    def test_assembled_bundle_keeps_the_target(self):
+        plan = self.plan(machine([INTEL]))
+        target = verify_target(self.release(target=self.built(plan)))
+        small = {"efi": ("EFI.img", 4096), "system": ("SYSTEM.img", 8192)}
+        for name, size in small.values():
+            (self.root / name).write_bytes(b"x" * size)
+        with mock.patch.dict(PAYLOADS, small), redirect_stdout(io.StringIO()):
+            for name, given in (("with", target), ("without", None)):
+                assemble(self.root / "EFI.img", self.root / "SYSTEM.img", self.root / name, "0.10.0", "a" * 40, given)
+                self.assertEqual(verify_bundle(self.root / name).get("target"), given)
+            # Whoever changes the claim afterwards changes the checksum of the manifest.
+            manifest = (self.root / "with/manifest.json").read_bytes()
+            self.assertIn(hashlib.sha256(manifest).hexdigest() + "  manifest.json", (self.root / "with/SHA256SUMS").read_text())
+        self.assertNotIn("target", json.loads((self.root / "without/manifest.json").read_text()))
+
+    # --- from the collector's own words, if one was built
+
+    @unittest.skipUnless(os.environ.get("AIOS_COLLECTOR"), "AIOS_COLLECTOR names no aiosctl")
+    def test_real_collector(self):
+        r = self.run_it("plan", "--target-host", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        plan = json.loads(r.stdout)
+        self.assertEqual((plan["mode"], plan["evidence"]["collected"]), ("target", "native"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -217,7 +217,7 @@ def bind_entries(efi, system_uuid):
     return len(entries)
 
 
-def compile_iso(iso, output, version, commit, expected):
+def compile_iso(iso, output, version, commit, expected, target=None):
     require(iso.is_file(), "ISO does not exist")
     require(not output.exists(), "Output already exists")
 
@@ -323,6 +323,7 @@ def compile_iso(iso, output, version, commit, expected):
             "--output", output,
             "--version", version,
             "--commit", commit,
+            *(("--target", target) if target else ()),
         )
 
         print(f"SYSTEM_UUID={system_uuid}")
@@ -342,6 +343,7 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--sha256", required=True)
+    parser.add_argument("--target")
     args = parser.parse_args()
 
     compile_iso(
@@ -350,6 +352,7 @@ def main():
         args.version,
         args.commit,
         args.sha256,
+        args.target,
     )
 
 

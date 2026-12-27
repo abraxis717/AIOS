@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Inside the builder: writes what the image is made of next to it.
 
-    image_manifest.py ROOT OUT ISO SOURCE SECONDS KIND
+    image_manifest.py ROOT OUT ISO SOURCE SECONDS KIND [PLAN PACKAGES]
 
 packages.txt      name, version, size, licenses, repository of every package
 dependencies.txt  what each package needs
@@ -11,6 +11,7 @@ import hashlib, json, os, pathlib, subprocess, sys
 
 root, out, iso, profile = map(pathlib.Path, sys.argv[1:5])
 seconds = int(sys.argv[5])
+plan = json.loads(pathlib.Path(sys.argv[7]).read_text()) if len(sys.argv) > 7 else None
 
 def fields(text):
     result, name = {}, None
@@ -26,7 +27,7 @@ for desc in sorted((root / 'var/lib/pacman/local').glob('*/desc')):
                          licenses=get('LICENSE'), depends=p.get('DEPENDS', []), arch=get('ARCH')[0]))
 packages.sort(key=lambda p: p['name'])
 own = [p for p in packages if p['name'].startswith('aios-')]
-assert len(own) == {'core': 3, 'desktop': 6, 'extended': 8}[sys.argv[6]], own
+assert len(own) == {'core': 3, 'desktop': 6, 'extended': 8}[sys.argv[6]] + (len(plan['own_packages']) if plan else 0), own
 # What is on the medium, which is less than the packages say: some files are left out.
 seen, files_bytes = set(), 0
 for d, _, names in os.walk(root):
@@ -46,6 +47,19 @@ def digest(path):
     return h.hexdigest()
 def version_of(name):
     return (subprocess.run(['pacman', '-Q', name], capture_output=True, text=True).stdout.split() or [''])[-1]
+# Which drivers that a plan may ask for the kernel of this image has, asked or not.
+policy = json.loads((profile / 'target/policy.json').read_text())
+kernel = {p.name.split('.ko')[0].replace('-', '_') for p in (root / 'usr/lib/modules').rglob('*.ko*')}
+for f in (root / 'usr/lib/modules').glob('*/modules.builtin'):
+    kernel |= {pathlib.PurePath(l).name.split('.ko')[0].replace('-', '_') for l in f.read_text().split()}
+modules = sorted(kernel & {m for g in policy['groups'].values() for m in g['modules']})
+target = None
+if plan:
+    names, shipped = {p['name'] for p in packages}, root / 'usr/share/aios/target/plan.json'
+    assert set(plan['packages'] + plan['own_packages']) <= names and set(plan['modules']) <= set(modules), 'the image lacks what the plan asks for'
+    assert digest(shipped) == digest(sys.argv[7]), 'another plan is in the image'
+    target = dict(schema=plan['schema'], version=plan['version'], plan_digest=plan['digest'], plan_file_sha256=digest(shipped), policy_sha256=plan['policy_sha256'],
+                  groups=plan['groups'], packages=plan['packages'], own_packages=plan['own_packages'], modules=plan['modules'], added=sys.argv[8].split(), unknown=plan['unknown'])
 revision = dict(line.split(' ', 1) for line in open('/out/source/revision').read().splitlines())
 build = dict(
     profile=sys.argv[6], image=iso.name, image_bytes=iso.stat().st_size, image_sha256=digest(iso),
@@ -57,6 +71,6 @@ build = dict(
     source_date_epoch=int(os.environ['SOURCE_DATE_EPOCH']),
     packages=len(packages), installed_bytes=sum(p['size'] for p in packages), files_bytes=files_bytes,
     own_packages={p['name']: dict(version=p['version'], installed_bytes=p['size']) for p in own},
-    build_seconds=seconds,
+    build_seconds=seconds, target_modules=modules, **({'target': target} if target else {}),
     persistence='off unless chosen at boot', PRODUCTION_QUALIFIED=False)
 (out / 'build.json').write_text(json.dumps(build, indent=2) + '\n')

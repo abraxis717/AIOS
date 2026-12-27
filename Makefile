@@ -9,8 +9,12 @@ PROFILE ?= desktop
 SECONDS ?= 600
 TIME ?= short
 suffix := $(if $(filter-out desktop,$(PROFILE)),-$(PROFILE))
+# A target plan names its profile itself (docs/target-builds.md).
+ifneq ($(if $(PLAN),$(shell grep -s '^  "mode": "target"' "$(PLAN)")),)
+suffix := -target-$(shell sed -n 's/^  "digest": "\([0-9a-f]\{12\}\).*/\1/p' "$(PLAN)")
+endif
 
-.PHONY: help builder snapshot packages packages-check packages-check-only desktop-check desktop-soak soak live-image live-image-check qemu-test qualify clean-build
+.PHONY: help builder snapshot packages packages-check packages-check-only target-plan desktop-check desktop-soak soak live-image live-image-check qemu-test qualify clean-build
 help:
 	@echo "make builder           isolated Arch root with all build tools (needs root, 6 GB)"
 	@echo "make packages          Arch packages of the committed source"
@@ -21,6 +25,8 @@ help:
 	@echo "make soak              the runtime alone; TIME=short|extended|8h|24h (no builder needed)"
 	@echo "make live-image        bootable image from the packages (8 GB more)"
 	@echo "                       PROFILE=core|desktop|extended, here and in the next two"
+	@echo "make target-plan       what TARGET=host or TARGET=inventory.json needs; PLAN=new.json keeps it"
+	@echo "                       PLAN=file.json, here and in the next ones, uses it"
 	@echo "make live-image-check  examine the image without starting it"
 	@echo "make qemu-test         start the image in virtual machines and use it (ONLY=scenario,...)"
 	@echo "make workload-vm KERNEL=vmlinuz   managed workloads under real control groups, in a"
@@ -48,7 +54,9 @@ desktop-soak:
 soak:
 	benchmarks/soak.sh $(TIME)
 live-image:
-	$(scripts)/live_image.sh --profile $(PROFILE)
+	$(scripts)/live_image.sh $(if $(PLAN),--target-plan "$(PLAN)",--profile $(PROFILE))
+target-plan:
+	$(or $(PYTHON),python3) -B distribution/deployment/target_plan.py plan $(if $(filter host,$(or $(TARGET),host)),--target-host,--target-snapshot "$(TARGET)") --profile $(PROFILE) $(if $(PLAN),--output "$(PLAN)",--dry-run)
 live-image-check:
 	$(scripts)/builder.sh run python3 /aios/$(scripts)/image_check.py /out/image$(suffix)
 qemu-test:
@@ -89,10 +97,10 @@ usb-tests:
 
 
 # AIOS wheel build entry point
-USB_RELEASE_DIR ?= $(AIOS_OUT_DIR)/image
+USB_RELEASE_DIR ?= $(AIOS_OUT_DIR)/image$(suffix)
 USB_SOURCE_COMMIT ?= $(shell git rev-parse HEAD)
 
 .PHONY: usb-wheel
 
 usb-wheel:
-	$(PYTHON) -u distribution/deployment/build_wheel.py --release-dir "$(USB_RELEASE_DIR)" --output "$(USB_BUNDLE)" --commit "$(USB_SOURCE_COMMIT)"
+	$(PYTHON) -u distribution/deployment/build_wheel.py --release-dir "$(USB_RELEASE_DIR)" --output "$(USB_BUNDLE)" --commit "$(USB_SOURCE_COMMIT)" $(if $(PLAN),--target-plan "$(PLAN)")

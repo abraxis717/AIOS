@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Inside the builder, as root: image_build.sh VERSION PROFILE. See live_image.sh.
+# Inside the builder, as root: image_build.sh VERSION PROFILE [PLAN]. See live_image.sh.
+# PLAN is the name of a file in /out/target.
 set -euo pipefail
-version=$1 kind=$2 work=/build/image scripts=/aios/distribution/arch/scripts
+version=$1 kind=$2 plan=${3:+/out/target/$3} work=/build/image scripts=/aios/distribution/arch/scripts
 suffix=; [ "$kind" = desktop ] || suffix=-$kind
-out=/out/image$suffix
+out=/out/image$suffix target=(python3 -B /aios/distribution/deployment/target_plan.py)
 declare -A source; while read -r k v; do source[$k]=$v; done </out/source/revision
 export SOURCE_DATE_EPOCH=${source[epoch]} AIOS_VERSION=$version AIOS_IMAGE=aios$suffix
 ! grep -q " $work/" /proc/self/mounts || { echo "something is still mounted below $work" >&2; exit 1; }
@@ -13,6 +14,10 @@ for name in aios-{runtime,runtime-devel,python,tools,desktop,live-profile,live-d
     file=$(find /out/packages -maxdepth 1 -name "$name-[0-9]*.pkg.tar.zst"); [ -f "$file" ] || { echo "no package $name" >&2; exit 1; }
     cp "$file" "$work/repo/"
 done
+if [ -n "$plan" ]; then
+    out=/out/image-target-${plan:(-17):12}; mkdir -p "$out"
+    cp "$(find /out/packages -maxdepth 1 -name "aios-vulkan-[0-9]*.pkg.tar.zst")" "$work/repo/"
+fi
 (cd /out/packages && sha256sum --quiet --ignore-missing -c SHA256SUMS)
 repo-add -q "$work/repo/aios.db.tar.zst" "$work"/repo/*.pkg.tar.zst
 # The local packages must not come from an earlier build in the shared cache.
@@ -31,6 +36,13 @@ case "$kind" in
     *) echo "no profile $kind" >&2; exit 1;;
 esac
 entries "${lists[@]}" >packages.x86_64
+delta=
+if [ -n "$plan" ]; then
+    # What the plan adds follows from its devices and from the policy of this source.
+    delta=$("${target[@]}" compose "$plan" --policy target/policy.json --profile "$kind" --package-list packages.x86_64)
+    [ -z "$delta" ] || echo "$delta" >>packages.x86_64
+    install -Dm644 "$plan" airootfs/usr/share/aios/target/plan.json
+fi
 # pacman takes the last pattern that matches; a line may hold only so much.
 { echo; echo '[options]'; entries "${leave[@]}" | sed 's/^/NoExtract = /'; } >>pacman.conf
 if [ "$kind" = core ]; then
@@ -42,7 +54,13 @@ if [ "$kind" = core ]; then
     sed -i '/aios-session-start/d' airootfs/etc/motd
     export AIOS_KERNEL_WORDS=nomodeset
 fi
-rm -r packages exclude; cd /
+rm -r packages exclude target; cd /
+if [ -n "$plan" ]; then
+    # That all of it exists and goes together shows in a moment, and not after ten minutes.
+    mkdir "$work/db"
+    pacman -Syp --noconfirm --config "$work/profile/pacman.conf" --dbpath "$work/db" --print-format '%n %v' - <"$work/profile/packages.x86_64" >"$work/resolved" ||
+        { echo "the packages of the plan can not be installed together" >&2; exit 1; }
+fi
 iso=$out/$AIOS_IMAGE-$version-x86_64.iso
 find "$out" -mindepth 1 -maxdepth 1 -type f -delete
 began=$SECONDS
@@ -56,7 +74,7 @@ if ! PATH=$work/bin:$PATH mkarchiso -v -w "$work/work" -o "$out" "$work/profile"
 fi
 [ -f "$iso" ] || { echo "no image: $iso" >&2; exit 1; }
 root=$work/work/x86_64/airootfs
-python3 "$scripts/image_manifest.py" "$root" "$out" "$iso" "$work/profile.source" "$((SECONDS - began))" "$kind"
+python3 "$scripts/image_manifest.py" "$root" "$out" "$iso" "$work/profile.source" "$((SECONDS - began))" "$kind" ${plan:+"$plan" "$(echo $delta)"}
 (cd "$out" && sha256sum -- * >SHA256SUMS)
 rm -rf --one-file-system -- "${work:?}"
 ls -l "$out"

@@ -25,6 +25,7 @@ PAYLOADS = {
 
 HASH_RE = re.compile(r"[0-9a-f]{64}")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
+TARGET_NAME_RE = re.compile(r"[a-z0-9][a-z0-9_.+-]{0,63}")
 VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
 
@@ -147,7 +148,53 @@ def validate_manifest(manifest):
             f"Invalid SHA256: {role}",
         )
 
+    # Absent in a portable bundle, and in every one from before there was such a thing:
+    # it claims nothing about any machine then.
+    if "target" in manifest:
+        validate_target(manifest["target"])
+
     return manifest
+
+
+def validate_target(target):
+    require(isinstance(target, dict), "Invalid target")
+    require(
+        target.get("schema") == "aios-target-plan"
+        and type(target.get("version")) is int
+        and target["version"] == 1,
+        "Unsupported target plan",
+    )
+
+    for name in ("plan_digest", "policy_sha256"):
+        require(
+            isinstance(target.get(name), str)
+            and HASH_RE.fullmatch(target[name]),
+            f"Invalid target: {name}",
+        )
+
+    require(
+        target.get("image") in ("built-for-plan", "compatible"),
+        "Invalid target: image",
+    )
+
+    for name in ("packages", "modules", "unknown"):
+        require(
+            isinstance(target.get(name), list)
+            and len(target[name]) <= 64
+            and all(
+                isinstance(item, str)
+                and TARGET_NAME_RE.fullmatch(item)
+                for item in target[name]
+            ),
+            f"Invalid target: {name}",
+        )
+
+    # What is not known about the machine can not be certified.
+    require(
+        type(target.get("complete")) is bool
+        and target["complete"] == (not target["unknown"]),
+        "Invalid target: complete",
+    )
 
 
 def load_manifest(directory):

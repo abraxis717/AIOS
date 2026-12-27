@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from bundle import regular_file, sha256_file
+from target_plan import compare, load_plan
 
 
 def require(condition, message):
@@ -109,3 +110,61 @@ def verify_provenance(directory, expected_commit):
     )
 
     return source
+
+
+def verify_target(directory, plan_file=None):
+    """What a bundle may say about a machine, or None: nothing.
+
+    The image is only read. Without a plan it is what the image says it was built for.
+    With one, the image has to prove that it has all that the plan asks for.
+    """
+    built = json.loads(
+        (Path(directory) / "build.json").read_text()
+    ).get("target")
+
+    if plan_file is None and built is None:
+        return None
+
+    if plan_file is None:
+        require(
+            isinstance(built, dict),
+            "Invalid target provenance",
+        )
+        plan = dict(built, digest=built.get("plan_digest"))
+    else:
+        plan = load_plan(plan_file)
+
+        if plan["mode"] == "portable":
+            require(
+                built is None,
+                "The image was built for a target, "
+                "and the plan is the portable one",
+            )
+            return None
+
+        status, reasons = compare(plan, directory)
+
+        require(
+            status != "incompatible",
+            "The image lacks what the target needs; "
+            "build one with this plan: " + ", ".join(reasons),
+        )
+        require(
+            status == "compatible",
+            "The image does not prove that it has what the target needs; "
+            "build one with this plan: " + ", ".join(reasons),
+        )
+
+    own = isinstance(built, dict) and built.get("plan_digest") == plan["digest"]
+
+    return {
+        "schema": plan["schema"],
+        "version": plan["version"],
+        "plan_digest": plan["digest"],
+        "policy_sha256": plan["policy_sha256"],
+        "image": "built-for-plan" if own else "compatible",
+        "packages": sorted(plan["packages"] + plan["own_packages"]),
+        "modules": plan["modules"],
+        "unknown": plan["unknown"],
+        "complete": not plan["unknown"],
+    }
