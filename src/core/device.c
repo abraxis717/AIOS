@@ -32,6 +32,11 @@ void aios_table_give(aios_table *t,uint32_t i) {
     /* A place whose generations are used up stays empty for good. */
     if(p->generation<AIOS_DEVICE_GENERATION_LIMIT){p->next=t->free;t->free=i;}
 }
+uint32_t aios_table_exhausted(const aios_table *t) {
+    uint32_t n=0;
+    for(uint32_t i=0;i<t->capacity;i++)n+=!place(t,i)->used && place(t,i)->generation>=AIOS_DEVICE_GENERATION_LIMIT;
+    return n;
+}
 int aios_table_find(const aios_table *t,uint32_t slot,uint32_t generation) {
     if(slot>=t->capacity || !generation || generation>place(t,slot)->generation)return AIOS_FOREIGN;
     const aios_place *p=place(t,slot);

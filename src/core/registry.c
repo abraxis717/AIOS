@@ -196,7 +196,7 @@ int aios_registry_destroy(aios_registry *r) {
     if(a) {
         /* Detach in lock order. An attached FMS accounts from this registry. */
         rc=aios_authority_lock(a);if(rc!=AIOS_OK)return rc;
-        if(a->claimed || a->pool || a->memory)rc=AIOS_BUSY;
+        if(a->claimed || a->pool || a->memory || a->workloads)rc=AIOS_BUSY;
         else {
             rc=aios_registry_lock(r);
             if(rc==AIOS_OK) {

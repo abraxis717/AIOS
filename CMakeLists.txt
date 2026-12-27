@@ -29,6 +29,8 @@ set(AIOS_CORE_SOURCES
   src/core/device_queue.c
   src/core/device_fence.c
   src/core/simulated.c
+  src/core/link.c
+  src/core/workload.c
 )
 add_library(aios_core STATIC ${AIOS_CORE_SOURCES})
 target_include_directories(aios_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -140,6 +142,10 @@ if(BUILD_TESTING)
   foreach(suite device_queue device_policy device_stress heterogeneous)
     aios_add_test(${suite} aios_posix tests/support/test_rig.c tests/support/device_rig.c)
   endforeach()
+  aios_add_test(link aios_core)
+  foreach(suite workload workload_stress)
+    aios_add_test(${suite} aios_posix tests/support/test_rig.c tests/support/workload_rig.c)
+  endforeach()
   aios_add_test(abi aios_posix)
   aios_add_test(timing aios_posix)
   aios_add_test(runtime_timing aios_posix)
@@ -188,11 +194,14 @@ if(BUILD_TESTING)
       tests/support/fault_alloc.c src/platform/posix/platform_posix.c
       src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c)
   endforeach()
+  aios_add_test(workload_faults aios_core_faultinject tests/support/test_rig.c tests/support/workload_rig.c
+    tests/support/fault_alloc.c src/platform/posix/platform_posix.c
+    src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c)
 
   # Every public header compiles on its own as strict C11, and as C++ when a
   # C++ compiler is available.
   set(header_sources)
-  foreach(header api async backend client context control device diagnostics exchange fms host instance ledger memory pool resource service simulated topology version backends/cuda backends/metal backends/vulkan)
+  foreach(header api async backend client context control device diagnostics exchange fms host instance ledger link memory pool resource service simulated topology version workload backends/cuda backends/metal backends/vulkan)
     string(REPLACE "/" "_" name ${header})
     set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/${name}.c)
     file(WRITE ${source}.in "#include \"aios/${header}.h\"\nint aios_header_${name};\n")
@@ -208,7 +217,7 @@ if(BUILD_TESTING)
     enable_language(CXX)
     set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/all.cpp)
     file(WRITE ${source}.in
-      "#include \"aios/api.h\"\n#include \"aios/async.h\"\n#include \"aios/context.h\"\n#include \"aios/exchange.h\"\n#include \"aios/control.h\"\n#include \"aios/device.h\"\n#include \"aios/memory.h\"\n#include \"aios/resource.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\n#include \"aios/ledger.h\"\n#include \"aios/pool.h\"\n#include \"aios/instance.h\"\n#include \"aios/service.h\"\n#include \"aios/simulated.h\"\n#include \"aios/topology.h\"\n#include \"aios/version.h\"\n#include \"aios/backends/cuda.h\"\n#include \"aios/backends/metal.h\"\n#include \"aios/backends/vulkan.h\"\nint aios_headers_cxx;\n")
+      "#include \"aios/api.h\"\n#include \"aios/async.h\"\n#include \"aios/context.h\"\n#include \"aios/exchange.h\"\n#include \"aios/control.h\"\n#include \"aios/device.h\"\n#include \"aios/memory.h\"\n#include \"aios/resource.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\n#include \"aios/ledger.h\"\n#include \"aios/pool.h\"\n#include \"aios/instance.h\"\n#include \"aios/service.h\"\n#include \"aios/simulated.h\"\n#include \"aios/topology.h\"\n#include \"aios/version.h\"\n#include \"aios/workload.h\"\n#include \"aios/backends/cuda.h\"\n#include \"aios/backends/metal.h\"\n#include \"aios/backends/vulkan.h\"\nint aios_headers_cxx;\n")
     configure_file(${source}.in ${source} COPYONLY)
     add_library(aios_header_check_cxx OBJECT ${source})
     target_include_directories(aios_header_check_cxx PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
