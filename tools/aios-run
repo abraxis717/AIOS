@@ -61,4 +61,9 @@ if [ $show = 1 ]; then printf '%q ' "${command[@]}"; echo; exit 0; fi
 [ "${command[0]}" = systemd-run ] || exec "${command[@]}"
 command -v systemd-run >/dev/null || { echo "aios-run: systemd-run is missing; limits cannot be set" >&2; exit 1; }
 [ -f /sys/fs/cgroup/cgroup.controllers ] || { echo "aios-run: no cgroup v2 here; limits cannot be set" >&2; exit 1; }
+# Newer ones replace ${NAME} in the arguments, which are none of their business. Older ones have no
+# such option and do not do that.
+case $(systemd-run --help 2>/dev/null) in
+    *--expand-environment=*) command=(systemd-run --expand-environment=no "${command[@]:1}") ;;
+esac
 exec "${command[@]}"
