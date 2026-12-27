@@ -354,6 +354,9 @@ class TargetPlanTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("AIOS_COLLECTOR"), "AIOS_COLLECTOR names no aiosctl")
     def test_real_collector(self):
         r = self.run_it("plan", "--target-host", "--dry-run")
+        if not os.path.isdir("/sys/bus/pci/devices"):      # where packages are built
+            self.assertEqual((r.returncode, r.stdout), (1, ""))
+            return self.assertIn("does not list PCI devices", r.stderr)
         self.assertEqual(r.returncode, 0, r.stderr)
         plan = json.loads(r.stdout)
         self.assertEqual((plan["mode"], plan["evidence"]["collected"]), ("target", "native"))
