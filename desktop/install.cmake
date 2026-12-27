@@ -18,3 +18,9 @@ add_custom_command(OUTPUT icons.stamp
   COMMAND ${CMAKE_COMMAND} -E touch icons.stamp DEPENDS aios-theme VERBATIM)
 add_custom_target(icons ALL DEPENDS icons.stamp)
 install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/icons/ DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor)
+
+# Factory desktop wallpaper.
+install(
+    FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/wallpapers/catato_sunshine.jpeg"
+    DESTINATION share/aios/desktop/wallpapers
+)

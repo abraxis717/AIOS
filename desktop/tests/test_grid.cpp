@@ -153,7 +153,8 @@ static void arranging() {
 // Words are broken between words, the rest is left out.
 static void words() {
     const QFontMetrics m(Theme::current().font());
-    CHECK(wrapped("", m, 100, 2).isEmpty()); CHECK((wrapped("One", m, 100, 2) == QStringList{"One"})); CHECK(wrapped("System Properties", m, 70, 2) == QStringList({"System", "Properties"})); CHECK(wrapped("System Properties", m, 300, 2).size() == 1);
+    CHECK(wrapped("", m, 100, 2).isEmpty()); CHECK((wrapped("One", m, 100, 2) == QStringList{"One"})); CHECK(wrapped("System Properties", m,
+        m.horizontalAdvance("Properties") + 2, 2) == QStringList({"System", "Properties"})); CHECK(wrapped("System Properties", m, 300, 2).size() == 1);
     for (const char *t : {"A very long name of an application that nobody would give to one", "Donaudampfschifffahrtsgesellschaftskapitaen", "a b c d e f g h i j k l m n o p q r s t u v w x y z"}) for (int width : {20, 60, 100}) for (int n : {1, 2, 3}) {
         const QStringList l = wrapped(t, m, width, n); bool fits = !l.isEmpty() && l.size() <= n; for (const QString &s : l) fits &= m.horizontalAdvance(s) <= width; CHECK(fits);
     }

@@ -6,14 +6,17 @@ pkgdesc='Desktop with a shell, a relief style, a launcher and a chat window for 
 arch=(x86_64)
 url='https://github.com/abraxis717/AIOS'
 license=('LicenseRef-AIOS-none')   # the project has not chosen one; not for redistribution
-depends=(glibc libgcc libstdc++ qt6-base libxcb fvwm3 bash coreutils dbus hwdata hicolor-icon-theme ttf-liberation
+depends=(glibc libgcc libstdc++ qt6-base libxcb fvwm3 bash coreutils dbus hwdata hicolor-icon-theme ttf-liberation ttf-dejavu
          xorg-server xorg-xinit xorg-xsetroot xorg-xrandr xorg-xset xorg-xinput xorg-setxkbmap)
 makedepends=(cmake ninja)
 optdepends=('aios-runtime: its version in System Properties'
             'aios-tools: aiosctl, and persistence in the live system'
             'pcmanfm-qt: files' 'qterminal: terminal' 'xterm: terminal if nothing else starts'
-            'pavucontrol-qt: sound' 'networkmanager: network settings with nmtui'
-            'adwaita-icon-theme-legacy: icons in programs that bring none')
+            'pavucontrol-qt: sound' 'networkmanager: wireless connectivity'
+            'adwaita-icon-theme-legacy: icons in programs that bring none'
+            'firefox: web browser'
+            'network-manager-applet: connection editor'
+            'polkit-gnome: graphical authorization agent')
 backup=(etc/X11/aios-unaccelerated.conf)
 options=(!lto !debug)
 source=("aios-$pkgver.tar.gz")

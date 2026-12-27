@@ -32,6 +32,14 @@ else say "no configuration for the window manager; using its own"; fvwm3 2>"$dir
 trap 'kill "$manager" 2>/dev/null' EXIT
 trap 'exit 0' TERM INT HUP
 restarts=0
+
+# Wallpaper is rendered by the AIOS desktop shell.
+
+# AIOS native authentication agent
+if [ -x /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 ]; then
+    /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
+fi
+
 while :; do
     began=$SECONDS
     aios-shell & shell=$!; wait $shell; code=$?

@@ -2,9 +2,9 @@
 Type=Application
 Name=Network
 Comment=Connect to wired and wireless networks
-Exec=nmtui
+Exec=aios-network
 Icon=aios-network
 Categories=Settings;System;
 Keywords=wifi;wlan;ethernet;
-Terminal=true
-TryExec=nmtui
+Terminal=false
+TryExec=aios-network

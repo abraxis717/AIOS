@@ -53,8 +53,8 @@ Metro *Shell::metro() {
     if (!metro_) {
         metro_ = std::make_unique<Metro>();
         connect(metro_.get(), &Metro::launch, this, &Shell::launch);
-        connect(metro_.get(), &Metro::opened, this, [this] { if (auto *s = taskbar_->startButton()) s->setChecked(true); });
-        connect(metro_.get(), &Metro::closed, this, [this] { if (auto *s = taskbar_->startButton()) s->setChecked(false); rest_.start(); });
+        connect(metro_.get(), &Metro::opened, this, [this] { if (auto *s = taskbar_->startButton()) s->setLatched(true); });
+        connect(metro_.get(), &Metro::closed, this, [this] { if (auto *s = taskbar_->startButton()) s->setLatched(false); rest_.start(); });
         connect(metro_.get(), &Metro::failed, this, [this](const QString &e) { showProblems({e}, false); });
         connect(metro_.get(), &Metro::configureRequested, this, [this] { QString e; const DesktopEntry *s = Applications::get().find("aios-settings.desktop"); if (!s || !QProcess::startDetached("aios-settings", {"--page", "metro"})) showProblems({"the settings are not installed"}, false); });
         connect(metro_.get(), &Metro::startMenuRequested, this, [this] { X11::get().whenKeyboardIsFree([this] { startMenu(); }); });
@@ -79,7 +79,6 @@ void Shell::build() {
     connect(taskbar_.get(), &Taskbar::launch, this, &Shell::launch);
     connect(taskbar_.get(), &Taskbar::startRequested, this, &Shell::start, Qt::QueuedConnection);
     if (auto *s = taskbar_->startButton()) {
-        connect(s, &QAbstractButton::clicked, this, [this, s] { s->setChecked(menu_ || metroOpen()); });
         connect(s, &ReliefButton::menuRequested, this, &Shell::startChoice);
     }
     connect(taskbar_.get(), &Taskbar::menuRequested, this, &Shell::desktopMenu);
@@ -170,11 +169,13 @@ void Shell::startMenu() {
     s->addAction("&Log out...", this, [this] { session("logout"); });
     s->addAction("&Restart...", this, [this] { session("reboot"); });
     s->addAction("&Shut down...", this, [this] { session("poweroff"); });
-    if (start) start->setChecked(true);
-    connect(m, &QMenu::aboutToHide, this, [this] {
-        // A click on Start closes the menu first; that same click must not reopen it.
-        auto *b = taskbar_ ? taskbar_->startButton() : nullptr;
-        if (b) { b->setChecked(metroOpen()); if (b->underMouse() && QGuiApplication::mouseButtons()) { b->blockSignals(true); QTimer::singleShot(200, b, [b] { b->blockSignals(false); }); } }
+    if (start) start->setLatched(true);
+    connect(m, &QMenu::aboutToHide, this, [this, m] {
+        if (menu_ == m) menu_.clear();
+        if (auto *b = taskbar_ ? taskbar_->startButton() : nullptr) {
+            b->setDown(false);
+            b->setLatched(metroOpen());
+        }
     });
     const QRect g = taskbar_->geometry();
     m->ensurePolished();
@@ -230,7 +231,7 @@ QString Shell::command(const QString &line) {
 QJsonObject Shell::state() const {
     auto place = [](const QWidget *w) { const QPoint p = w->mapToGlobal(QPoint()); return QJsonArray{p.x(), p.y(), w->width(), w->height()}; };
     const QRect g = desktop_->geometry();
-    const QJsonArray whole{g.x(), g.y(), g.width(), g.height()};
+    Q_UNUSED(g);
     QJsonArray all;
     for (QWidget *top : QApplication::topLevelWidgets()) {
         if (!top->isVisible()) continue;
@@ -240,7 +241,7 @@ QJsonObject Shell::state() const {
             const QRect r = m->actionGeometry(a); const QPoint p = m->mapToGlobal(r.topLeft());
             parts[a->text().remove('&')] = QJsonArray{p.x(), p.y(), r.width(), r.height()};
         }
-        all << QJsonObject{{"name", top->objectName()}, {"title", top->windowTitle()}, {"at", top->objectName() == "desktop" ? whole : place(top)}, {"parts", parts}};
+        all << QJsonObject{{"name", top->objectName()}, {"title", top->windowTitle()}, {"at", place(top)}, {"parts", parts}};
     }
     QJsonArray windows;
     for (const auto &w : X11::get().windows()) windows << QJsonObject{{"title", w.title}, {"class", w.name}, {"active", w.active}, {"minimized", w.minimized}};
