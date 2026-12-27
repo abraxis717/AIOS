@@ -97,6 +97,11 @@ static void appearance(double scale) {
         CHECK(shot(&a, scale) == rest);
     }
     for (qsizetype i = 0; i < tiles.size(); i++) CHECK(tiles[i]->geometry() == places[i]);
+    // A minute later the words of the clock are others, and nothing else is.
+    const QDateTime before = *Tile::moment; Tile::moment = before.addSecs(60); const QImage later = shot(&a, scale); Tile::moment = before;
+    const int border = contentRect(tiles[0]->rect(), ReliefLines, 1).left() * w; const QRect words = pixels(tiles[0]->geometry(), scale).adjusted(border, border, -border, -border);
+    bool only = true; for (int y = 0; y < rest.height(); y++) for (int x = 0; x < rest.width(); x++) only &= rest.pixel(x, y) == later.pixel(x, y) || words.contains(x, y);
+    CHECK(only && later != rest && shot(&a, scale) == rest);
     // Three surfaces in each other: tile, title bar, button. Each has a border of its own.
     Tile *month = tiles[3]; auto *on = month->findChild<ReliefButton *>("on:calendar"), *back = month->findChild<ReliefButton *>("back:calendar"); CHECK(on && back);
     const QRect button = pixels(QRect(on->mapTo(&a, QPoint()), on->size()), scale), tile = pixels(month->geometry(), scale);
@@ -169,7 +174,8 @@ int main(int argc, char **argv) {
     QApplication a(argc, argv);
     applyStyle(a);
     geometry(); placement(); words(); arranging();
-    // The clock is in the pictures that are compared: not across the end of a minute.
-    for (double scale : {1.0, 1.25, 1.5, 2.0, 3.0}) { if (const int s = QTime::currentTime().second(); s > 50) QTest::qSleep((60 - s) * 1000 + 100); appearance(scale); }
+    // The clock and the calendar are in the pictures that are compared, however long that takes.
+    Tile::moment = QDateTime(QDate(2026, 3, 4), QTime(10, 8));
+    for (double scale : {1.0, 1.25, 1.5, 2.0, 3.0}) appearance(scale);
     return report("desktop_grid");
 }

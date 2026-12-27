@@ -5,17 +5,10 @@
 #include "internal.h"
 #include <string.h>
 
-#define NONE UINT32_MAX
+#define NONE AIOS_TABLE_NONE
 #define MAX_DEVICES 64u
 #define AIOS_OPERATION_PINS (AIOS_OPERATION_USES+2*AIOS_TRANSFERS)
 
-/* The first member of everything a handle names. */
-typedef struct {uint32_t generation,used,next;} aios_place;
-typedef struct {void *rows;size_t stride;uint32_t capacity,free,count;} aios_table;
-int aios_table_create(aios_table *,uint32_t capacity,size_t stride);
-uint32_t aios_table_take(aios_table *);                    /* zeroed; NONE: full */
-void aios_table_give(aios_table *,uint32_t);
-int aios_table_find(const aios_table *,uint32_t slot,uint32_t generation);
 #define ROW(d,type,table,i) ((type*)(d)->table.rows+(i))
 #define DEVICE(d,i) ROW(d,aios_dev,devices,i)
 #define DOMAIN(d,i) ROW(d,aios_dom,domains,i)

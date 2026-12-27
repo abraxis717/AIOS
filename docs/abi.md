@@ -64,6 +64,9 @@ memory of others, devices, and the use from Rust and Python.
 | `device.h` | Devices: what may be held and started on them | `aios_devices_` create, attach, scan, detach, list, observe, step, get_stats, destroy; `aios_device_` describe, set_limits, get_status, domain, report_lost, remove; `aios_domain_get_status`; `aios_queue_` create, adopt, describe, destroy; `aios_allocation_` create, adopt, share, native, host, describe, release; `aios_operation_` begin, submitted, withdraw, complete, cancel, transfer, describe; `aios_fence_` create, import, signal, query, wait, await, release |
 | `backend.h` | What an adapter for a kind of device implements; adapters found by name (libaios) | `aios_backend_` load, get, symbol, unload |
 | `simulated.h` | A deterministic device, for tests | `aios_simulation_` create, backend, submit, advance, set_condition, fail, get_stats, destroy |
+| `link.h` | Frames over a pair of streams | `aios_link_` create, send, receive, service, close, get_status, destroy |
+| `workload.h` | Programs in processes of their own, whose memory and requests AIOS accounts for; what an adapter implements | `aios_workloads_` defaults, create, list, step, get_stats, destroy; `aios_workload_` register, admit, start, declare_ready, send, receive, step, drain, terminate, freeze, retire, get_snapshot, output |
+| `process.h` | The adapter for that on Linux (libaios) | `aios_processes_` create, adapter, wait, descriptor, get_stats, destroy |
 | `version.h` | The loaded library (libaios) | `aios_version`, `aios_abi_version` |
 | Adapters | POSIX | `aios_posix_platform`, `aios_posix_threads`, `aios_posix_lock_briefly`, `aios_posix_memory` |
 
@@ -92,7 +95,7 @@ when it starts, and every other program runs with either. `AIOS_1.2` does the sa
 24 calls added in 0.9: `aios_context_set_state` and `get_state`, `aios_async_end_context` and `set_spin`,
 `aios_control_listen` and `unlisten`, `aios_instance_open_shared`, and all of `service.h` and `client.h`.
 `AIOS_1.3` has what 0.10 added: `device.h`, `simulated.h`, `topology.h`, the `aios_setup` calls, the `aios_backend` calls, `aios_instance_devices` and `load_backend`, `aios_pool_finish` and
-`aios_pool_get_external_stats`. Programs that embed the sources can still take the separate static libraries
+`aios_pool_get_external_stats`. `AIOS_1.4` has the 32 calls of `link.h`, `workload.h` and `process.h`. They were added after 0.10.0 and without a new number: until the next release `aios_version` does not tell the two apart. Programs that embed the sources can still take the separate static libraries
 `aios_core`, `aios_posix` and `aios_host`, and `-DAIOS_PACKAGE=OFF` leaves the
 combined ones out. [arch-packages.md](arch-packages.md) covers installation,
 [runtime-configuration.md](runtime-configuration.md) profiles and diagnostics.

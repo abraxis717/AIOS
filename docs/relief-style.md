@@ -10,7 +10,7 @@ from the upper left. One function, `paintRelief()` in
 
 | Name | Default | Used for |
 |------|---------|----------|
-| `desktop_background` | `#008080` | behind the icons |
+| `desktop_background` | `#008080` | in Metro; on the desktop where there is no picture |
 | `surface` | `#C0C0C0` | panels, buttons, title bars, menus |
 | `surface_light` | `#FFFFFF` | outer lit line |
 | `surface_highlight` | `#DFDFDF` | inner lit line; surfaces under the pointer |
@@ -42,7 +42,7 @@ what makes nesting work to any depth.
 
 | State | Look |
 |-------|------|
-| Flat | menu entries, tool buttons, icons at rest |
+| Flat | menu entries, tool buttons |
 | Hovered | raised, surface in `surface_highlight` |
 | Pressed, checked, selected, open | recessed, content moved by one logical pixel within its place |
 | Focused by keyboard | dotted line inside the border, in any of the states above |
@@ -54,7 +54,8 @@ A state never changes the size or place of anything: the border's place is alway
 |---------|---------|-------------------|-------------------|
 | Button, taskbar button, title bar control | raised | raised, lighter | recessed |
 | Tile | raised | raised, lighter | recessed |
-| Entry of a menu or menu bar, tool button, desktop icon | flat | raised | recessed |
+| Entry of a menu or menu bar, tool button | flat | raised | recessed |
+| Desktop icon | no surface, white words with a shadow | the same | words on `#000080` |
 | Tab | raised | raised, lighter | joined with its page |
 | List entry | flat | raised | recessed |
 

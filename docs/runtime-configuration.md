@@ -52,6 +52,7 @@ the counters.
 | `aiosctl status` | instances of your applications: what they may do and why |
 | `aiosctl contexts`, `lanes`, `memory` | one aspect of them |
 | `aiosctl devices` | what they have registered: state, entitlement, memory, and how old the measurement is |
+| `aiosctl workloads [NAME]` | the programs they supervise: state, entitlement, reservation, limit and use of memory, links, why they ended |
 | `aiosctl processors` | cores, kinds of core and memory nodes, as far as the system reports them |
 | `aiosctl resources` | the host, the limits of your session, each instance's share |
 | `aiosctl snapshot NAME` | the JSON |
@@ -72,3 +73,7 @@ No privileges are needed and nothing remains afterwards. The kernel enforces the
 limits on everything the command does, while a profile limits only what the runtime
 gives out. Set the profile's `memory.cap_mib` below `--memory`. `--processors 2-5`
 restricts the command to these processors, also where there is no systemd.
+
+With `--delegate` the command may divide that group further. It runs in the subgroup `supervisor`, and
+`AIOS_GROUP` names an empty subgroup `workloads` in which it can put each program that it starts, with
+limits of its own ([managed-workloads.md](managed-workloads.md)). The limits above are then for all of them together.

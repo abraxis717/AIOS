@@ -425,6 +425,78 @@ Not shown, in one place:
 
 [physical-devices.md](physical-devices.md) has the procedures.
 
+## R9: programs in processes of their own
+
+What they are is in [managed-workloads.md](managed-workloads.md), which bytes are which in
+[workload-accounting.md](workload-accounting.md), the frames in [workload-links.md](workload-links.md).
+**The published Elpis host was read, and neither built nor started**
+([elpis-compatibility.md](elpis-compatibility.md)).
+
+| Stage | Status | Evidence |
+|-------|--------|----------|
+| R9A lifecycle | PASS | `workload`, `workload_stress`, `workload_faults` |
+| R9B accounting | PASS | the same; `process_contained` for the limit and the measurements of the kernel |
+| R9C supervision on Linux | PASS in virtual machines; `process_contained` is *skipped* where there is no delegated group | `process`, `process_cycles`, `process_contained`, `make workload-vm`, `systemd_vm.py` |
+| R9D frames | PASS | `link`, `process` |
+| R9E entitlement | PASS | `workload`, `workload_stress`, `process_contained` |
+| R9F profile of Elpis | contract PASS, synthetic transport PASS, live `NOT_RUN` | `elpis_profile`, `elpis_transport`, `reference_check.py`, `aios-elpis-check` |
+| R9G snapshot | PASS | `service`, `example_supervise`, `desktop_apps` |
+| R9H integration | PASS within the bounds above | `r9_runtime_receipt.json`, `r9_workloads_receipt.json` |
+
+| Suite | Checks |
+|-------|--------|
+| `workload` | every state and every call that does not fit it, handles after their time, entitlement that is there, zero, expired, taken away and back, what is charged and given back |
+| `workload_stress` | 150,000 transitions by random calls, table and ledger compared after every 64; four threads at the same workloads |
+| `workload_faults` | every allocation, every mutex and every answer of an adapter fails once; nothing is lost |
+| `link` | the contract of frames; 200,000 operations on random streams |
+| `process` | real programs: pieces, truncated frames, silence, floods, death, descendants, descriptors that must not be there, each step at which a start can fail |
+| `process_without_clone3` | the same where the system has no `clone3`, as in many containers |
+| `process_without_core` | the same where no core file is allowed to begin with, as under `sudo` |
+| `process_cycles` | 1,820 processes one after the other and side by side; descriptors, children, heap and resident memory before and after |
+| `process_contained` | memory and process limits hold, swap is off, a group is frozen and killed as a whole, processor time is limited, entitlement withdrawn from a program that computes |
+| `elpis_profile` | every byte of both questions and both kinds of reply, each wrong in turn |
+| `elpis_transport` | a stand-in that behaves as published: guard, 4,096 questions on each lane, one lane closed, both closed, its own end |
+| `example_supervise` | the example against the installed library, seen with `aiosctl workloads` |
+
+### Results for commit `4e90491`
+
+* **Runtime**: 90 of 91 tests with GCC and Clang, release and debug, and with GCC's address, undefined and thread sanitizers;
+  53 programs under Valgrind: `r9_runtime_receipt.json`. The other one is `process_contained`, *skipped* because this host has no
+  delegated group. Clang's sanitizers are missing here, so the receipt says `PARTIAL`. On Arch the same with GCC 16.2, and it builds
+  with Clang 23.1.
+* **Containment**: under Linux 7.3.11 with nothing but cgroup v2, as an ordinary user, in two virtual machines: a minimal one, and the
+  core image of S10 with systemd 263 and `aios-run --delegate`. Software emulation: the kernel is real, the times are not those of
+  a computer. **Never on a computer itself.**
+* **Counts**: 150,011 transitions compared with the ledger, 200,000 operations on frames, 1,820 processes in each of three
+  environments: `r9_workloads_receipt.json`, with the latencies.
+* **Packages, desktop, deployment**: the four packages of Arch built from this commit, with 49 checks of installing, using and
+  removing them; the seven suites of the desktop; 136 tests of sticks and persistence. No new image was built.
+* **Files**: 10,820 calls that open or make something, none of them for writing outside control groups.
+
+What the full matrix and the systemd machine found is fixed and has a test: a hang between copying a process and `execve`, crashes
+that reached `systemd-coredump`, a peak below the present, arguments that `systemd-run` changed, and starts in containers without `clone3`.
+
+### Results for commit `02d5cd6`
+
+The first run of all this on GitHub failed, in tests that assumed something about their surroundings. No limit, state or picture
+that is shipped has changed for it; `r9r_environment_receipt.json` has each cause.
+
+| Failed | Because | Now |
+|--------|---------|-----|
+| `process` in the packages | `sudo` allows no core file, so the workload got 0 and not 1; [a lower limit stays](managed-workloads.md) | what is expected follows from the limit of the test itself; `process_without_core` |
+| `process` in a container | its first process collects nothing, and what was killed stayed as a zombie | the test collects it and sees what ended it |
+| `desktop_grid` | the clock changed between two pictures when one scale took more than 9 s | the tiles paint a moment that stands still |
+| `desktop_session` | 27 checks described the desktop before its wallpaper; also on `main` | they describe the one that is shipped |
+| `service` of `desktop_session` | the window gave up on a hanging service later than the terminal | the test waits for the window |
+
+* **Runtime**: 91 of 92 tests in every build, `process_contained` skipped. Here with GCC and Clang, and GCC's sanitizers
+  (`r9r_runtime_receipt.json`, `PARTIAL` for want of Clang's); on GitHub, Ubuntu 24.04 and Arch, with Clang's as well.
+* **Containment**: again in both virtual machines, `r9r_workloads_receipt.json`. **On a computer: BLOCKED**, and a green run on
+  GitHub says nothing about it.
+* **Desktop**: 7 suites, and 575 checks of whole sessions, here and on GitHub.
+* **Packages**: built under `sudo`, installed, used and removed with 49 checks, here and on GitHub. 136 tests of sticks and persistence.
+* **ABI**: no symbol of the base is gone or has another version, no public header of it has changed; `AIOS_1.4` has 32 calls.
+
 ## Coverage
 
 | Requirement | Suites |
@@ -460,6 +532,7 @@ Not shown, in one place:
 | Everything at once, for as long as wanted | `soak`; [S8](#s8-optimization-and-sustained-use) |
 | Compatibility of the binary interface | `abi_exports` (names and versions), `packages` (programs in C, Rust, Python) |
 | An application from outside, start to end | `external_*`, `example_*`; [S9](#s9-applications-from-outside) |
+| Programs in processes of their own | `workload*`, `link`, `process*`; [R9](#r9-programs-in-processes-of-their-own) |
 | Other processes | `local_service`, `external_service`, `example_local_service`, `service` of the desktop |
 
 `runtime_timing` keeps callback time (`callback_ns`) apart from the runtime's own.
@@ -494,5 +567,10 @@ host, or runs a model.
 | `qualification/s10_runtime_receipt.json` | The runtime with S10's additions on Ubuntu, full matrix |
 | `qualification/s10_integration_receipt.json` | The external fixture with simulated devices: every stage, latencies, soak |
 | `qualification/s10_environment_receipt.json` | Packages, desktop, both images and virtual machines of S10 |
+| `qualification/r9_runtime_receipt.json` | The runtime with managed workloads on Ubuntu, full matrix |
+| `qualification/r9_workloads_receipt.json` | Managed workloads: real processes, virtual machines, measurements, the profile of Elpis |
+| `qualification/r9r_runtime_receipt.json` | The same matrix after the corrections for GitHub |
+| `qualification/r9r_workloads_receipt.json` | Managed workloads again, with the same source |
+| `qualification/r9r_environment_receipt.json` | What failed on GitHub and why; packages, desktop, ABI, both runs there |
 | `docs/optimization/s10.json` | S9 and S10 compared, runtime and desktop; what the bookkeeping for devices costs |
 | `docs/optimization/measurements.json` | Every figure of the comparison with S7, and the soaks |

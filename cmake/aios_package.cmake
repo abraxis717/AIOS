@@ -6,7 +6,7 @@ set(AIOS_ABI 1)   # AIOS_ABI_VERSION in include/aios/api.h
 set(AIOS_ALL_SOURCES ${AIOS_CORE_SOURCES}
   src/platform/posix/platform_posix.c src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c
   src/platform/common/host_math.c src/platform/common/host_source.c src/platform/common/topology.c
-  src/platform/linux/linux_parse.c src/platform/linux/linux_host.c src/platform/linux/linux_notify.c src/platform/linux/linux_topology.c
+  src/platform/linux/linux_parse.c src/platform/linux/linux_host.c src/platform/linux/linux_notify.c src/platform/linux/linux_topology.c src/platform/linux/linux_process.c
   src/service/version.c src/service/json.c src/service/profile.c src/service/diagnostics.c src/service/backend_library.c src/service/instance.c
   src/service/service.c src/service/client.c)
 
@@ -103,6 +103,13 @@ if(BUILD_TESTING)
   add_test(NAME example_local_service COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/example_service.sh
     $<TARGET_FILE:aios_example_service> $<TARGET_FILE:aios_example_client> $<TARGET_FILE:aiosctl>)
   set_tests_properties(example_local_service PROPERTIES TIMEOUT 300)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(aios_example_supervise examples/external/supervise.c)
+    target_link_libraries(aios_example_supervise PRIVATE aios_shared)
+    target_compile_options(aios_example_supervise PRIVATE ${AIOS_WARNINGS})
+    add_test(NAME example_supervise COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/example_supervise.sh
+      $<TARGET_FILE:aios_example_supervise> $<TARGET_FILE:workload_guest> $<TARGET_FILE:aiosctl>)
+  endif()
   # The external fixture: here against the library just built, by itself against an
   # installed one (qualification/external/CMakeLists.txt).
   set(AIOS_FIXTURE qualification/external)

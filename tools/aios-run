@@ -7,15 +7,31 @@
 # Needs systemd's user manager and cgroup v2, no privileges; --processors alone needs neither.
 set -euo pipefail
 usage() { cat <<'U'
-usage: aios-run [--memory SIZE] [--cpus N] [--processes N] [--processors LIST] [--] COMMAND [ARGS...]
+usage: aios-run [--memory SIZE] [--cpus N] [--processes N] [--processors LIST] [--delegate] [--] COMMAND [ARGS...]
   --memory SIZE     at most this much memory, for example 512M or 2G; no swap
   --cpus N          at most the time of N processors, for example 1.5
   --processes N     at most N processes and threads
   --processors LIST only on these processors, for example 2-5,8
+  --delegate        for a COMMAND that manages workloads (aios/process.h): it may divide its
+                    control group, and AIOS_GROUP names the part that is for them. The
+                    limits above are for all of it together
   --show            print what would be run
 U
 }
-properties=(); on=(); show=0
+# The second half of --delegate, in the new group: the command moves aside, because a group
+# that is divided may have no process itself, and passes the controllers on.
+if [ "${1:-}" = --divide ]; then
+    shift; [ "${1:-}" = -- ] && shift
+    group=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)
+    if ! { [ $# -gt 0 ] && [ "$group" != /sys/fs/cgroup/ ] && [ -w "$group/cgroup.subtree_control" ] &&
+           mkdir "$group/supervisor" "$group/workloads" && echo $$ > "$group/supervisor/cgroup.procs" &&
+           echo "+memory +pids" > "$group/cgroup.subtree_control"; } 2>/dev/null; then
+        echo "aios-run: this control group cannot be divided: ${group:-none}" >&2; exit 1; fi
+    if grep -qw cpu "$group/cgroup.controllers"; then echo +cpu > "$group/cgroup.subtree_control" || true; fi
+    export AIOS_GROUP=$group/workloads
+    exec "$@"
+fi
+properties=(); on=(); show=0; divide=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --memory) [[ "${2:-}" =~ ^[1-9][0-9]*[KMGT]?$ ]] || { echo "aios-run: --memory needs a size such as 512M" >&2; exit 2; }
@@ -27,6 +43,7 @@ while [ $# -gt 0 ]; do
             properties+=(-p "TasksMax=$2"); shift 2;;
         --processors) [[ "${2:-}" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]] || { echo "aios-run: --processors needs a list such as 2-5,8" >&2; exit 2; }
             on=(taskset -c "$2"); shift 2;;
+        --delegate) properties+=(-p Delegate=yes); divide=("$(readlink -f "$0")" --divide --); shift;;
         --show) show=1; shift;;
         -h|--help) usage; exit 0;;
         --) shift; break;;
@@ -35,7 +52,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ $# -gt 0 ] || { usage >&2; exit 2; }
-command=("${on[@]}" "$@")
+command=("${divide[@]}" "${on[@]}" "$@")
 if [ ${#properties[@]} -gt 0 ] || [ ${#on[@]} -eq 0 ]; then
     command=(systemd-run --user --scope --quiet --collect "${properties[@]}" -- "${command[@]}")
 fi
@@ -44,4 +61,9 @@ if [ $show = 1 ]; then printf '%q ' "${command[@]}"; echo; exit 0; fi
 [ "${command[0]}" = systemd-run ] || exec "${command[@]}"
 command -v systemd-run >/dev/null || { echo "aios-run: systemd-run is missing; limits cannot be set" >&2; exit 1; }
 [ -f /sys/fs/cgroup/cgroup.controllers ] || { echo "aios-run: no cgroup v2 here; limits cannot be set" >&2; exit 1; }
+# Newer ones replace ${NAME} in the arguments, which are none of their business. Older ones have no
+# such option and do not do that.
+case $(systemd-run --help 2>/dev/null) in
+    *--expand-environment=*) command=(systemd-run --expand-environment=no "${command[@]:1}") ;;
+esac
 exec "${command[@]}"

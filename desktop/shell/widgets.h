@@ -3,12 +3,14 @@
 #pragma once
 #include "../ui/relief.h"
 #include "../ui/telemetry.h"
+#include <QDateTime>
 // What a tile gives its widget to paint from.
 struct WidgetView {
     const aios::Telemetry::Sample &sample;
     QString service;
     int at = 0;                              // the sheet of it, 0 when Metro opens
     int pixels = 0;                          // size of the letters, by that of the tile
+    QDateTime now;
 };
 struct WidgetKind {
     const char *name, *title, *opens;        // opens: a desktop entry, or ""

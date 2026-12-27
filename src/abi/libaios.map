@@ -274,3 +274,38 @@ global:
     aios_topology_get_node;
     aios_topology_processor;
 } AIOS_1.2;
+AIOS_1.4 {
+global:
+    aios_link_close;
+    aios_link_create;
+    aios_link_destroy;
+    aios_link_get_status;
+    aios_link_receive;
+    aios_link_send;
+    aios_link_service;
+    aios_processes_adapter;
+    aios_processes_create;
+    aios_processes_descriptor;
+    aios_processes_destroy;
+    aios_processes_get_stats;
+    aios_processes_wait;
+    aios_workload_admit;
+    aios_workload_declare_ready;
+    aios_workload_drain;
+    aios_workload_freeze;
+    aios_workload_get_snapshot;
+    aios_workload_output;
+    aios_workload_receive;
+    aios_workload_register;
+    aios_workload_retire;
+    aios_workload_send;
+    aios_workload_start;
+    aios_workload_step;
+    aios_workload_terminate;
+    aios_workloads_create;
+    aios_workloads_defaults;
+    aios_workloads_destroy;
+    aios_workloads_get_stats;
+    aios_workloads_list;
+    aios_workloads_step;
+} AIOS_1.3;

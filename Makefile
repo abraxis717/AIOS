@@ -23,6 +23,8 @@ help:
 	@echo "                       PROFILE=core|desktop|extended, here and in the next two"
 	@echo "make live-image-check  examine the image without starting it"
 	@echo "make qemu-test         start the image in virtual machines and use it (ONLY=scenario,...)"
+	@echo "make workload-vm KERNEL=vmlinuz   managed workloads under real control groups, in a"
+	@echo "                       machine with nothing else (needs QEMU, static C library)"
 	@echo "make snapshot NAME=n   keep all packages for building again offline (3 GB)"
 	@echo "make qualify           all of the above from the last commit, with a receipt"
 	@echo "make usb              interactive USB deployment planner"
@@ -51,6 +53,14 @@ live-image-check:
 	$(scripts)/builder.sh run python3 /aios/$(scripts)/image_check.py /out/image$(suffix)
 qemu-test:
 	$(scripts)/builder.sh run python3 /aios/$(scripts)/qemu_test.py --image /out/image$(suffix) $(if $(ONLY),--only $(ONLY))
+# Its files are built by the ordinary build; QEMU may be that of the builder (docs/managed-workloads.md).
+WORKLOAD_BUILD ?= $(AIOS_BUILD_DIR)/workloads
+.PHONY: workload-vm workload-vm-programs
+workload-vm-programs:
+	cmake -S . -B "$(WORKLOAD_BUILD)" -DCMAKE_BUILD_TYPE=Release >/dev/null
+	cmake --build "$(WORKLOAD_BUILD)" --target workload_vm_programs -j 4
+workload-vm: workload-vm-programs
+	python3 qualification/workloads/contained_vm.py --kernel "$(KERNEL)" --build "$(WORKLOAD_BUILD)/vm"
 snapshot:
 	$(scripts)/snapshot.sh save "$(NAME)"
 qualify:

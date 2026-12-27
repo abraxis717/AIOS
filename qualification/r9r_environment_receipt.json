@@ -1,0 +1,264 @@
+{
+ "format": 1,
+ "phase": "AIOS_R9R_CI_CLOSURE",
+ "status": "PARTIAL",
+ "why_partial": "containment was shown in virtual machines under software emulation and not on a computer; the published Elpis host was not run",
+ "source_head": "02d5cd695572a22f2c458349ab28f124fad6948c",
+ "base": "f6a01e5461ff9b0acc69ebc4044d2552e55cbde4",
+ "failures": {
+  "process": {
+   "was": "tests/test_process.c:122, limit core=0",
+   "cause": "sudo allows no core file, soft and hard; the workload keeps the lower limit, as documented",
+   "corrected": "expectation of the test; production unchanged",
+   "commit": "51a0819"
+  },
+  "process in a container": {
+   "was": "tests/test_process.c:367",
+   "cause": "the first process of the container collects no children, so killed orphans stay as zombies",
+   "corrected": "the test collects them and sees what ended them",
+   "commit": "51a0819"
+  },
+  "desktop_grid": {
+   "was": "desktop/tests/test_grid.cpp:93-97",
+   "cause": "the clock tile shows the present; a scale that takes more than 9 s can cross a minute. Older than R9",
+   "corrected": "tiles paint the moment they are given, which the test holds still",
+   "commit": "50c25d2"
+  },
+  "desktop_session": {
+   "was": "27 checks, failing on main as well",
+   "cause": "they described the desktop before the wallpaper, the higher taskbar and the icons without a surface",
+   "corrected": "expectations, as strict or stricter",
+   "commit": "2d77918"
+  },
+  "service of desktop_session": {
+   "was": "it goes on when the service does, once in GitHub",
+   "cause": "the test relied on the window giving up before the terminal did, both after 2 s",
+   "corrected": "Return again until the window takes the words, which must be sent once",
+   "commit": "02d5cd6"
+  }
+ },
+ "local": {
+  "runtime": "r9r_runtime_receipt.json",
+  "workloads": "r9r_workloads_receipt.json",
+  "packages": {
+   "built_from": "2d77918 with a core limit of 0, as under sudo",
+   "runtime_tests": "90 of 93, none failed; skipped: process_contained, vulkan_software, vulkan_qualify (no Vulkan device in the builder)",
+   "desktop_suites": "7 of 7",
+   "install_use_remove": {
+    "assertions": 49,
+    "result": "PASS"
+   },
+   "sha256": {
+    "aios-cuda-0.10.0-1-x86_64.pkg.tar.zst": "e96b094fc4ec1c9bd0b7e282817032b7e1da036f4ad7365b8578ea79b8e1fbd1",
+    "aios-desktop-0.10.0-1-x86_64.pkg.tar.zst": "983f5f968703c2c0625dfe98f998ee5758903a0b6f37760736d9218e219295fd",
+    "aios-fvwm3-1.1.6-1-x86_64.pkg.tar.zst": "d629158e8d2c0490709136adee1cb56017242e76e911fa312e6a7b40ef9c966d",
+    "aios-live-desktop-0.10.0-1-any.pkg.tar.zst": "9f4d3474f9844ed81cf0c86deddfbeb1ccf61a47fa57d4870368d4cc2dc157cf",
+    "aios-live-profile-0.10.0-1-any.pkg.tar.zst": "2fe16b19ece6f056b77bae6ea7959d6dc6c3ca22dab7be2dc43f02b32d81a0aa",
+    "aios-python-0.10.0-1-any.pkg.tar.zst": "e162f20243fcffb732a96e30a0ea0991a71eb847e8cec929e498dec73e87b944",
+    "aios-runtime-0.10.0-1-x86_64.pkg.tar.zst": "b6040d2646202b56a8c1dedbb9b1277a05490402fbad37a24312f09a7c2b2faa",
+    "aios-runtime-devel-0.10.0-1-x86_64.pkg.tar.zst": "32b5698830ad78dcd20be3f688a8f6fe5944785f9acf74d3feeb0fd8920c03c8",
+    "aios-tools-0.10.0-1-x86_64.pkg.tar.zst": "354bd834172078076b3e5830d4c40d387eba9456b3a9632cfdace44f8505ecb9",
+    "aios-vulkan-0.10.0-1-x86_64.pkg.tar.zst": "92bb41ab1873bfa213b3ba04d664a4f8f5cf466d64ffbe29d20edc201b1b3023"
+   }
+  },
+  "desktop_session": {
+   "shell": {
+    "assertions": 67,
+    "result": "PASS"
+   },
+   "metro": {
+    "assertions": 73,
+    "result": "PASS"
+   },
+   "start": {
+    "assertions": 41,
+    "result": "PASS"
+   },
+   "displays": {
+    "assertions": 180,
+    "result": "PASS"
+   },
+   "two_displays": {
+    "assertions": 21,
+    "result": "PASS"
+   },
+   "devices": {
+    "assertions": 20,
+    "result": "PASS"
+   },
+   "recovery": {
+    "assertions": 39,
+    "result": "PASS"
+   },
+   "keyboard": {
+    "assertions": 14,
+    "result": "PASS"
+   },
+   "chat": {
+    "assertions": 9,
+    "result": "PASS"
+   },
+   "service": {
+    "assertions": 36,
+    "result": "PASS"
+   },
+   "scales": {
+    "assertions": 70,
+    "result": "PASS"
+   },
+   "idle": {
+    "assertions": 5,
+    "result": "PASS"
+   },
+   "desktop_session": {
+    "assertions": 575,
+    "result": "PASS"
+   }
+  },
+  "deployment_tests": 136,
+  "profile_of_elpis_switched_off": "89 of 90 tests, process_contained skipped",
+  "programs_started_by_the_process_tests": [
+   "workload_guest",
+   "elpis_contract_guest"
+  ],
+  "external_elpis_checkout": {
+   "commit": "182064efd19c00eb79e3698d0c16583d532bb11a",
+   "changed_files": 0,
+   "started": false
+  }
+ },
+ "github": {
+  "2d77918": {
+   "run": "https://github.com/abraxis717/AIOS/actions/runs/52113891874",
+   "conclusion": "success",
+   "ubuntu_24_04": {
+    "gcc-release": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1613975
+    },
+    "gcc-debug": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1601879
+    },
+    "gcc-asan-ubsan": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1585751
+    },
+    "gcc-tsan": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1585751
+    },
+    "clang-release": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1609943
+    },
+    "clang-debug": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1601879
+    },
+    "clang-asan-ubsan": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1589783
+    },
+    "clang-tsan": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1585792
+    }
+   },
+   "archlinux_container": {
+    "gcc-release": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1605980
+    },
+    "gcc-debug": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1589811
+    },
+    "gcc-asan-ubsan": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1585820
+    },
+    "gcc-tsan": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1585779
+    },
+    "clang-release": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1601907
+    },
+    "clang-debug": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1589811
+    },
+    "clang-asan-ubsan": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1585779
+    },
+    "clang-tsan": {
+     "result": "PASS",
+     "tests": "91/92",
+     "assertions": 1585779
+    }
+   }
+  },
+  "02d5cd6": {
+   "run": "https://github.com/abraxis717/AIOS/actions/runs/52117354077",
+   "conclusion": "success",
+   "runtime_tests": "93 run, none failed; the output there does not name the ones that skip themselves",
+   "desktop_suites": "7 of 7",
+   "desktop_session": {
+    "assertions": 575,
+    "result": "PASS"
+   },
+   "packages": {
+    "assertions": 49,
+    "result": "PASS"
+   },
+   "note": "the matrix of the runtime was not repeated there: between the two commits only desktop/tests/session.py differs"
+  }
+ },
+ "abi": {
+  "compared_with": "f6a01e5461ff9b0acc69ebc4044d2552e55cbde4",
+  "library": "libaios.so.1, 0.10.0",
+  "removed_or_changed": [],
+  "new_calls": {
+   "AIOS_1.4": 32
+  },
+  "changed_public_headers": [],
+  "new_public_headers": [
+   "aios/link.h",
+   "aios/process.h",
+   "aios/workload.h"
+  ],
+  "programs_of_the_base_with_this_library": "19 of 20 tests; the other one, abi_exports, lists the symbols of the base and stops at the new ones. aiosctl failed once beside a build that took the headroom, on programs of the base and of this commit alike, and passed when repeated"
+ },
+ "logs_sha256": {
+  "packages.log": "213b434d9c0e392e701b7e583805c6d96c82a75683371250677ea97ef04b7e84",
+  "pkgcheck.log": "1c2a2f10cc4d7c375d1a187c5371b84fa78f55033fd0557ec3c9391f9e5cf2ed",
+  "session-final.log": "05ab4862afd293b6e323182c7f6b6d8fb5e771f0bcc5e2a01140633eaef1435b",
+  "usb.log": "92e9cbf3f2603a98561ae3df2a0b135316ed57f0c6326443c576e8424ddb13aa",
+  "matrix.log": "b975b09a462c24fc160d5d4c91a550f1b02ae57666d32452ba35e420697ae884",
+  "elpis_off.log": "7c2969d7faca9172bdb1069f8c010f00be4a41c1d8ca91e399f21c24f13e379f",
+  "ci2-161142974512.log": "06ecbf814bd84a9a444b84edc415683ec25d46abd003cb5ed6d1ab7109576f94",
+  "ci2-161142974497.log": "41be77563ba19b941b5bf5c1965c52f4b7a9adb7efd6d5ce2c9a02b914c298f5",
+  "ci3-desktop.log": "8c48a3b6f55b224881570b4bdcbb1f8ba0570f31bc6704f1d5ff5b49928085e5"
+ },
+ "containment_on_this_host": "BLOCKED: no delegated group of cgroup v2, so process_contained is skipped; it passed in two virtual machines",
+ "containment_in_github": "BLOCKED: no delegated group of cgroup v2, so process_contained is skipped; it passed in two virtual machines",
+ "production_qualified": false
+}

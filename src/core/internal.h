@@ -11,6 +11,7 @@
 #include "aios/memory.h"
 #include "aios/pool.h"
 #include "aios/resource.h"
+#include "aios/workload.h"
 #include <stddef.h>
 #include <stdlib.h>
 
@@ -64,11 +65,13 @@ struct aios_authority {
     aios_control *control;
     aios_devices *devices;        /* NULL unless there are any */
     uint32_t visitors;            /* using devices at this moment */
+    aios_workloads *workloads;    /* NULL unless there are any */
+    uint32_t onlookers;           /* using workloads at this moment */
     aios_lane_slot lanes[];
 };
 
-/* Lock order: async, devices, exchange, port, directory, authority, registry, memory,
-   ledger, pool. That of the control service comes after the authority's and is, like the
+/* Lock order: async, workloads, devices, exchange, port, directory, authority, registry,
+   memory, ledger, pool. That of the control service comes after the authority's and is, like the
    pool's, a leaf: nothing else is ever locked, allocated or called back while
    holding it. No lock is held across an application callback
    or a memory operation of the host. The clock is read under the authority's lock
@@ -95,6 +98,22 @@ void aios_devices_leave(aios_authority *);
 int aios_devices_context_drop(aios_devices *,aios_drone);
 /* Operations on devices that are not over. */
 uint32_t aios_devices_outstanding(aios_devices *);
+
+/* Places for things with a handle: a slot and how often it has been used. */
+#define AIOS_TABLE_NONE UINT32_MAX
+/* The first member of everything a handle names. */
+typedef struct {uint32_t generation,used,next;} aios_place;
+typedef struct {void *rows;size_t stride;uint32_t capacity,free,count;} aios_table;
+int aios_table_create(aios_table *,uint32_t capacity,size_t stride);
+uint32_t aios_table_take(aios_table *);                    /* zeroed; AIOS_TABLE_NONE: full */
+void aios_table_give(aios_table *,uint32_t);
+int aios_table_find(const aios_table *,uint32_t slot,uint32_t generation);
+/* Places that are empty and stay so. */
+uint32_t aios_table_exhausted(const aios_table *);
+
+/* The workloads of an authority, or NULL. What is returned stays until it is left. */
+aios_workloads *aios_workloads_visit(aios_authority *);
+void aios_workloads_leave(aios_authority *);
 
 /* The authority an FMS governs. */
 aios_authority *aios_fms_authority(const aios_fms *);

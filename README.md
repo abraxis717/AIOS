@@ -60,6 +60,8 @@ disks of the computer alone. It has run in QEMU only, not on physical hardware.
 | [docs/heterogeneous-architecture.md](docs/heterogeneous-architecture.md), [docs/devices.md](docs/devices.md), [docs/topology.md](docs/topology.md) | accelerators: who decides what, memory, queues, fences; processors and placement |
 | [docs/device-adapters.md](docs/device-adapters.md), [docs/cuda.md](docs/cuda.md), [docs/vulkan.md](docs/vulkan.md), [docs/metal.md](docs/metal.md) | adapters: write one, and the three that exist |
 | [docs/device-qualification.md](docs/device-qualification.md), [docs/physical-devices.md](docs/physical-devices.md) | what has been shown about devices and what not; testing yours |
+| [docs/managed-workloads.md](docs/managed-workloads.md), [docs/workload-accounting.md](docs/workload-accounting.md), [docs/workload-links.md](docs/workload-links.md) | programs in processes of their own: life, memory, frames |
+| [docs/elpis-compatibility.md](docs/elpis-compatibility.md) | what the published Elpis host asks of a supervisor, and what of it has been shown |
 | [docs/profiles.md](docs/profiles.md), [docs/runtime-configuration.md](docs/runtime-configuration.md) | which settings for what; profiles, `aiosctl`, limits by the kernel |
 | [docs/desktop.md](docs/desktop.md) | the desktop: settings, logo, recovery |
 | [docs/relief-style.md](docs/relief-style.md), [docs/metro.md](docs/metro.md), [docs/logo.md](docs/logo.md), [docs/chat.md](docs/chat.md) | its look, launcher, logo, and chat window for a service of yours |
@@ -79,6 +81,7 @@ disks of the computer alone. It has run in QEMU only, not on physical hardware.
 | Async service | `aios/async.h` | Bounded requests and completions ([more](docs/async.md)) |
 | Exchange | `aios/exchange.h` | Channels and versioned publications ([more](docs/communication.md)) |
 | Devices | `aios/device.h`, `aios/backend.h` | Memory domains, queues, operations, fences and entitlements of accelerators ([more](docs/devices.md)) |
+| Managed workloads | `aios/workload.h`, `aios/link.h`, `aios/process.h` | Programs in processes of their own: admission, memory, frames, their end ([more](docs/managed-workloads.md)); processes: Linux |
 | Topology | `aios/topology.h` | Processors, nodes, classes; optional placement ([more](docs/topology.md)); Linux |
 | Host collectors | `aios/host.h` | Linux and Darwin measurements ([differences](docs/platforms.md)) |
 | Local services | `aios/service.h`, `aios/client.h` | A versioned protocol for other processes ([more](docs/local-services.md)); Linux |
@@ -86,8 +89,9 @@ disks of the computer alone. It has run in QEMU only, not on physical hardware.
 All below the pool is optional.
 
 `src/core` is ISO C11 with no OS headers. Threads, mutexes, clocks and telemetry
-come from adapters under `src/platform`. `src/integration` and `src/bindings` are
-reserved and empty.
+come from adapters under `src/platform`. `src/integration` has what is known of particular
+programs, as data and checks; it is optional and not in the library. `src/bindings` is reserved
+and empty.
 
 Start with [`examples/minimal_runtime.c`](examples/minimal_runtime.c) or
 [`examples/services_runtime.c`](examples/services_runtime.c).

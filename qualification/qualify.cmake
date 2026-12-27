@@ -225,6 +225,17 @@ foreach(spec IN LISTS arms)
     set(total ${CMAKE_MATCH_1})
     set(passed ${CMAKE_MATCH_1})
   endif()
+  # What this host cannot show is named, and is not among those that passed.
+  set(skipped "")
+  string(REPLACE ";" "," flat "${o3}")
+  string(REPLACE "\n" ";" flat "${flat}")
+  foreach(line IN LISTS flat)
+    if(line MATCHES "^[ \t]*[0-9]+ - ([a-z0-9_]+) \\(Skipped\\)")
+      string(APPEND skipped "\"${CMAKE_MATCH_1}\", ")
+      math(EXPR passed "${passed} - 1")
+    endif()
+  endforeach()
+  string(REGEX REPLACE ", $" "" skipped "${skipped}")
   execute_process(COMMAND ${cc} --version OUTPUT_VARIABLE ccv)
   string(REGEX REPLACE "\n.*" "" ccv "${ccv}")
   json_string(ccv_json "${ccv}")
@@ -238,12 +249,12 @@ foreach(spec IN LISTS arms)
   string(APPEND arm_json
     "    {\"name\": \"${name}\", \"result\": \"${result}\", \"compiler\": ${ccv_json},\n"
     "     \"configure_exit\": \"${configure_rc}\", \"build_exit\": \"${build_rc}\", \"test_exit\": \"${test_rc}\",\n"
-    "     \"tests_passed\": ${passed}, \"tests_total\": ${total}, \"assertions\": ${ARM_ASSERTIONS},\n"
+    "     \"tests_passed\": ${passed}, \"tests_total\": ${total}, \"tests_skipped\": [${skipped}], \"assertions\": ${ARM_ASSERTIONS},\n"
     "     \"suites\": ${ARM_SUITES},\n"
     "     \"concurrency_arms\": ${ARM_CONCURRENCY},\n"
     "     \"resource_counters\": ${ARM_COUNTERS},\n"
     "     \"timing\": ${ARM_TIMING}},\n")
-  string(APPEND summary "ARM=${name} RESULT=${result} TESTS=${passed}/${total} ASSERTIONS=${ARM_ASSERTIONS}\n")
+  string(APPEND summary "ARM=${name} RESULT=${result} TESTS=${passed}/${total} SKIPPED=[${skipped}] ASSERTIONS=${ARM_ASSERTIONS}\n")
   if(result STREQUAL "FAIL")
     # Bounded failure excerpt on the console; the full log is kept.
     set(excerpt "${o1}\n${o2}\n${o3}")
@@ -287,6 +298,12 @@ elseif(NOT CMAKE_HOST_APPLE)
       get_filename_component(test_name "${bin}" NAME)
       # Timing is meaningless under instrumentation.
       if(test_name MATCHES "timing$" OR test_name MATCHES "\\.")
+        continue()
+      endif()
+      # They need a descriptor of each process that they create. Valgrind refuses CLONE_PIDFD, and
+      # has no clone3.
+      if(test_name MATCHES "^test_(process|process_cycles|process_contained|elpis_transport)$")
+        list(APPEND na_arms "valgrind ${test_name} (Valgrind has no CLONE_PIDFD)")
         continue()
       endif()
       math(EXPR count "${count} + 1")

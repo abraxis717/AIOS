@@ -82,7 +82,9 @@ void host_admit(host *h,aios_drone *out,uint64_t private_bytes) {
 }
 void host_close(host *h) {
     uint32_t resident;OK(aios_registry_count(h->registry,&resident));CHECK(!resident);
-    OK(aios_control_unlisten(h->listener));OK(aios_control_destroy(h->control));
+    /* Busy while it is being called, which ends by itself. */
+    int rc;AWAIT((rc=aios_control_unlisten(h->listener))!=AIOS_BUSY);OK(rc);
+    OK(aios_control_destroy(h->control));
     OK(aios_async_close(h->async,AIOS_POOL_DRAIN));count_requests(h->async);OK(aios_async_destroy(h->async));
     OK(aios_pool_close(h->pool,AIOS_POOL_DRAIN));OK(aios_pool_destroy(h->pool));OK(aios_fms_destroy(h->fms));
     OK(aios_exchange_destroy(h->exchange));OK(aios_directory_destroy(h->directory));

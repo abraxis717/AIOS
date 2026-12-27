@@ -44,7 +44,8 @@ Tile::Tile(const QJsonObject &v, const Squares &grid, QWidget *parent) : ReliefB
 }
 QSize Tile::cells() const { const QJsonArray a = value["size"].toArray(); return a.size() == 2 ? QSize(a[0].toInt(), a[1].toInt()) : QSize(1, 1); }
 QString Tile::opens() const { return kind ? QString(kind->opens) : value["app"].toString(); }
-WidgetView Tile::view() const { return {Telemetry::get().last(), service, at_, pixels_}; }
+std::optional<QDateTime> Tile::moment;
+WidgetView Tile::view() const { return {Telemetry::get().last(), service, at_, pixels_, moment ? *moment : QDateTime::currentDateTime()}; }
 QRect Tile::bar() const {
     if (!kind || !kind->heading) return {};
     const QRect in = contentRect(rect(), ReliefLines, 1);

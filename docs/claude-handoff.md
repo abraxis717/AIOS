@@ -38,7 +38,26 @@ S10 added devices of any kind behind one contract (`docs/heterogeneous-architect
 `docs/devices.md`): the FMS entitles each by its own evidence, the pool runs what they need, and adapters
 for CUDA, Vulkan and Metal are libraries of their own. None of them has met hardware
 (`docs/device-qualification.md`). The desktop got a grid of squares and a launcher over the whole display.
+R9 added programs in processes of their own (`docs/managed-workloads.md`): each is a context of the one registry, with
+a reservation in the one ledger and a ticket of the one authority. Control groups of the kernel enforce what is
+only promised here. The published Elpis host is compared with it and was not started
+(`docs/elpis-compatibility.md`, with what a first live run needs); `src/integration/elpis` must never learn to approve anything.
 Status in `docs/qualification.md`.
+
+## R9 in brief
+
+| | |
+|---|---|
+| Portable part | `src/core/workload.c` (states, reservation, ticket, output), `src/core/link.c` (frames) |
+| Linux | `src/platform/linux/linux_process.c`, the only file that knows processes and control groups |
+| Run it | `ctest -R 'workload\|link\|process\|elpis'`; `make workload-vm KERNEL=vmlinuz` for real limits; `aios-run --delegate` on a machine with systemd |
+| Lock order | async, workloads, devices, …; none is held while an adapter is called |
+| Never | a second ledger or scheduler for processes; a function of a library between copy and `execve`; a zero for what was not measured; anything that approves in `src/integration/elpis` |
+
+Open: containment has run in virtual machines only, and CI skips it; only Linux has an adapter; the new calls carry the version
+0.10.0 until somebody makes a release; a workload that computes counts twice for the FMS, as a lane and as load of the host.
+Next: `process_contained` on a computer with systemd, then the first live run of
+[elpis-compatibility.md](elpis-compatibility.md#before-a-first-live-run), if both owners want it.
 
 ## SEND BACK
 
