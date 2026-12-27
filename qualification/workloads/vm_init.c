@@ -74,7 +74,8 @@ int main(void) {
                 need(put(GROUP "/supervisor/cgroup.procs","0"),"move aside");
                 need(put(GROUP "/cgroup.subtree_control","+memory +pids +cpu"),"pass the controllers on");
             }
-            char *environment[]={"AIOS_GROUP=" GROUP "/workloads","AIOS_GUEST=/bin/workload_guest","HOME=/","PATH=/bin",NULL};
+            char *environment[]={"AIOS_GROUP=" GROUP "/workloads","AIOS_GUEST=/bin/workload_guest",
+                "AIOS_ELPIS_GUEST=/bin/elpis_contract_guest","HOME=/","PATH=/bin",NULL};
             execve(word[0],word,environment);
             need(0,word[0]);
         }

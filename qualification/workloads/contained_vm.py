@@ -4,9 +4,9 @@ virtual machine, for hosts that have none to give.
 
     contained_vm.py --kernel VMLINUZ --build DIRECTORY [--qemu PROGRAM] [--log FILE] [PROGRAM[:ARG...]...]
 
-DIRECTORY holds statically linked test programs, workload_guest and vm_init (make
-workload-vm-programs). Without PROGRAM: test_process_contained and test_process_cycles. The
-machine has 2 processors, 1 GB, the files of this list in memory, and nothing else: no disk, no
+DIRECTORY holds vm_init, the programs and what they start, *_guest, all statically linked (make
+workload-vm-programs). Without PROGRAM: the tests of managed workloads that need real control
+groups, and those of the Elpis profile, for which nothing of Elpis is there or run. The machine has 2 processors, 1 GB, the files of this list in memory, and nothing else: no disk, no
 network. With KVM if there is one and software emulation otherwise, where the kernel is as real
 and all times are longer: do not read them as measurements of a computer.
 
@@ -33,10 +33,11 @@ def main():
     p.add_argument('--qemu', default='qemu-system-x86_64')
     p.add_argument('--log', type=pathlib.Path)
     p.add_argument('--limit', type=int, default=600, help='seconds until the machine is stopped')
-    p.add_argument('programs', nargs='*', default=['test_process_contained', 'test_process_cycles'])
+    p.add_argument('programs', nargs='*', default=['test_process_contained', 'test_process_cycles',
+                                                            'aios-elpis-check', 'test_elpis_transport'])
     a = p.parse_args()
     runs = [x.split(':') for x in a.programs]
-    names = sorted({r[0] for r in runs} | {'workload_guest'})
+    names = sorted({r[0] for r in runs} | {g.name for g in a.build.glob('*_guest')})
     entries = [(d, 0o040755, b'') for d in ('bin', 'dev', 'proc', 'sys', 'tmp')]
     entries += [('init', 0o100755, (a.build / 'vm_init').read_bytes())]
     entries += [('bin/' + n, 0o100755, (a.build / n).read_bytes()) for n in names]

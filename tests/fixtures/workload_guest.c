@@ -185,6 +185,6 @@ int main(int argc,char **argv) {
         for(long i=0;i<n;i++)out(4,packet,k);
         until_input_ends();return 0;
     }
-    if(!strcmp(what,"stops-reading"))forever();
+    if(!strcmp(what,"stops-reading")){say("STOPPED\n");forever();}
     return 64;
 }

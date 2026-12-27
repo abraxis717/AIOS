@@ -44,7 +44,7 @@ typedef struct {
 #define AIOS_LAUNCH_NONBLOCKING 1u
 /* It goes on when the thread that started it ends. Otherwise the kernel kills it then. */
 #define AIOS_LAUNCH_OUTLIVES_THREAD 2u
-/* What to run: given to aios_workload_start, copied by it. */
+/* What to run: given to aios_workload_start, which reads it during the call only. */
 typedef struct {
     const char *program;               /* absolute path */
     const char *const *arguments;      /* from the name on, ends with NULL */

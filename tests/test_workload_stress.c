@@ -78,12 +78,13 @@ static void finish(aios_workload *h) {
     aios_workload_snapshot q;
     if(!h->table_id)return;
     (void)aios_workload_terminate(w.t,*h);
-    for(int i=0;i<10000;i++) {
+    /* Of real time: another thread may be at it, and not have a processor at the moment. */
+    for(uint64_t limit=rig_real_ns()+UINT64_C(20000000000);rig_real_ns()<limit;) {
         int rc=aios_workload_retire(w.t,*h);
         if(rc==AIOS_OK){memset(h,0,sizeof(*h));return;}
         MUST(rc==AIOS_BUSY);
         atomic_fetch_add(&rig_clock,60000000);
-        (void)aios_workload_step(w.t,*h,NULL);
+        if(aios_workload_step(w.t,*h,NULL)==AIOS_BUSY)rig_nap();
     }
     MUST(aios_workload_get_snapshot(w.t,*h,&q)==AIOS_OK);
     fprintf(stderr,"stuck in state %u\n",q.state);MUST(0);
@@ -126,6 +127,7 @@ static void test_walk(void) {
 }
 #define THREADS 4
 #define EACH 6
+#define ENOUGH 500
 static atomic_int over;
 static aios_workload shared[THREADS][EACH];        /* written by their owner only */
 static pthread_mutex_t names=PTHREAD_MUTEX_INITIALIZER;
@@ -133,8 +135,13 @@ static void *owner(void *argument) {
     unsigned me=(unsigned)(uintptr_t)argument;
     uint64_t seed=1000+me;
     aios_workload mine[EACH];memset(mine,0,sizeof(mine));
-    for(int i=0;i<40000;i++) {
+    /* So many calls, and further until enough has come of them: how much does depends on whose
+       turn it is. */
+    const uint64_t limit=rig_real_ns()+UINT64_C(20000000000);
+    aios_workloads_stats s;memset(&s,0,sizeof(s));
+    for(int i=0;i<40000 || (s.starts<ENOUGH && rig_real_ns()<limit);i++) {
         uint32_t k=dice(&seed,EACH);
+        if(!(i%1024))MUST(aios_workloads_get_stats(w.t,&s)==AIOS_OK);
         poke(&mine[k],&seed,0);
         if(!(i%64)){pthread_mutex_lock(&names);memcpy(shared[me],mine,sizeof(mine));pthread_mutex_unlock(&names);}
     }
@@ -187,7 +194,9 @@ static void test_threads(void) {
     aios_ledger_class now=rig_class(&w.g,AIOS_MEMORY_ALL);
     CHECK(!s.registered && !s.reserved_bytes && !s.drawn_bytes && s.requests==s.answers+s.abandoned && s.starts==s.ended+s.failed);
     CHECK(now.reserved==before.reserved && now.committed==before.committed);
-    CHECK(s.starts>500 && atomic_load(&w.alive)==0);
+    printf("threads: starts=%" PRIu64 " transitions=%" PRIu64 "\n",s.starts,s.transitions);(void)fflush(stdout);
+    CHECK(atomic_load(&w.alive)==0);
+    CHECK(s.starts>=ENOUGH);
     rig_workloads_shut(&w);
 }
 int main(void) {

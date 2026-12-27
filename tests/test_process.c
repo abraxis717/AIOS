@@ -257,7 +257,9 @@ static void test_links(void) {
     h=guest_running(&r,NULL,"stops-reading",NULL);
     aios_workload other=guest_running(&r,&two,"echo",NULL);
     rig_sample(&r.g,2,2048*MIB,AIOS_PRESSURE_NORMAL);
-    uint32_t sent=0;
+    uint32_t sent=1;
+    MUST(aios_workload_send(T,h,0,out,4092,0)==AIOS_OK);
+    while(!strstr(guest_said(&r,h,0),"STOPPED"))guest_step(&r,h);          /* it takes one, and no more */
     while(guest_look(&r,h).link[0].later==0 && sent<100){MUST(aios_workload_send(T,h,0,out,4092,0)==AIOS_OK);sent++;}
     CHECK(sent<100 && guest_look(&r,h).outstanding==1 && aios_workload_send(T,h,0,out,4092,0)==AIOS_BUSY);
     for(int i=0;i<200;i++) {
