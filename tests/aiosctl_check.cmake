@@ -55,9 +55,10 @@ expect(1 "of a version that this program.*RECONCILE=UNKNOWN" reconcile --plan "$
 expect(1 "RECONCILE=UNKNOWN" reconcile --plan "${WORK}/none.json")
 expect(1 "no profile \"none\"" config show none)
 expect(0 "Instance \"demo\" in this process.*closed cleanly" demo --profile live --seconds 0.3)
-# An instance in another process, seen from here.
+# An instance in another process, seen from here. It lives until it was seen: on a busy host the
+# profile is granted nothing for a while, and rightly refuses connections (docs/qualification.md).
 execute_process(
-  COMMAND sh -c "\"$1\" demo --profile live --seconds 4 >\"$4/demo.log\" & \"$2\" \"-DCTL=$1\" -P \"$3\"; seen=$?; wait $! && exit $seen"
+  COMMAND sh -c "\"$1\" demo --profile live --seconds 60 >\"$4/demo.log\" & \"$2\" \"-DCTL=$1\" -P \"$3\"; seen=$?; kill -INT $!; wait $! && exit $seen"
     sh "${CTL}" "${CMAKE_COMMAND}" "${CMAKE_CURRENT_LIST_DIR}/aiosctl_watch.cmake" "${WORK}"
   RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if(NOT rc EQUAL 0)
