@@ -105,6 +105,55 @@ reported as unsupported until somebody looks. On a Mac, from a clone, without in
     /tmp/aios-mac/aios_example_inventory --json > mac.json
     ioreg -l -w0 -r -c IOAccelerator | grep -iE 'core|slice|eu[-_ ]|mask' | head -40
 
+## A receipt from a computer
+
+`aios-topology` prints on one screen what a computer is made of, for people who do not have it: processors and
+caches, how PCI devices are connected, each graphics device with its driver, engines and the masks that its driver
+gives, what of it can be addressed, what is hidden and why. It takes the inventory twice and says whether both are the same.
+
+It then holds the inventory against what the system says in another way. `AGREES`, `DIFFERS` and `NOT_COMPARED`
+with the reason stand for themselves; none is made of another.
+
+| | Linux | macOS |
+|---|---|---|
+| Processors, cores, packages | `/proc/cpuinfo`; the affinity mask | `host_info` |
+| Caches of one processor | CPUID, on x86 | CPUID, on x86 |
+| PCI functions, their identities and drivers | `/proc/bus/pci/devices` | nothing: `NOT_COMPARED` |
+| Graphics | entries of `/dev/dri` | `system_profiler`, devices, numbers and displays |
+| Execution units | i915's status in debugfs, which only root may read | nothing documented |
+
+`RESULT` is `CONSISTENT`, `INCONSISTENT`, `UNSTABLE` (the scans differ) or `INCOMPLETE`; the exit status is 0 only for
+the first. `EVIDENCE` says what was read: `linux-physical` and `darwin-native` are hardware; `linux-virtual`, `linux-lima`,
+`linux-container` and `recorded` are not, whatever the result. `DISPLAY_CONTINUITY`, who shows a picture now, and
+`COMPUTE_ELIGIBLE` are separate answers. No unit is said to take work, and no grouping is made that a mask does not have.
+
+Nothing is written or kept, no work is given to a device, no rights are needed, and it ends after 40 s at the latest.
+The receipt has models and counts, no serial numbers, bus addresses, host, user or network names, and no fingerprint.
+It is evidence about an inventory. It does not qualify a device: that is [physical-devices.md](physical-devices.md).
+
+**Linux on the hardware itself**, also from the live USB stick, where it is installed (package `aios-tools`):
+
+```bash
+aios-topology
+```
+
+From a clone, with a C compiler and CMake 3.18 and without installing anything:
+
+```bash
+cmake -S . -B /tmp/aios-topology -DCMAKE_BUILD_TYPE=Release && cmake --build /tmp/aios-topology --target aios_topology_receipt && /tmp/aios-topology/aios-topology
+```
+
+With i915, once more as root, which adds the comparison of execution units: `sudo /tmp/aios-topology/aios-topology`.
+
+**An Intel Mac**, in macOS, with Xcode's command line tools (`xcode-select --install`) and CMake:
+
+```bash
+cmake -S . -B /tmp/aios-topology -DCMAKE_BUILD_TYPE=Release && cmake --build /tmp/aios-topology --target aios-topology && /tmp/aios-topology/aios-topology
+```
+
+**Lima on that Mac** is a third, separate machine: the command for Linux inside of it says `EVIDENCE=linux-lima`. It
+shows what the virtual machine is given and nothing about the Mac's graphics; keep the receipts apart.
+
 ## Bounds
 
 | | Default | Most |

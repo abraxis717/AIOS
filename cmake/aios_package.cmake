@@ -51,6 +51,12 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/AIOSConfig.cmake ${CMAKE_CURRENT_BINAR
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/aios.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig COMPONENT devel)
 install(DIRECTORY include/aios DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT devel FILES_MATCHING PATTERN "*.h")
 install(TARGETS aiosctl DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT tools)
+# The receipt of what a computer is made of (docs/inventory.md).
+add_executable(aios_topology_receipt tools/aios_topology.c tools/topology_observe.c)
+target_link_libraries(aios_topology_receipt PRIVATE aios_shared)
+target_compile_options(aios_topology_receipt PRIVATE ${AIOS_WARNINGS})
+set_target_properties(aios_topology_receipt PROPERTIES OUTPUT_NAME aios-topology)
+install(TARGETS aios_topology_receipt DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT tools)
 # The soak, for aios-qualify.
 add_executable(aios_soak_installed benchmarks/soak.c)
 target_link_libraries(aios_soak_installed PRIVATE aios_shared Threads::Threads)
@@ -137,6 +143,7 @@ if(BUILD_TESTING)
     add_test(NAME target_plan COMMAND ${Python3_EXECUTABLE} -B -m unittest test_target_plan)
     set_tests_properties(target_plan PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/distribution/deployment
       ENVIRONMENT "AIOS_COLLECTOR=$<TARGET_FILE:aiosctl>" FAIL_REGULAR_EXPRESSION "skipped")
+    add_test(NAME topology_receipt COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/topology_receipt_check.py $<TARGET_FILE:aios_topology_receipt>)
     # An instrumented library needs its runtime in the interpreter first, and the
     # interpreter itself keeps memory until it ends.
     if(CMAKE_C_FLAGS MATCHES "fsanitize=(address|thread)")

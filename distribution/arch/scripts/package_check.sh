@@ -86,6 +86,7 @@ pac -R aios-vulkan >/dev/null; listing | grep -i aios | comm -13 <(grep -i aios 
 [ ! -s /tmp/left ] || no "an adapter left $(head -3 /tmp/left | xargs)"; ok "both are removed"
 in_root "$root" /tmp/by_pkgconfig /usr/share/aios/profiles/live.json >/dev/null; ok "the runtime works as before"
 in_root "$root" aiosctl version; in_root "$root" aiosctl doctor | tail -1 | grep -q 'works here'; ok "aiosctl doctor"
+in_root "$root" bash -c 'aios-topology || [ $? = 1 ]' >/tmp/said; grep -q '^RESULT=' /tmp/said; ! grep -q '^RESULT=INCONSISTENT' /tmp/said; ok "aios-topology prints its receipt"
 in_root "$root" aiosctl config list >/tmp/said; grep -q '^live ' /tmp/said; ok "profiles are found where they are installed"
 # Not into grep -q, which stops reading at the first match and so breaks the pipe.
 in_root "$root" aios-qualify --soak 5 --output /tmp/qualify >/tmp/said; grep -q '^RUNTIME_SOAK=PASS$' /tmp/said; ok "aios-qualify finds the soak, which passes"
