@@ -555,6 +555,28 @@ All resource samples outside `host_smoke`, `live_contraction`, `live_governance`
 and the examples are synthetic. Nothing here enforces a limit on the process or the
 host, or runs a model.
 
+### R10R: what R10 claimed too easily
+
+| Part | Before | Now | Shown by |
+|---|---|---|---|
+| Memcheck in CI | `test_workload_stress` failed at `s.starts>=ENOUGH`; the receipt named the binary and no reason | the calling threads yield; the receipt has the class of a failure, its exit, time and first lines | `failure_report`; below |
+| Planner | a snapshot whose GPU node was missing gave a plan without graphics and no unknown | refused, or a precise reason in `unknown` and `complete` false | `target_plan` |
+| Start | a scan that was changing or cut was compared all the same | `MATCH`, `DIFFERS` and `PORTABLE` each need evidence of their own, everything else is `UNKNOWN` | `reconcile`, `qemu_test.py` |
+| Claims of a bundle | an image with the right packages and another plan inside was accepted | refused, with both digests and what to build | `target_plan` |
+| System partition | 1024 MiB; the plan with server firmware did not fit | 1536 MiB as schema 2; schema 1 as before | `test_bundle`, `test_assemble`, `test_loop_transaction` |
+| Hardware | nothing to ask for | `aios-topology` | `topology_receipt`, `topology_observe`; **not run on hardware yet** |
+
+**The failure in CI.** Memcheck runs one thread at a time, and the mutex of the table is not fair. Two threads that called
+`step` without a pause held it nearly whenever their turn ended; the four owners, which have 20 s, got through with 205 to
+some thousand starts, and 500 are asked for. There was no error of memory. It is older than R10: of 27 repetitions
+on the base one failed in the same place, and neither the runtime nor that test had been changed. With a `sched_yield`
+every 16th pass, outside of every lock, over 400 repetitions had no failure and no fewer than 700 starts. No number was lowered.
+
+**A busy host.** With all processors taken by others the FMS grants nothing, and live programs are refused. That is
+its purpose, and why `example_graph`, `example_devices`, `example_supervise`, `example_local_service`, `external_governance`
+and `python` fail while an image is built beside them, on the base as well: they have a limited time in which work must be
+permitted. Run them alone. `aiosctl` failed for the same reason after 4 s and now waits up to 50.
+
 ## Receipts
 
 | File | Contents |

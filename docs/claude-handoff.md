@@ -72,8 +72,18 @@ Next: `process_contained` on a computer with systemd, then the first live run of
 Boot the image after any change of the unit: three faults of it showed only there. The live suites fail while an image is built beside them.
 
 Open: no Intel, AMD or NVIDIA device and no Mac has been read; every answer of a driver in the tests is made up or
-random. First on hardware: `aiosctl inventory --json` on a computer with i915, compared with
-`/sys/kernel/debug/dri/*/i915_sseu_status`; then the commands for a Mac in `docs/inventory.md`.
+random. First on hardware: `aios-topology` (docs/inventory.md, "A receipt from a computer"), on Linux once more as root for
+the numbers in debugfs, then on the Mac in macOS. Its receipt is what to send back.
+
+R10R corrected what R10 claimed too easily. Keep it so:
+
+| | |
+|---|---|
+| Planner | a snapshot is held against itself (`Snapshot.survey`); a graphics function without a described device is an error or an unknown, never "no GPU" |
+| Start | `tools/aiosctl_reconcile.c`: MATCH needs a stable, whole scan and an intact plan; DIFFERS needs something seen; everything else is UNKNOWN. PORTABLE only if the image's own note says so |
+| Bundle | a claim about plan B needs an image built with plan B: the start reads the plan that is inside |
+| Layout | `LAYOUTS` in `bundle.py`, by manifest schema. A new size is a new schema; never edit an old row, never take a size from a manifest |
+| Memcheck | it runs one thread at a time and the mutexes are not fair: a test thread that calls without a pause starves the others. `sched_yield` outside of every lock |
 
 ## SEND BACK
 
