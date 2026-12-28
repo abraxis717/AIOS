@@ -97,8 +97,15 @@ for f in ('/usr/bin/aios-session', '/usr/bin/aios-shell', '/usr/lib/qt6/plugins/
           '/usr/lib/systemd/system/aios-desktop@.service', '/usr/bin/fvwm3', '/usr/bin/Xorg', '/usr/bin/xterm', '/usr/lib/xorg/modules/drivers/modesetting_drv.so'):
     check((f in files) == graphical, f if graphical else 'not in this image: ' + f)
 # The kernel has modules of its own that are called nvidia-something; these are not among them.
-foreign = [f for f in files if re.search(r'/libaios-\w+\.so|/lib(cuda|nvidia-ml)\.so|/nvidia(-(uvm|drm|modeset|peermem))?\.ko', f)]
-check(not foreign, 'no adapter for devices and nothing of a proprietary driver' + ''.join(': ' + f for f in foreign[:3]))
+own = set(build.get('target', {}).get('own_packages', []))
+foreign = [f for f in files if not ('aios-vulkan' in own and re.search(r'/libaios-vulkan\.so', f)) and re.search(r'/libaios-\w+\.so|/lib(cuda|nvidia-ml)\.so|/nvidia(-(uvm|drm|modeset|peermem))?\.ko', f)]
+planned = '/usr/share/aios/target/plan.json'
+check((planned in files) == ('target' in build), 'a target plan is in the image' if 'target' in build else 'made for no particular machine')
+check('/usr/share/aios/target/image.json' in files and 'target_note_sha256' in build, 'the image says itself what it was made for')
+if 'target' in build:
+    names = {l.split('\t')[0] for l in (directory / 'packages.txt').read_text().splitlines()}
+    check(set(build['target']['packages'] + build['target']['own_packages']) <= names and set(build['target']['modules']) <= set(build['target_modules']), 'what the plan asks for is there: ' + ' '.join(build['target']['added'] or ['nothing in addition']))
+check(not foreign, 'no adapter for devices that was not asked for, and nothing of a proprietary driver' + ''.join(': ' + f for f in foreign[:3]))
 found = [f for f in files if re.search(r'/lib(X11|Qt6\w+|GL|wayland-client|cairo)\.so', f)]
 check(bool(found) == graphical, f'{len(found)} graphical libraries')
 # Firmware: exclude/unreachable names files; some of them, by older names, were asked for once.

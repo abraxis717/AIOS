@@ -535,6 +535,17 @@ that is shipped has changed for it; `r9r_environment_receipt.json` has each caus
 | Programs in processes of their own | `workload*`, `link`, `process*`; [R9](#r9-programs-in-processes-of-their-own) |
 | Other processes | `local_service`, `external_service`, `example_local_service`, `service` of the desktop |
 
+## R10: the machine as a graph, and an image for one machine
+
+| Part | Status | Shown by |
+|------|--------|----------|
+| R10A graph, limits, format | PASS | `inventory`, `abi`, `abi_exports`, valgrind and sanitizers |
+| R10B Linux | PASS on one virtual machine and on made-up trees; **no GPU of Intel, AMD or NVIDIA was read** | `inventory`, a comparison with `lscpu` and `/sys` |
+| R10C macOS | what is made of answers: PASS; **the collector never ran** | `darwin_inventory`, compiled against stubs |
+| R10D which device for what | PASS on made-up machines and two virtual cards; reliability `NOT_RUN` | `inventory`, `desktop_uefi`, `desktop_bios` |
+| R10E image and bundle | PASS for a virtio and an Intel plan; the one with server firmware does not fit a stick and is refused | `target_plan`, three images, two bundles |
+| R10F at the start | PASS in QEMU: `MATCH`, `PORTABLE`, `DIFFERS` | `qemu_test.py`, a bundle started from a disk image |
+
 `runtime_timing` keeps callback time (`callback_ns`) apart from the runtime's own.
 `dispatch_queued` is the whole cost between two callbacks on a busy lane;
 `dispatch_from_idle` and `recovery_first_run` include the operating system waking
@@ -543,6 +554,34 @@ a thread.
 All resource samples outside `host_smoke`, `live_contraction`, `live_governance`
 and the examples are synthetic. Nothing here enforces a limit on the process or the
 host, or runs a model.
+
+### R10R: what R10 claimed too easily
+
+| Part | Before | Now | Shown by |
+|---|---|---|---|
+| Memcheck in CI | `test_workload_stress` failed at `s.starts>=ENOUGH`; the receipt named the binary and no reason | the calling threads yield; the receipt has the class of a failure, its exit, time and first lines | `failure_report`; below |
+| Planner | a snapshot whose GPU node was missing gave a plan without graphics and no unknown | refused, or a precise reason in `unknown` and `complete` false | `target_plan` |
+| Start | a scan that was changing or cut was compared all the same | `MATCH`, `DIFFERS` and `PORTABLE` each need evidence of their own, everything else is `UNKNOWN` | `reconcile`, `qemu_test.py` |
+| Claims of a bundle | an image with the right packages and another plan inside was accepted | refused, with both digests and what to build | `target_plan` |
+| System partition | 1024 MiB; the plan with server firmware did not fit | 1536 MiB as schema 2; schema 1 as before | `test_bundle`, `test_assemble`, `test_loop_transaction` |
+| Hardware | nothing to ask for | `aios-topology` | `topology_receipt`, `topology_observe`; **not run on hardware yet** |
+
+**The failure in CI.** Memcheck runs one thread at a time, and the mutex of the table is not fair. Two threads that called
+`step` without a pause held it nearly whenever their turn ended; the four owners, which have 20 s, got through with 205 to
+some thousand starts, and 500 are asked for. There was no error of memory. It is older than R10: of 27 repetitions
+on the base one failed in the same place, and neither the runtime nor that test had been changed. With a `sched_yield`
+every 16th pass, outside of every lock, over 400 repetitions had no failure and no fewer than 700 starts. No number was lowered.
+
+**A busy host.** With all processors taken by others the FMS grants nothing, and live programs are refused. That is
+its purpose, and why `example_graph`, `example_devices`, `example_supervise`, `example_local_service`, `external_governance`
+and `python` fail while an image is built beside them, on the base as well: they have a limited time in which work must be
+permitted. Run them alone. `aiosctl` failed for the same reason after 4 s and now waits up to 50.
+
+**What was run.** At `c6e2152`: all nine configurations, seven of them on this host and the two of Clang's sanitizers in CI,
+which passed as a whole; Memcheck on 57 programs in the order of the suite; four images and four bundles, each started in
+a virtual machine, with the answers `PORTABLE`, `MATCH`, `DIFFERS` and `DIFFERS` (there is no Intel or AMD device in such a
+machine); the transaction on loop devices with both layouts. The bundles have 461 to 530 MiB free in their system
+partition. The two that ask for hardware say nothing about hardware: **no computer was read, and no stick was written.**
 
 ## Receipts
 
@@ -572,5 +611,8 @@ host, or runs a model.
 | `qualification/r9r_runtime_receipt.json` | The same matrix after the corrections for GitHub |
 | `qualification/r9r_workloads_receipt.json` | Managed workloads again, with the same source |
 | `qualification/r9r_environment_receipt.json` | What failed on GitHub and why; packages, desktop, ABI, both runs there |
+| `qualification/r10_environment_receipt.json` | The inventory, images and bundles for one machine, what three boots said, and what is not shown |
+| `qualification/r10r_runtime_receipt.json` | The full matrix after the corrections of R10R |
+| `qualification/r10r_environment_receipt.json` | Why CI failed; images, bundles, boots, the transaction on loop devices, digests of all logs |
 | `docs/optimization/s10.json` | S9 and S10 compared, runtime and desktop; what the bookkeeping for devices costs |
 | `docs/optimization/measurements.json` | Every figure of the comparison with S7, and the soaks |

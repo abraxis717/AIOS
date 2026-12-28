@@ -30,6 +30,8 @@ pac -U "$(one aios-runtime-devel)" "$(one aios-tools)" >/dev/null; ok "devel and
 pac -Qkk aios-runtime aios-runtime-devel aios-tools >/dev/null; ok "installed files match the packages"
 [ "$(in_root "$root" pkg-config --modversion aios)" = "$version" ]; ok "pkg-config finds $version"
 
+in_root "$root" bash -c 'aiosctl inventory >/tmp/seen && grep -q "^Processors" /tmp/seen && aiosctl inventory --json | grep -q "^{\"schema\":\"aios-inventory\",\"version\":1," &&
+    { aiosctl reconcile || [ $? = 1 ]; } | grep -qx "RECONCILE=UNKNOWN"'; ok "aiosctl describes the machine; that nothing says what this system was made for is no claim that it is portable"
 cp -r /aios/examples "$root/tmp/examples"      # nothing else of the repository
 cp /aios/tests/example_service.sh "$root/tmp/"; cp -r /aios/qualification/external "$root/tmp/fixture"
 in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror examples/consumer/main.c $(pkg-config --cflags --libs aios) -o by_pkgconfig && ./by_pkgconfig /usr/share/aios/profiles/live.json'
@@ -47,7 +49,7 @@ ok "an application with a loop, data and algorithm of its own uses the installed
 in_root "$root" bash -c 'cd /tmp && cmake -S fixture -B f >/dev/null && cmake --build f >/dev/null && ./f/external_fixture resources contexts dependencies governance service matrix devices device_matrix'
 ok "the external fixture, built with the installed packages, passes"
 # Programs of the documentation, from where the package puts them.
-in_root "$root" bash -c 'cd /tmp && cmake -S /usr/share/doc/aios/examples/external -B e >/dev/null && cmake --build e >/dev/null && ./e/graph && ./e/revocation && ./e/devices ./e/libaios-spare.so none-such'
+in_root "$root" bash -c 'cd /tmp && cmake -S /usr/share/doc/aios/examples/external -B e >/dev/null && cmake --build e >/dev/null && ./e/inventory >/dev/null && ./e/graph && ./e/revocation && ./e/devices ./e/libaios-spare.so none-such'
 ok "dependent steps, shared and private state, revocation and recovery, a device adapter, with the installed examples"
 in_root "$root" bash /tmp/example_service.sh /tmp/e/service /tmp/e/client /usr/bin/aiosctl; ok "a local service is used, killed, started again and stopped"
 pac -S --needed python >/tmp/python.log 2>&1 || { tail -5 /tmp/python.log; exit 1; }
@@ -84,6 +86,7 @@ pac -R aios-vulkan >/dev/null; listing | grep -i aios | comm -13 <(grep -i aios 
 [ ! -s /tmp/left ] || no "an adapter left $(head -3 /tmp/left | xargs)"; ok "both are removed"
 in_root "$root" /tmp/by_pkgconfig /usr/share/aios/profiles/live.json >/dev/null; ok "the runtime works as before"
 in_root "$root" aiosctl version; in_root "$root" aiosctl doctor | tail -1 | grep -q 'works here'; ok "aiosctl doctor"
+in_root "$root" bash -c 'aios-topology || [ $? = 1 ]' >/tmp/said; grep -q '^RESULT=' /tmp/said; ! grep -q '^RESULT=INCONSISTENT' /tmp/said; ok "aios-topology prints its receipt"
 in_root "$root" aiosctl config list >/tmp/said; grep -q '^live ' /tmp/said; ok "profiles are found where they are installed"
 # Not into grep -q, which stops reading at the first match and so breaks the pipe.
 in_root "$root" aios-qualify --soak 5 --output /tmp/qualify >/tmp/said; grep -q '^RUNTIME_SOAK=PASS$' /tmp/said; ok "aios-qualify finds the soak, which passes"

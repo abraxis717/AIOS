@@ -263,7 +263,10 @@ class Machine:
         self.check(s('ss -tlnH') == '', 'nothing listens on the network: ' + s('ss -tlnH'))
         self.check(bool(self.until(lambda: s('nmcli -t -f STATE general').startswith('connected'), 60)) and s('ip -4 -br addr show scope global').find('10.0.2.') > 0, 'wired network has an address')
         self.check(s('id aios').startswith('uid=1000(aios)') and s('runuser -u aios -- sudo -n id -u') == '0' and s('getent shadow aios').split(':')[1].startswith('!'), 'user aios, without a password, may use sudo')
-        self.check(s('ls /usr/lib/libaios-*.so* 2>/dev/null; lsmod | grep -E "^nvidia(_uvm|_drm|_modeset|_peermem)? "; true') == '', 'no adapter and no proprietary driver: processors only')
+        # A portable image has processors only; one with a plan has the adapters of the plan.
+        planned = sorted(p.removeprefix('aios-') for p in (build.get('target') or {}).get('own_packages', []))
+        there = sorted(set(re.findall(r'libaios-(\w+)\.so', s('ls /usr/lib/libaios-*.so* 2>/dev/null; true'))))
+        self.check(there == planned and s('lsmod | grep -E "^nvidia(_uvm|_drm|_modeset|_peermem)? "; true') == '', f'no proprietary driver, and no adapter but those of a plan: {there}')
         doctor = s('aiosctl doctor', user=True)
         self.check(self.code == 0 and 'works here' in doctor, 'aiosctl doctor')
         self.check(s('aiosctl version') == 'aiosctl %s\nlibaios %s, ABI 1' % (version, version), 'aiosctl version')
@@ -443,6 +446,33 @@ def core_pressure():
     return m
 
 
+def machine_as_planned(m, card):
+    """What the start said about this machine, against what was put into it."""
+    said = m.until(lambda: (lambda a: a if 'CHANGES=NONE' in a else None)(m.sh('cat /run/aios-reconcile 2>/dev/null; true')), 60) or ''
+    verdict = (re.findall('^RECONCILE=(.*)$', said, re.M) or ['none'])[0]
+    plan = build.get('target')
+    seen = json.loads(m.sh('aiosctl inventory --json'))
+    gpus = [n for n in seen['nodes'] if n['kind'] == 'gpu' and n['facts'].get('gpu.nature', {}).get('value') not in ('software', 'firmware-framebuffer')]
+    value = lambda n, f: n['facts'].get(f, {}).get('value')
+    ids = ['0x%04x:0x%04x' % (value(seen['nodes'][n['in']], 'pci.vendor'), value(seen['nodes'][n['in']], 'pci.device')) for n in gpus]
+    m.check(ids == [{'VGA': '0x1234:0x1111', 'virtio-vga': '0x1af4:0x1050'}[card]] and seen['nodes'][0]['facts']['machine.virtual']['value'] == 1, f'the inventory has the one graphics device of this virtual machine: {ids}')
+    active = [n['key'] for n in seen['nodes'] if n['kind'] == 'connector' and value(n, 'connector.active') == 1]
+    m.check(len(active) == 1, f'and the connector that shows the desktop: {active}')
+    if plan:
+        planned = sorted(set(re.findall('gpu ([0-9a-fx]{6}:[0-9a-fx]{6})', m.sh("sed -n 's/.*\"gpu-\\(0x....\\)-\\(0x....\\)\".*/gpu \\1:\\2/p' /usr/share/aios/target/plan.json"))))
+        wanted = 'MATCH' if planned == ids and 'source-virtual' in plan['unknown'] else 'DIFFERS'
+    else:
+        wanted = 'PORTABLE'
+    m.check(verdict == wanted, f'compared with the plan at the start: {verdict}, as it should')
+    inside = plan['plan_digest'] if plan else 'none'
+    m.check(all(f'{k}={v}\n' in said for k, v in (('PLAN_DIGEST', inside), ('IMAGE_PLAN_DIGEST', inside), ('PLAN_INTEGRITY', 'image-note'))), f'of the plan that the image was built with: {inside[:16]}')
+    m.check('UNKNOWN' not in said, 'and it could read all that it was to compare')
+    m.check(m.sh('systemctl show -P Result aios-inventory.service') == 'success', 'which is no failed unit, whatever it said')
+    (out / f'{m.name}-reconcile.txt').write_text(said)
+    (out / f'{m.name}-inventory.json').write_text(json.dumps(seen, indent=1))
+    (out / f'{m.name}-inventory.txt').write_text(m.sh('aiosctl inventory'))
+
+
 def desktop_uefi():
     """UEFI, from a USB stick: the desktop, used by mouse and keyboard, and turned off from its menu."""
     m = Machine('desktop-uefi')
@@ -452,6 +482,7 @@ def desktop_uefi():
         time.sleep(15)
         m.memory('memory_used_after_start_bytes')
         m.shares()
+        machine_as_planned(m, 'VGA')
         m.press('taskbar', 'start')
         m.check(bool(m.until(lambda: m.part('start-menu', 'Settings'), 20)), 'a click on Start opens the menu')
         m.picture('start-menu')
@@ -578,6 +609,7 @@ def desktop_bios():
     m.menu('text console')
     m.up()
     if m.desktop():
+        machine_as_planned(m, 'virtio-vga')
         # Metro by the setting, a click on Start, and the keyboard; and the menu, which stays.
         surface = lambda name: next((s['at'] for s in (m.state() or {}).get('surfaces', []) if s['name'] == name), None)
         m.sh('aios-config set desktop start.mode metro && aios-config reload', user=True)

@@ -309,3 +309,22 @@ global:
     aios_workloads_list;
     aios_workloads_step;
 } AIOS_1.3;
+AIOS_1.5 {
+global:
+    aios_graphics_assess;
+    aios_inventory_children;
+    aios_inventory_create;
+    aios_inventory_describe;
+    aios_inventory_destroy;
+    aios_inventory_fact;
+    aios_inventory_find;
+    aios_inventory_get;
+    aios_inventory_inside;
+    aios_inventory_json;
+    aios_inventory_list;
+    aios_inventory_relations;
+    aios_inventory_summary;
+    aios_inventory_unit;
+    aios_relation_name;
+    aios_unit_name;
+} AIOS_1.4;

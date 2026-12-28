@@ -6,6 +6,7 @@
 #include "aios/instance.h"
 #include "aios/service.h"
 #include "aios/version.h"
+#include "aiosctl_inventory.h"
 #include "../src/service/json.h"
 #include <dirent.h>
 #include <errno.h>
@@ -33,6 +34,12 @@ static int usage(FILE *f) {
           "About this host and this installation\n"
           "  version                      tool, library and ABI\n"
           "  processors                   cores, kinds of core, memory nodes, as the system reports them\n"
+          "  inventory [--summary | --json | --stable] [--root DIR]\n"
+          "                               what the machine is made of, how it is connected, and what of it\n"
+          "                               can be given work; --json is the format for programs, --stable\n"
+          "                               the same without what changes by itself, DIR a recorded machine\n"
+          "  reconcile [--plan FILE] [--root DIR] [--read-only]\n"
+          "                               whether this is the machine that the image was made for; changes nothing\n"
           "  doctor                       check that the runtime can work here\n"
           "  resources [NAME]             host, limits of this session, and an instance's share\n"
           "Runtime instances of your own processes, if they serve diagnostics\n"
@@ -615,6 +622,10 @@ int main(int n,char **a) {
     if(!strcmp(c,"config"))return config(n-2,a+2);
     if(!strcmp(c,"demo"))return demo(n-2,a+2);
     if(!strcmp(c,"call"))return call(n-2,a+2);
+    if(!strcmp(c,"inventory") || !strcmp(c,"reconcile")) {
+        const int rc=(c[0]=='i'?ctl_inventory:ctl_reconcile)(n-2,a+2);
+        return rc==USAGE?usage(stderr):rc;
+    }
     if(n>3)return usage(stderr);
     if(!strcmp(c,"services") && !name)return services();
     if(!strcmp(c,"service") && name)return service(name);

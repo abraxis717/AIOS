@@ -6,7 +6,9 @@ set(AIOS_ABI 1)   # AIOS_ABI_VERSION in include/aios/api.h
 set(AIOS_ALL_SOURCES ${AIOS_CORE_SOURCES}
   src/platform/posix/platform_posix.c src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c
   src/platform/common/host_math.c src/platform/common/host_source.c src/platform/common/topology.c
+  src/platform/common/inventory.c src/platform/common/inventory_gpu.c src/platform/common/inventory_graphics.c src/platform/common/inventory_text.c src/platform/darwin/darwin_graph.c
   src/platform/linux/linux_parse.c src/platform/linux/linux_host.c src/platform/linux/linux_notify.c src/platform/linux/linux_topology.c src/platform/linux/linux_process.c
+  src/platform/linux/linux_inventory.c src/platform/linux/linux_graphics.c src/platform/linux/linux_drm.c
   src/service/version.c src/service/json.c src/service/profile.c src/service/diagnostics.c src/service/backend_library.c src/service/instance.c
   src/service/service.c src/service/client.c)
 
@@ -24,7 +26,7 @@ target_link_options(aios_shared PRIVATE "LINKER:--version-script=${CMAKE_CURRENT
 target_link_libraries(aios_shared PRIVATE Threads::Threads m ${CMAKE_DL_LIBS})
 target_link_libraries(aios_static PUBLIC Threads::Threads m ${CMAKE_DL_LIBS})
 
-add_executable(aiosctl tools/aiosctl.c src/service/json.c)
+add_executable(aiosctl tools/aiosctl.c tools/aiosctl_inventory.c tools/aiosctl_reconcile.c tools/sha256.c src/service/json.c)
 target_link_libraries(aiosctl PRIVATE aios_shared m)
 target_compile_options(aiosctl PRIVATE ${AIOS_WARNINGS})
 target_compile_definitions(aiosctl PRIVATE AIOS_DATADIR="${CMAKE_INSTALL_FULL_DATADIR}/aios"
@@ -49,6 +51,12 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/AIOSConfig.cmake ${CMAKE_CURRENT_BINAR
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/aios.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig COMPONENT devel)
 install(DIRECTORY include/aios DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT devel FILES_MATCHING PATTERN "*.h")
 install(TARGETS aiosctl DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT tools)
+# The receipt of what a computer is made of (docs/inventory.md).
+add_executable(aios_topology_receipt tools/aios_topology.c tools/topology_observe.c)
+target_link_libraries(aios_topology_receipt PRIVATE aios_shared)
+target_compile_options(aios_topology_receipt PRIVATE ${AIOS_WARNINGS})
+set_target_properties(aios_topology_receipt PROPERTIES OUTPUT_NAME aios-topology)
+install(TARGETS aios_topology_receipt DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT tools)
 # The soak, for aios-qualify.
 add_executable(aios_soak_installed benchmarks/soak.c)
 target_link_libraries(aios_soak_installed PRIVATE aios_shared Threads::Threads)
@@ -83,7 +91,7 @@ if(BUILD_TESTING)
   add_test(NAME aiosctl COMMAND ${CMAKE_COMMAND} -DCTL=$<TARGET_FILE:aiosctl> -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
     -DDEVICES=$<TARGET_FILE:aios_devices_served> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/aiosctl_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/aiosctl_check.cmake)
   # The integration examples and the Python binding, as programs of their own.
-  foreach(example integration/main external/graph external/revocation external/service external/client external/devices)
+  foreach(example integration/main external/graph external/revocation external/service external/client external/devices external/inventory)
     string(REGEX REPLACE "/main$|external/" "" name ${example})
     add_executable(aios_example_${name} examples/${example}.c)
     target_link_libraries(aios_example_${name} PRIVATE aios_shared)
@@ -92,6 +100,8 @@ if(BUILD_TESTING)
   add_test(NAME example_integration COMMAND aios_example_integration $<TARGET_FILE:aios_shared>)
   add_test(NAME example_graph COMMAND aios_example_graph)
   add_test(NAME example_revocation COMMAND aios_example_revocation)
+  add_test(NAME example_inventory COMMAND aios_example_inventory)
+  set_tests_properties(example_inventory PROPERTIES PASS_REGULAR_EXPRESSION "can be given a thread by affinity.*Graphics processors: [0-9]+.*Accelerators: [0-9]+")
   add_library(aios_spare MODULE examples/external/adapter.c)
   target_include_directories(aios_spare PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(aios_spare PRIVATE Threads::Threads)
@@ -129,6 +139,11 @@ if(BUILD_TESTING)
     target_compile_options(aios_python_native PRIVATE ${AIOS_WARNINGS})
     add_test(NAME python COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_python.py
       $<TARGET_FILE:aios_shared> $<TARGET_FILE:aios_python_native> $<TARGET_FILE:aios_spare>)
+    # The planner with the collector just built: from a machine to a plan, and back at its start.
+    add_test(NAME target_plan COMMAND ${Python3_EXECUTABLE} -B -m unittest test_target_plan)
+    set_tests_properties(target_plan PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/distribution/deployment
+      ENVIRONMENT "AIOS_COLLECTOR=$<TARGET_FILE:aiosctl>" FAIL_REGULAR_EXPRESSION "skipped")
+    add_test(NAME topology_receipt COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/topology_receipt_check.py $<TARGET_FILE:aios_topology_receipt>)
     # An instrumented library needs its runtime in the interpreter first, and the
     # interpreter itself keeps memory until it ends.
     if(CMAKE_C_FLAGS MATCHES "fsanitize=(address|thread)")

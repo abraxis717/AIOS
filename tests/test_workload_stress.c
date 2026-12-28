@@ -4,6 +4,7 @@
 #include "support/aios_test.h"
 #include "support/workload_rig.h"
 #include <pthread.h>
+#include <sched.h>
 #include <string.h>
 
 static workloads_rig w;
@@ -128,6 +129,8 @@ static void test_walk(void) {
 #define THREADS 4
 #define EACH 6
 #define ENOUGH 500
+#define LOOKS 50
+static atomic_uint_fast64_t steps,seen;
 static atomic_int over;
 static aios_workload shared[THREADS][EACH];        /* written by their owner only */
 static pthread_mutex_t names=PTHREAD_MUTEX_INITIALIZER;
@@ -139,7 +142,7 @@ static void *owner(void *argument) {
        turn it is. */
     const uint64_t limit=rig_real_ns()+UINT64_C(20000000000);
     aios_workloads_stats s;memset(&s,0,sizeof(s));
-    for(int i=0;i<40000 || (s.starts<ENOUGH && rig_real_ns()<limit);i++) {
+    for(int i=0;i<40000 || ((s.starts<ENOUGH || atomic_load(&seen)<LOOKS) && rig_real_ns()<limit);i++) {
         uint32_t k=dice(&seed,EACH);
         if(!(i%1024))MUST(aios_workloads_get_stats(w.t,&s)==AIOS_OK);
         poke(&mine[k],&seed,0);
@@ -148,18 +151,26 @@ static void *owner(void *argument) {
     for(int i=0;i<EACH;i++)finish(&mine[i]);
     return NULL;
 }
+/* Who calls again and again gives way now and then, holding nothing. The mutex of the table is
+   not fair, and Memcheck runs one thread at a time: one that never stops holds the mutex nearly
+   always when its turn ends, and the owners, whose real time is limited, get hardly any of their
+   calls through. Now and then, so that it still does most of its turn. */
+static void give_way(uint64_t pass){if(!(pass%16))(void)sched_yield();}
 static void *stepping(void *argument) {
-    uint64_t seed=(uintptr_t)argument;
+    uint64_t seed=(uintptr_t)argument,pass=0;
     while(!atomic_load(&over)) {
         MUST(aios_workloads_step(w.t,NULL)==AIOS_OK);
         atomic_fetch_add(&rig_clock,dice(&seed,100000));
+        give_way(++pass);
     }
+    atomic_fetch_add(&steps,pass);
     return NULL;
 }
 /* Names may be old here: they answer, or say so, and never belong to another. */
 static void *looking(void *argument) {
-    uint64_t seed=(uintptr_t)argument,seen=0;
+    uint64_t seed=(uintptr_t)argument,pass=0;
     while(!atomic_load(&over)) {
+        give_way(++pass);
         pthread_mutex_lock(&names);
         aios_workload h=shared[dice(&seed,THREADS)][dice(&seed,EACH)];
         pthread_mutex_unlock(&names);
@@ -168,7 +179,7 @@ static void *looking(void *argument) {
         int rc=aios_workload_get_snapshot(w.t,h,&q);
         MUST(rc==AIOS_OK || rc==AIOS_STALE);
         if(rc==AIOS_OK) {
-            seen++;
+            atomic_fetch_add(&seen,1);
             MUST(q.id.generation==h.generation && q.state>=AIOS_WORKLOAD_REGISTERED && q.state<=AIOS_WORKLOAD_FAILED);
             MUST(q.drawn_bytes<=q.reserved_bytes && q.outstanding<=q.links && (q.state<=AIOS_WORKLOAD_RUNNING || q.state==AIOS_WORKLOAD_DRAINING || q.cause));
         }
@@ -176,7 +187,7 @@ static void *looking(void *argument) {
         rc=aios_workload_output(w.t,h,0,b,sizeof(b),&n);MUST(rc==AIOS_OK || rc==AIOS_STALE);
         if(!dice(&seed,50))capacity(&seed,4);
     }
-    MUST(seen);
+    MUST(atomic_load(&seen)>=LOOKS);
     return NULL;
 }
 static void test_threads(void) {
@@ -194,7 +205,8 @@ static void test_threads(void) {
     aios_ledger_class now=rig_class(&w.g,AIOS_MEMORY_ALL);
     CHECK(!s.registered && !s.reserved_bytes && !s.drawn_bytes && s.requests==s.answers+s.abandoned && s.starts==s.ended+s.failed);
     CHECK(now.reserved==before.reserved && now.committed==before.committed);
-    printf("threads: starts=%" PRIu64 " transitions=%" PRIu64 "\n",s.starts,s.transitions);(void)fflush(stdout);
+    printf("threads: starts=%" PRIu64 " transitions=%" PRIu64 " steps=%" PRIu64 " looks=%" PRIu64 "\n",s.starts,s.transitions,
+           (uint64_t)atomic_load(&steps),(uint64_t)atomic_load(&seen));(void)fflush(stdout);
     CHECK(atomic_load(&w.alive)==0);
     CHECK(s.starts>=ENOUGH);
     rig_workloads_shut(&w);

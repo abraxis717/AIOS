@@ -1,0 +1,308 @@
+{
+ "format": 1,
+ "phase": "AIOS_R10R",
+ "status": "PARTIAL",
+ "why_partial": "no computer was read: every boot and every scan was in a virtual machine, there was no Mac, and no stick was written",
+ "source_head": "c6e21524b61fccc8dd57388691e06cf680106971",
+ "source_tree": "3669cbae7994b0d12d3c9c4a7751ad77323e99c2",
+ "reviewed_head": "f1ce4492b23028a8c12b679e100bd38683069888",
+ "base": "ecb3b4ea3cf9cf7763f4a42e92a9acba9493a0d1",
+ "ci_failure": {
+  "job": "161246377334",
+  "said": "ARM=valgrind-memcheck RESULT=FAIL BINARIES=55 test_workload_stress",
+  "log_of_the_program": "not retrieved: the host of the artifacts cannot be reached from here",
+  "cause": "two threads kept an unfair mutex under Memcheck; the owners had 205 of 500 starts when their 20 s were over",
+  "reproduced_on": "the base, 1 of 27 runs; the head before the correction, 0 of 27, one with 43.4 s",
+  "memory_errors": 0,
+  "after": "425 runs without a failure, at least 711 starts, 4.0 s at most"
+ },
+ "runtime": {
+  "receipt": "qualification/r10r_runtime_receipt.json",
+  "arms": {
+   "gcc-release": "RESULT=PASS TESTS=99/100 SKIPPED=[\"process_contained\"] ASSERTIONS=1725489",
+   "gcc-debug": "RESULT=PASS TESTS=99/100 SKIPPED=[\"process_contained\"] ASSERTIONS=1725448",
+   "gcc-asan-ubsan": "RESULT=PASS TESTS=99/100 SKIPPED=[\"process_contained\"] ASSERTIONS=1725448",
+   "gcc-tsan": "RESULT=PASS TESTS=99/100 SKIPPED=[\"process_contained\"] ASSERTIONS=1725489",
+   "clang-release": "RESULT=PASS TESTS=99/100 SKIPPED=[\"process_contained\"] ASSERTIONS=1725448",
+   "clang-debug": "RESULT=PASS TESTS=99/100 SKIPPED=[\"process_contained\"] ASSERTIONS=1725489",
+   "valgrind-memcheck": "RESULT=PASS BINARIES=57 SLOWEST=test_metal_qualify:36s LIMIT=600s",
+   "clang-asan-ubsan": "RESULT=BLOCKED",
+   "clang-tsan": "RESULT=BLOCKED"
+  },
+  "clang_sanitizers": "not on this host; passed in the CI of the same commit"
+ },
+ "ci": {
+  "head": "c6e21524b61fccc8dd57388691e06cf680106971",
+  "linux": "https://github.com/abraxis717/AIOS/actions/runs/52208490208",
+  "arch": "https://github.com/abraxis717/AIOS/actions/runs/52208490201",
+  "result": "success, 9 of 9 checks"
+ },
+ "abi": {
+  "compared_with": "the base",
+  "added": {
+   "AIOS_1.5": 16
+  },
+  "removed_or_changed": [],
+  "core_changed": false,
+  "tests_of_the_base_with_this_library": "100% tests passed, 0 tests failed out of 26",
+  "failed": []
+ },
+ "packages": {
+  "runtime_tests": "101 passed",
+  "desktop_tests": "7 passed",
+  "exit": 0,
+  "suites": {
+   "external_resources": "ASSERTIONS=2101 RESULT=PASS",
+   "external_contexts": "ASSERTIONS=116 RESULT=PASS",
+   "external_dependencies": "ASSERTIONS=93131 RESULT=PASS",
+   "external_governance": "ASSERTIONS=102 RESULT=PASS",
+   "external_service": "ASSERTIONS=345 RESULT=PASS",
+   "external_matrix": "ASSERTIONS=8096 RESULT=PASS",
+   "external_devices": "ASSERTIONS=30 RESULT=PASS",
+   "external_device_matrix": "ASSERTIONS=280 RESULT=PASS",
+   "example_local_service": "ASSERTIONS=8 RESULT=PASS",
+   "packages": "ASSERTIONS=51 RESULT=PASS"
+  }
+ },
+ "desktop": {
+  "exit": 0,
+  "suites": {
+   "shell": "ASSERTIONS=67 RESULT=PASS",
+   "metro": "ASSERTIONS=73 RESULT=PASS",
+   "start": "ASSERTIONS=41 RESULT=PASS",
+   "displays": "ASSERTIONS=180 RESULT=PASS",
+   "two_displays": "ASSERTIONS=21 RESULT=PASS",
+   "devices": "ASSERTIONS=20 RESULT=PASS",
+   "recovery": "ASSERTIONS=39 RESULT=PASS",
+   "keyboard": "ASSERTIONS=14 RESULT=PASS",
+   "chat": "ASSERTIONS=9 RESULT=PASS",
+   "service": "ASSERTIONS=36 RESULT=PASS",
+   "scales": "ASSERTIONS=70 RESULT=PASS",
+   "idle": "ASSERTIONS=5 RESULT=PASS",
+   "desktop_session": "ASSERTIONS=575 RESULT=PASS"
+  }
+ },
+ "qemu": {
+  "acceleration": "none, everything emulated",
+  "portable": {
+   "desktop_uefi": "ASSERTIONS=41 RESULT=PASS",
+   "desktop_bios": "ASSERTIONS=31 RESULT=PASS",
+   "console_bios": "ASSERTIONS=21 RESULT=PASS",
+   "persist_uefi": "ASSERTIONS=24 RESULT=PASS",
+   "persist_missing": "ASSERTIONS=9 RESULT=PASS",
+   "safe_uefi": "ASSERTIONS=9 RESULT=PASS",
+   "safe_bios": "ASSERTIONS=8 RESULT=PASS",
+   "desktop_memory": "ASSERTIONS=17 RESULT=PASS",
+   "desktop_pressure": "ASSERTIONS=16 RESULT=PASS",
+   "qemu_portable": "ASSERTIONS=176 RESULT=PASS"
+  },
+  "virtio": {
+   "desktop_bios": "ASSERTIONS=31 RESULT=PASS",
+   "qemu_virtio": "ASSERTIONS=31 RESULT=PASS"
+  }
+ },
+ "loop_transaction": {
+  "where": "a virtual machine started from the portable image; the kernel of the host knows no GPT",
+  "exit": 0,
+  "tests": [
+   "test_both_layouts",
+   "test_failures_leave_nothing"
+  ],
+  "ran": "Ran 2 tests in 582.338s"
+ },
+ "layouts": {
+  "1": {
+   "system_bytes": 1073741824,
+   "data_starts_at_mib": 1225,
+   "data_at_minimum_mib": 682
+  },
+  "2": {
+   "system_bytes": 1610612736,
+   "data_starts_at_mib": 1737,
+   "data_at_minimum_mib": 170
+  },
+  "minimum_medium_bytes": {
+   "512": 2000000000,
+   "4096": "refused: not qualified"
+  }
+ },
+ "images": {
+  "portable": {
+   "iso_sha256": "1486ec54faaa8991aad48e38b0849fbfdc98790f65f3ae8cf6b8a5e7d8586f08",
+   "packages": 485,
+   "added": [],
+   "removed": [],
+   "checks": "55",
+   "target_note_sha256": "6ac3d00108ee175ae9a8403a37495848c03f542fa85f8d3bcfe3cc0a04c911db",
+   "plan": null
+  },
+  "virtio": {
+   "iso_sha256": "8ef705c6c659c7a7e981390352636d160c89115222f83fe74819a90edb8179b9",
+   "packages": 489,
+   "added": [
+    "aios-vulkan",
+    "libdisplay-info",
+    "vulkan-mesa-implicit-layers",
+    "vulkan-virtio"
+   ],
+   "removed": [],
+   "checks": "56",
+   "target_note_sha256": "9376940bf4411a009b120e6cc14df90e8c8950e169b340a40f4da8cd760d1128",
+   "plan": "57afee1528e68d3dbe1bf305eb0f9e41c2e6e316d7e4c1f4269cf4632bf039e6"
+  },
+  "intel": {
+   "iso_sha256": "d44f743cd6c423ffc3861aa4606ce1efb3285296fbf10c740ed4d355aa47a48f",
+   "packages": 489,
+   "added": [
+    "aios-vulkan",
+    "libdisplay-info",
+    "vulkan-intel",
+    "vulkan-mesa-implicit-layers"
+   ],
+   "removed": [],
+   "checks": "56",
+   "target_note_sha256": "7ff29822b340075dcb2d91874b59c2aadedaf62c33897a790fb8e9cc29c1e649",
+   "plan": "6bfe0d44c6b13ff6e68022f2f46b9fc03589e225bbd2637ed93e58f1ae7eab25"
+  },
+  "amd": {
+   "iso_sha256": "47d0d773af69d7bfca11d836282a2dfb446241bedf448ddb7f58139be6afb8c6",
+   "packages": 490,
+   "added": [
+    "aios-vulkan",
+    "libdisplay-info",
+    "linux-firmware-mellanox",
+    "vulkan-mesa-implicit-layers",
+    "vulkan-radeon"
+   ],
+   "removed": [],
+   "checks": "56",
+   "target_note_sha256": "897d267de0eb44d54df25a1d4223bdac5c8b076f30bb5ccc24d7d8d46fa7c967",
+   "plan": "901c673fd553333fb5424175460a6c964c2c2e96442f5909e5261458351d50b8"
+  }
+ },
+ "wheels": {
+  "portable": {
+   "schema": 2,
+   "system_partition_bytes": 1610612736,
+   "payload_bytes": 1015623823,
+   "free_bytes": 555864064,
+   "efi_sha256": "bc97f66e0521555e18183662d153f6ae3e389aab1e9d7fe2a43ea8a069bcdb94",
+   "system_sha256": "d7597198a368c123d0d5f6452843cb80d20425e416f1757698136c0ef56cf695",
+   "manifest_sha256": "8aca964d291b98880bbe514cf9f2ea9af8ac6a8058b45e0b00415640d80ae5c6",
+   "boot": {
+    "PLAN_DIGEST": "none",
+    "IMAGE_PLAN_DIGEST": "none",
+    "PLAN_INTEGRITY": "image-note",
+    "RECONCILE": "PORTABLE"
+   },
+   "desktop": true,
+   "boot_failures": [],
+   "claims_complete": null
+  },
+  "virtio": {
+   "schema": 2,
+   "system_partition_bytes": 1610612736,
+   "payload_bytes": 1016447119,
+   "free_bytes": 555040768,
+   "efi_sha256": "5a405c3702b8b1ed053adfafdb8f9ad2ae87d96819962ee472be1b65c6dfa719",
+   "system_sha256": "cc1b2e063aded86c193362ea847afd868a79a715d5e1066a4c3814b6065f510c",
+   "manifest_sha256": "6c694d1e7fd7975014691125866c444dd3b9d4efc9993de7e40e918583283c94",
+   "boot": {
+    "PLAN_DIGEST": "57afee1528e68d3dbe1bf305eb0f9e41c2e6e316d7e4c1f4269cf4632bf039e6",
+    "IMAGE_PLAN_DIGEST": "57afee1528e68d3dbe1bf305eb0f9e41c2e6e316d7e4c1f4269cf4632bf039e6",
+    "PLAN_INTEGRITY": "image-note",
+    "RECONCILE": "MATCH"
+   },
+   "desktop": true,
+   "boot_failures": [],
+   "claims_complete": false
+  },
+  "intel": {
+   "schema": 2,
+   "system_partition_bytes": 1610612736,
+   "payload_bytes": 1024176271,
+   "free_bytes": 547311616,
+   "efi_sha256": "9875ba6bf904101d3f6974983aa5a04e13d4aae3884d8e6b7d8b0a81503aeeaf",
+   "system_sha256": "7115d056fb026968b487d0863aef8ac5c9cfe0a695784a674212cbec04de6e91",
+   "manifest_sha256": "1f83b7fdf31eb23549cb50cf2593908ae3e8cce8408ecd3341072df8924b575e",
+   "boot": {
+    "PLAN_DIGEST": "6bfe0d44c6b13ff6e68022f2f46b9fc03589e225bbd2637ed93e58f1ae7eab25",
+    "IMAGE_PLAN_DIGEST": "6bfe0d44c6b13ff6e68022f2f46b9fc03589e225bbd2637ed93e58f1ae7eab25",
+    "PLAN_INTEGRITY": "image-note",
+    "RECONCILE": "DIFFERS"
+   },
+   "desktop": true,
+   "boot_failures": [],
+   "claims_complete": true
+  },
+  "amd": {
+   "schema": 2,
+   "system_partition_bytes": 1610612736,
+   "payload_bytes": 1088131215,
+   "free_bytes": 483356672,
+   "efi_sha256": "4c223182ef072656949e17ccc939795aa1c226b9b63cc6a9108eb1159555804f",
+   "system_sha256": "39ed685bd76e1e6eab68294425358ddbef1556833bf8aa14754383f6551a7077",
+   "manifest_sha256": "694f750bdcb2444a5a2d250532814a1d8a94b0f1208955af9bba710191d25e9e",
+   "boot": {
+    "PLAN_DIGEST": "901c673fd553333fb5424175460a6c964c2c2e96442f5909e5261458351d50b8",
+    "IMAGE_PLAN_DIGEST": "901c673fd553333fb5424175460a6c964c2c2e96442f5909e5261458351d50b8",
+    "PLAN_INTEGRITY": "image-note",
+    "RECONCILE": "DIFFERS"
+   },
+   "desktop": true,
+   "boot_failures": [],
+   "claims_complete": true
+  }
+ },
+ "claims_refused": {
+  "VirtIO image, Intel plan": "the package is missing",
+  "portable image, Intel plan": "the packages are missing",
+  "AMD image, a plan for one card of the two": "all packages there, built for another plan"
+ },
+ "planner": {
+  "intel_unchanged": "6bfe0d44c6b13ff6e68022f2f46b9fc03589e225bbd2637ed93e58f1ae7eab25",
+  "without_the_gpu_node": "before: a plan, ac4ee9ded4f7b2d8de6d318ad68020b8427cfbd479b364a894794d3e2c19f0d7; now refused, nothing written"
+ },
+ "topology_receipt": {
+  "in_the_machines": [
+   "EVIDENCE=linux-virtual",
+   "COMPARED=8 agree, 0 differ, 5 not compared",
+   "RESULT=CONSISTENT"
+  ],
+  "physical": "none"
+ },
+ "physical_media_writes": 0,
+ "production_qualified": false,
+ "logs_sha256": {
+  "boot-wheel-amd.log": "9b69badcf0642baafb36fd866ff1e9d03b204f6633d467c656e15d9fafca5467",
+  "boot-wheel-intel.log": "b8d7aabb73c6f8f7f8884b3b6673ee5a3a13c0ddca8e2cccbed6e5d0ed7ac9cc",
+  "boot-wheel-portable.log": "d0fa44651246f7a6964759997cabcb74a0633122307a4515d564d5d722f4482e",
+  "boot-wheel-virtio.log": "bd62fec8e5dcff7e73ba0799c259d64418e5fbcd33fe025d388c575f40560e60",
+  "check-amd.log": "05095d09c8271ac35e2705719bff27ba167505d93d75ba1edee0b47d027351d8",
+  "check-intel.log": "83b5132bd4143337726554913b3a811f742e128d42d19dbb7302c361fbeaf68d",
+  "check-portable.log": "138f0fd9b24b26088b38165e67bc1b9284524cc9a163d8b2080ba894d1d8fbbe",
+  "check-virtio.log": "7985205263a0c4acb2174be13f4485102ed02ad4ea98c3cb8824c418f241b5e5",
+  "ci-ubuntu.log": "43818e98c7836eb35d7f75d8535878d72d8cfb8735fc81455f1b7b87c5921cf7",
+  "cross-image-target-57afee1528e6.log": "15457f3669c5f4938762470f1c045d5432bde278a4fe000111201d68eccefae3",
+  "cross-image.log": "143c5f825ca8d4dcf5e2d6c3209d8901a3c56208df631a5280dca107beb61137",
+  "cross-one-card.log": "03d723e3c1926625f11762286e676d8da25bd8ecbf18c1d8e5291f8dfb748b5b",
+  "desktop-check.log": "05ab4862afd293b6e323182c7f6b6d8fb5e771f0bcc5e2a01140633eaef1435b",
+  "image-amd.log": "c072c68c96573c7ebb6a31d0b9f8ee3c52cfca5458abf04254302faf2c3e10c9",
+  "image-intel.log": "dcbc58d8cb5ed94c1233b931123faa5dd97086fb17ed18c1b3b16886e7addab7",
+  "image-portable.log": "8bd91a31502359415770dd32f69946af43f833d4fd5b8add5c88d53ed249fb06",
+  "image-virtio.log": "70e1ceee5d5d7fd1dcbe9af881a555bdcfea3f5a04982d0e18ca0ef232c66ce7",
+  "loops.log": "6e175d6211e9e17aca20877d020cf80c2bd78168c0751617fe6779ea6e91a024",
+  "old-programs.log": "7ac4a5849547c0c1cf3f6b7c2d53418b81ebad17a7b7eb88ee787353f8861d84",
+  "packages-check.log": "2a51db9ca74567d614c77d79e08220f913b4f643507643d8e70b9e79e26adbcc",
+  "packages.log": "6a83c4b863046d533dd90e840772436688bfa03b577fa1bb872715d0c5ce798e",
+  "pressure-base.log": "5974e56f625c192ddebf523efa3e1124b13ec8c23c4c94dfa9ec3e045f9ec536",
+  "pressure.log": "812b7968cf9dc760a886ddfff905e1481dbfa332a2ca40df2838a87f5c363651",
+  "qemu-portable.log": "e4a26ff9c70aa82137461fb43d48f8f9bba9280a226dea2b64b868517dae87bc",
+  "qemu-virtio.log": "bfaa920bbe7b9b8cd6f83d03b2bde2b796eecdc182796fedd9ae71491dc045f4",
+  "qualify.log": "7f0995003fbff8eb1f20307ec604882f3f63d7a0f915b535a49b9deb4c895218",
+  "wheel-amd.log": "a2df1afb4555ff69a007736dfc64574abedc127f85f7d01ece186e6ceecfd457",
+  "wheel-intel.log": "e56b74042cc38e29740dfa0fe688ca0cb24026dad5139c0df9be1c63e7a716b7",
+  "wheel-portable.log": "4018f170ca96f800721b0d775aa070225ce653370bb4dc3e36a9c4e36c75f0fb",
+  "wheel-virtio.log": "db3243c613ae9cd4d99e3f2decde4f697b2e49edc57fbd925c5f3e343b3128df"
+ }
+}

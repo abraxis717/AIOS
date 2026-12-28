@@ -1,0 +1,122 @@
+{
+ "format": 1,
+ "phase": "AIOS_R10_TOPOLOGY_FIRST",
+ "status": "PARTIAL",
+ "why_partial": "no computer was read: no Intel, AMD or NVIDIA device, no Mac and no stick; the collector for macOS was compiled against stubs and never run; the bundle for the made-up AMD server does not fit its partition",
+ "source_head": "2740fc20a77d115705f75d62e44125b263629498",
+ "source_tree": "a13dd543f322d55ae0e503d915ce387d05145736",
+ "base": "ecb3b4ea3cf9cf7763f4a42e92a9acba9493a0d1",
+ "host": {
+  "what": "virtual machine, Linux x86_64",
+  "processors": 4,
+  "gpus": 0,
+  "pci_functions": 13,
+  "bridges": 0,
+  "compared": "lscpu and a separate walk of /sys: same in 6 of 6"
+ },
+ "tests": {
+  "gcc": "96, 1 skipped",
+  "clang": "96, 1 skipped",
+  "gcc_asan_ubsan": "96, 1 skipped",
+  "gcc_tsan": "96, 1 skipped",
+  "at_source": "d93468f; the package build ran them again at source_head, 97 with 3 skipped",
+  "skipped": "process_contained, and two that need Vulkan in the package build",
+  "valgrind_inventory": "no error, no leak",
+  "deployment": "155",
+  "packages": 50,
+  "images": "55 checks each",
+  "under_load": "while images were built at the same time, live programs were refused capacity and up to 6 tests failed; alone all pass"
+ },
+ "scan": {
+  "nodes": 40,
+  "relations": 26,
+  "facts": 220,
+  "graph_bytes": 37072,
+  "peak_bytes": 413412,
+  "p50_ms": 1.6,
+  "p95_ms": 1.9,
+  "max_ms": 5.0,
+  "scans": 2000,
+  "files_opened_for_writing": 0,
+  "descriptors": "3 before, 3 after",
+  "processes": 0
+ },
+ "images": {
+  "portable": {
+   "sha256": "d9e8346125b0eccd977e9eba029bae3a245bf8b14aa6a21e93d84e8a8d75693d",
+   "bytes": 1181417472,
+   "packages": 485,
+   "added": []
+  },
+  "virtio_plan": {
+   "sha256": "64c36a7409f4f3123f09599fc3d81ba0492bca8f91b184da83d594d2485c02f9",
+   "bytes": 1182498816,
+   "packages": 489,
+   "added": [
+    "vulkan-icd-loader",
+    "vulkan-virtio",
+    "aios-vulkan"
+   ]
+  },
+  "intel_plan": {
+   "sha256": "3aeb29cdc96a635c7b4d75a19dd95cd8f2dadc6759861d20afbde5bf46b1eb14",
+   "bytes": 1190068224,
+   "packages": 489,
+   "added": [
+    "vulkan-icd-loader",
+    "vulkan-intel",
+    "aios-vulkan"
+   ]
+  }
+ },
+ "plans": {
+  "intel_notebook": "6bfe0d44c6b13ff6e68022f2f46b9fc03589e225bbd2637ed93e58f1ae7eab25",
+  "amd_server": "901c673fd553333fb5424175460a6c964c2c2e96442f5909e5261458351d50b8",
+  "virtio_vm": "57afee1528e68d3dbe1bf305eb0f9e41c2e6e316d7e4c1f4269cf4632bf039e6",
+  "this_host": "cc99d514fc5a041c52af9594ff2a1f38dabdd8dc9110bec2349b23847b9fab06"
+ },
+ "boots_in_qemu": {
+  "virtio image with a virtio card": "MATCH",
+  "portable image": "PORTABLE",
+  "bundle for Intel, on a disk image, UEFI": "DIFFERS, as the machine has no Intel GPU"
+ },
+ "bundles": {
+  "intel_plan": "made and verified",
+  "portable": "made and verified, the keys of its manifest as before",
+  "virtio image with the Intel plan": "refused",
+  "amd_plan": "refused: a system of 1088122880 bytes for a partition of 1073741824"
+ },
+ "found_by_booting": [
+  "the unit at the start never ran: systemd opens its output before it makes its directory",
+  "the driver of a virtio GPU was taken for another",
+  "the unit hid the list of kernel modules from itself"
+ ],
+ "main_before": {
+  "linux": "success",
+  "desktop": "failure at the base commit, not looked into here"
+ },
+ "logs_sha256": {
+  "ctest-gcc.log": "8c68ab5d57a96022871c4975b6427d4e8b3678dd483667b96c015b378a1ba608",
+  "ctest-clang.log": "40d9d89ea75070c5bbc8497b48f29c97a64c3bc23a5708ecc892e2869bc60c5b",
+  "ctest-gcc-asan-ubsan.log": "de21ebae208f89943f5f3d480f05bcb3a3280305a2f342872254814ead6f9f96",
+  "ctest-gcc-tsan.log": "5bdef6013245c9c4c6ab40b2bfea7ea081896aae83d84d1e2f0c73b910dfab6c",
+  "valgrind.log": "6b73a2487d36123b8965ec0c822bf0edae295d189536a5eb5db3c534c0ed1d1b",
+  "packages.log": "374f93b90522450869b3b8b561383ff4a7e8bb840ad61e099097ed41c9329290",
+  "packages-check-quiet.log": "4eb0f4bb1c03e85675e8b887ee07e64be623b7cd3e351046d73b17a5e82a5131",
+  "check-intel.log": "153a9d66d85c124814fa5861979448a58a774669908f4246bbe31cb4e5d89cba",
+  "check-portable.log": "c86a37d1e4a676a5da7697c1c38058ff79a225fe6e815b67d5b9bef3c5d09b52",
+  "check-virtio.log": "647bf18aa13fab038a441fcffb37454337c34f1dbe65613d07e520be511253ae",
+  "boot-virtio.log": "a91313e422cab2b9564e4c43cee2d6381210d97147dca4feade5eb1412992eb6",
+  "boot-portable.log": "2a07a759344394ebca539506a63a2d9ba1abd1a4ea1e7ea3522a44659d387895",
+  "boot-wheel.log": "9b099309fe949a6f7c9892e52d8fcb6dfc8f1e398f2f2a0801f6f205b5f906f3",
+  "wheel-intel.log": "0320db83168e2911138d708df6420c1ad370e6e29dcfa971c209a1430b7ad3c1",
+  "wheel-portable.log": "14175f2f14623ec11270e6d35b848f67d587dae43a2416fed2bbcd2599de0853",
+  "wheel-refused.log": "afa6501dbb58ae96cf21dee77d8abcdbf72fefb2a00c8159d132f4f1b023f5d4",
+  "wheel-amd.log": "0ecda99fef95c608b707d258f57cec9556926f89e1df20806f386978fb678f41",
+  "bench.log": "ca30279df274c065f07bcc36ddbaea05f19375e5f128c036eab2cec4f7f7623d",
+  "compare.log": "ea98ae0bb656104327747330c392cf0c062d15e48d252bc80632cbee356d4394",
+  "strace.log": "279148bef7c7bf29f68d665840b4a3968350eeab86d8eb461ba4b780a894de40",
+  "this-host.json": "379abab6144cd2f6c6f2fed13bdf275ed550043bdf757178874c72c4ee16c4cc"
+ },
+ "production_qualified": false
+}

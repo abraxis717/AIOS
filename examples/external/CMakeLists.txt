@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.18)
 project(aios_external_examples LANGUAGES C)
 find_package(AIOS 0.10 REQUIRED)
 find_package(Threads REQUIRED)
-set(names graph revocation service client devices)
+set(names graph revocation service client devices inventory)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   list(APPEND names supervise)         # processes under supervision: aios/process.h
 endif()

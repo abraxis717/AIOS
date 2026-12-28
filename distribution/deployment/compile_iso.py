@@ -11,8 +11,9 @@ import tempfile
 import uuid
 from pathlib import Path
 
-EFI_BYTES = 200 * 1024**2
-SYSTEM_BYTES = 1024 * 1024**2
+from bundle import CURRENT_SCHEMA, LAYOUTS
+
+LAYOUT = LAYOUTS[CURRENT_SCHEMA]        # new bundles have no other
 
 
 def stage(message):
@@ -217,7 +218,17 @@ def bind_entries(efi, system_uuid):
     return len(entries)
 
 
-def compile_iso(iso, output, version, commit, expected):
+def free_bytes(header):
+    """What is left in an ext4 filesystem after its own tables and the files, by dumpe2fs -h."""
+    value = {}
+    for name in ("Free blocks", "Block size", "Reserved block count"):
+        found = re.findall(rf"^{name}:\s+([0-9]+)$", header, re.M)
+        require(len(found) == 1, f"dumpe2fs does not say: {name}")
+        value[name] = int(found[0])
+    return (value["Free blocks"] - value["Reserved block count"]) * value["Block size"]
+
+
+def compile_iso(iso, output, version, commit, expected, target=None):
     require(iso.is_file(), "ISO does not exist")
     require(not output.exists(), "Output already exists")
 
@@ -252,7 +263,7 @@ def compile_iso(iso, output, version, commit, expected):
 
         stage("Constructing FAT32 EFI filesystem")
         efi_image = work / "EFI.img"
-        make_image(efi_image, EFI_BYTES)
+        make_image(efi_image, LAYOUT.efi_bytes)
 
         run("mkfs.fat", "-F", "32", "-n", "AIOS_EFI", efi_image)
 
@@ -262,16 +273,30 @@ def compile_iso(iso, output, version, commit, expected):
         run("fsck.fat", "-n", efi_image)
 
         stage("Constructing ext4 system filesystem")
-        system_image = work / "SYSTEM.img"
-        make_image(system_image, SYSTEM_BYTES)
-
-        run(
-            "mkfs.ext4", "-F", "-m", "0",
-            "-L", "AIOS_SYSTEM",
-            "-U", system_uuid,
-            "-E", "lazy_itable_init=0,lazy_journal_init=0",
-            "-d", system, system_image,
+        payload = sum(p.stat().st_size for p in system.rglob("*") if p.is_file())
+        require(
+            payload < LAYOUT.system_bytes,
+            f"The system of this image does not fit: it has {payload} bytes, "
+            f"the partition {LAYOUT.system_bytes}",
         )
+        system_image = work / "SYSTEM.img"
+        make_image(system_image, LAYOUT.system_bytes)
+
+        try:
+            run(
+                "mkfs.ext4", "-F", "-m", "0",
+                # It holds a few files. The usual table for 65536 takes 16 MiB of the partition.
+                "-N", "1024",
+                "-L", "AIOS_SYSTEM",
+                "-U", system_uuid,
+                "-E", "lazy_itable_init=0,lazy_journal_init=0",
+                "-d", system, system_image,
+            )
+        except subprocess.CalledProcessError as error:
+            raise RuntimeError(
+                f"The system filesystem was not made: the system of this image has {payload} bytes, "
+                f"the partition {LAYOUT.system_bytes} with what the filesystem itself needs"
+            ) from error
 
         run("e2fsck", "-fn", system_image)
 
@@ -294,6 +319,8 @@ def compile_iso(iso, output, version, commit, expected):
 
         require(system_uuid in header, "System UUID mismatch")
 
+        slack = free_bytes(header)
+
         efi_readback = work / "efi-readback"
         efi_readback.mkdir()
 
@@ -305,10 +332,10 @@ def compile_iso(iso, output, version, commit, expected):
         for source in efi.rglob("*"):
             if source.is_file():
                 relative = source.relative_to(efi)
-                target = resolve_fat_path(efi_readback, str(relative))
+                written = resolve_fat_path(efi_readback, str(relative))
 
                 require(
-                    target.is_file() and digest(source) == digest(target),
+                    written.is_file() and digest(source) == digest(written),
                     f"EFI readback mismatch: {relative}",
                 )
 
@@ -323,11 +350,16 @@ def compile_iso(iso, output, version, commit, expected):
             "--output", output,
             "--version", version,
             "--commit", commit,
+            *(("--target", target) if target else ()),
         )
 
         print(f"SYSTEM_UUID={system_uuid}")
         print(f"BOOT_ENTRIES={entry_count}")
         print(f"SQUASHFS_SHA512={squash_hash}")
+        print(f"LAYOUT_SCHEMA={LAYOUT.schema}")
+        print(f"SYSTEM_PARTITION_BYTES={LAYOUT.system_bytes}")
+        print(f"SYSTEM_PAYLOAD_BYTES={payload}")
+        print(f"SYSTEM_FREE_BYTES={slack}")
         print("EFI_FILESYSTEM=PASS")
         print("SYSTEM_FILESYSTEM=PASS")
         print("EFI_READBACK=PASS")
@@ -342,6 +374,7 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--sha256", required=True)
+    parser.add_argument("--target")
     args = parser.parse_args()
 
     compile_iso(
@@ -350,6 +383,7 @@ def main():
         args.version,
         args.commit,
         args.sha256,
+        args.target,
     )
 
 

@@ -1,0 +1,7 @@
+Inventories of three machines that do not exist, reduced to what a build plan reads.
+They are for tests and for showing what a plan changes, and say nothing about hardware.
+
+intel-notebook.plan is what target_plan.py makes of intel-notebook.json for the desktop image. The
+boot check, which is written in C, is tested with it. After a change of the policy:
+
+    distribution/deployment/target_plan.py plan --target-snapshot tests/fixtures/targets/intel-notebook.json --dry-run 2>/dev/null >tests/fixtures/targets/intel-notebook.plan

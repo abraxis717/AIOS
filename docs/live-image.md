@@ -34,7 +34,7 @@ In `$AIOS_OUT_DIR/image`, or `image-core` and `image-extended`:
 |------|---|
 | `aios-VERSION-x86_64.iso` | the image; `aios-core-VERSION-…`, `aios-extended-VERSION-…` |
 | `SHA256SUMS` | of every file here |
-| `build.json` | source commit and state, digests of the profile, tool versions, sizes |
+| `build.json` | source commit and state, digests of the profile, tool versions, sizes, drivers that a target plan may ask for |
 | `packages.txt` | every package: version, size, licenses |
 | `dependencies.txt` | what each package needs |
 | `build.log` | |
@@ -42,6 +42,8 @@ In `$AIOS_OUT_DIR/image`, or `image-core` and `image-extended`:
 An image is built from the last commit. `live_image.sh --worktree` takes the directory
 as it is, and `build.json` says so. Package versions are those of the mirror on that
 day, unless you build from a snapshot.
+
+An image can also have what one machine needs in addition: [target-builds.md](target-builds.md).
 
 ## Build the same again
 

@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from bundle import regular_file, sha256_file
+from target_plan import compare, load_plan
 
 
 def require(condition, message):
@@ -109,3 +110,72 @@ def verify_provenance(directory, expected_commit):
     )
 
     return source
+
+
+def verify_target(directory, plan_file=None):
+    """What a bundle may say about a machine, or None: nothing.
+
+    The image is only read. Without a plan it is what the image says it was built for.
+    With one, the image has to be built with that plan, and to prove that it has all that it
+    asks for. Whether the packages of any other image would do is what target_plan.py compare says.
+    """
+    built = json.loads(
+        (Path(directory) / "build.json").read_text()
+    ).get("target")
+
+    if plan_file is None and built is None:
+        return None
+
+    if plan_file is None:
+        require(
+            isinstance(built, dict),
+            "Invalid target provenance",
+        )
+        plan = dict(built, digest=built.get("plan_digest"))
+    else:
+        plan = load_plan(plan_file)
+
+        if plan["mode"] == "portable":
+            require(
+                built is None,
+                "The image was built for a target, "
+                "and the plan is the portable one",
+            )
+            return None
+
+        status, reasons = compare(plan, directory)
+
+        require(
+            status != "incompatible",
+            "The image lacks what the target needs; "
+            "build one with this plan: " + ", ".join(reasons),
+        )
+        require(
+            status == "compatible",
+            "The image does not prove that it has what the target needs; "
+            "build one with this plan: " + ", ".join(reasons),
+        )
+        # At the start the system is compared with the plan that is in the image. A claim for
+        # another one would never be looked at, and could seem to be confirmed by the wrong plan.
+        inside = built.get("plan_digest") if isinstance(built, dict) else None
+        require(
+            inside == plan["digest"],
+            "The image has the packages of this plan, but it was built "
+            + (f"for plan {inside}" if inside else "for no particular machine")
+            + f", and that is what it is held against at the start. "
+            f"The plan asked for is {plan['digest']}. Build an image with it: "
+            "make live-image PLAN=FILE; or make the bundle without "
+            "--target-plan, which then claims nothing more than the image does",
+        )
+
+    return {
+        "schema": plan["schema"],
+        "version": plan["version"],
+        "plan_digest": plan["digest"],
+        "policy_sha256": plan["policy_sha256"],
+        "image": "built-for-plan",
+        "packages": sorted(plan["packages"] + plan["own_packages"]),
+        "modules": plan["modules"],
+        "unknown": plan["unknown"],
+        "complete": not plan["unknown"],
+    }

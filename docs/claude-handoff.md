@@ -59,6 +59,32 @@ Open: containment has run in virtual machines only, and CI skips it; only Linux 
 Next: `process_contained` on a computer with systemd, then the first live run of
 [elpis-compatibility.md](elpis-compatibility.md#before-a-first-live-run), if both owners want it.
 
+## R10 in brief
+
+| | |
+|---|---|
+| Graph | `aios/inventory.h`; `src/platform/common/inventory*.c`: store, answers of i915 and xe, assessment, text. No header of a system in there |
+| Read by | `src/platform/linux/linux_{inventory,graphics,drm}.c`; `src/platform/darwin/darwin_graph.c` (tested) and `darwin_inventory.c` (compiled against stubs, never run on a Mac) |
+| Plan | `distribution/deployment/target_plan.py` and `distribution/arch/archiso/target/policy.json`; acts in `image_build.sh`, where `packages.x86_64` is made |
+| Start | `aios-inventory.service`, `aiosctl reconcile` |
+| Never | a unit inside a GPU as a target because it has a name; a zero for unknown; the builder for the target; a package name from anywhere but the policy; a plan taken at its word; the card node opened by a scan |
+
+Boot the image after any change of the unit: three faults of it showed only there. The live suites fail while an image is built beside them.
+
+Open: no Intel, AMD or NVIDIA device and no Mac has been read; every answer of a driver in the tests is made up or
+random. First on hardware: `aios-topology` (docs/inventory.md, "A receipt from a computer"), on Linux once more as root for
+the numbers in debugfs, then on the Mac in macOS. Its receipt is what to send back.
+
+R10R corrected what R10 claimed too easily. Keep it so:
+
+| | |
+|---|---|
+| Planner | a snapshot is held against itself (`Snapshot.survey`); a graphics function without a described device is an error or an unknown, never "no GPU" |
+| Start | `tools/aiosctl_reconcile.c`: MATCH needs a stable, whole scan and an intact plan; DIFFERS needs something seen; everything else is UNKNOWN. PORTABLE only if the image's own note says so |
+| Bundle | a claim about plan B needs an image built with plan B: the start reads the plan that is inside |
+| Layout | `LAYOUTS` in `bundle.py`, by manifest schema. A new size is a new schema; never edit an old row, never take a size from a manifest |
+| Memcheck | it runs one thread at a time and the mutexes are not fair: a test thread that calls without a pause starves the others. `sched_yield` outside of every lock |
+
 ## SEND BACK
 
 Return a compact terminal receipt with `PHASE`, `SOURCE_HEAD`, `STATUS`, `PLATFORMS`, `BUILD_EXIT`, `TEST_COUNTS`, `ARM_RESULT`, `SHAS`, `BLOCKERS`, `PRODUCTION_QUALIFIED=false` unless comprehensively demonstrated, and `NEXT`. Retain verbose logs and archives locally; no user-upload requirement. No invented PASS or parity claims.

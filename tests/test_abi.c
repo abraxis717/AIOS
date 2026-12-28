@@ -11,6 +11,7 @@
 #include "aios/fms.h"
 #include "aios/host.h"
 #include "aios/instance.h"
+#include "aios/inventory.h"
 #include "aios/ledger.h"
 #include "aios/memory.h"
 #include "aios/pool.h"
@@ -97,6 +98,9 @@ SIZE(aios_topology_config,24);SIZE(aios_topology_info,120);AT(aios_topology_info
 AT(aios_topology_info,quota_cores,104);SIZE(aios_processor,24);SIZE(aios_topology_node,32);
 SIZE(aios_processor_class,28);SIZE(aios_placement_config,16);SIZE(aios_placement_info,32);
 SIZE(aios_setup,232);AT(aios_setup,profile,8);AT(aios_setup,tuning,176);AT(aios_setup,placement,216);
+SIZE(aios_inventory_limits,40);SIZE(aios_inventory_config,64);AT(aios_inventory_config,after,48);SIZE(aios_inventory_info,80);
+AT(aios_inventory_info,fingerprint,72);SIZE(aios_unit,64);AT(aios_unit,key,32);SIZE(aios_relation,16);SIZE(aios_fact,56);AT(aios_fact,state,48);
+SIZE(aios_graphics_candidate,32);AT(aios_graphics_candidate,reason,24);SIZE(aios_graphics_choice,40);
 SIZE(aios_link_io,24);SIZE(aios_link_config,16);SIZE(aios_link_status,72);AT(aios_link_status,sent,16);
 SIZE(aios_workload,16);SIZE(aios_workloads_config,24);SIZE(aios_workload_spec,136);AT(aios_workload_spec,link,40);
 AT(aios_workload_spec,ready_line,112);SIZE(aios_workload_adapter,64);AT(aios_workload_adapter,clear,56);

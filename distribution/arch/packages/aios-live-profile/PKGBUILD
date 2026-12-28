@@ -26,7 +26,7 @@ files() {   # PATH...: these of files/, with the rights that they need
 package_aios-live-profile() {
     pkgdesc='Persistence and protection of the host for the AIOS live system'
     depends=("aios-tools>=$pkgver" bash systemd util-linux)
-    files usr/lib/systemd/system-generators/aios-live-generator usr/lib/systemd/system/aios-{efivars-readonly,persist}.service
+    files usr/lib/systemd/system-generators/aios-live-generator usr/lib/systemd/system/aios-{efivars-readonly,inventory,persist}.service
 }
 package_aios-live-desktop() {
     pkgdesc='The desktop of the AIOS live system, started by itself'

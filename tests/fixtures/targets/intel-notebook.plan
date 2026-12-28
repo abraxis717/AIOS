@@ -1,0 +1,50 @@
+{
+  "devices": [
+    {
+      "count": 1,
+      "device": "0x8a5a",
+      "kind": "gpu",
+      "modules": [
+        "i915",
+        "xe"
+      ],
+      "vendor": "0x8086"
+    }
+  ],
+  "digest": "6bfe0d44c6b13ff6e68022f2f46b9fc03589e225bbd2637ed93e58f1ae7eab25",
+  "evidence": {
+    "addresses": {
+      "gpu-0x8086-0x8a5a": [
+        "0000:00:02.0"
+      ]
+    },
+    "collected": "imported",
+    "recorded": false,
+    "system": "linux",
+    "virtual": false
+  },
+  "groups": [
+    "intel-graphics"
+  ],
+  "mode": "target",
+  "modules": [
+    "i915",
+    "xe"
+  ],
+  "own_packages": [
+    "aios-vulkan"
+  ],
+  "packages": [
+    "vulkan-icd-loader",
+    "vulkan-intel"
+  ],
+  "policy_sha256": "264ba78536954d0d312a1f8c886d2c8b6b5878dc9e3fb41f855c867ae9c1d66d",
+  "profile": "desktop",
+  "schema": "aios-target-plan",
+  "target": {
+    "architecture": "x86_64",
+    "os": "linux"
+  },
+  "unknown": [],
+  "version": 1
+}

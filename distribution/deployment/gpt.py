@@ -108,8 +108,8 @@ def header(
     return bytes(value)
 
 
-def serialize(capacity):
-    parts = geometry(capacity)
+def serialize(capacity, schema):
+    parts = geometry(capacity, schema)
 
     sectors = capacity // SECTOR
     last_lba = sectors - 1
@@ -167,7 +167,7 @@ def serialize(capacity):
     ]
 
 
-def write_fixture(fd, capacity):
+def write_fixture(fd, capacity, schema):
     """File-backed qualification only.
 
     Physical devices remain deliberately refused.
@@ -185,7 +185,7 @@ def write_fixture(fd, capacity):
         "Fixture capacity mismatch",
     )
 
-    regions = serialize(capacity)
+    regions = serialize(capacity, schema)
 
     for offset, data in regions:
         require(

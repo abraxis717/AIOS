@@ -37,19 +37,34 @@ recorded in the release metadata.
 The usb target currently provides interactive planning,
 not physical deployment.
 
+With a target plan ([target-builds.md](target-builds.md)) `make usb-wheel PLAN=plan.json` refuses an image that does not
+prove what the plan asks for, and the manifest names the plan. Without one a bundle is portable, as before.
+
 ## Bundle layout
 
-- EFI.img: 200 MiB FAT32 boot partition.
-- SYSTEM.img: 1024 MiB ext4 live-system partition.
-- manifest.json: payload sizes, hashes and source identity.
-- SHA256SUMS: independent artifact checksums.
+`manifest.json` has a schema number, and the number alone says how large the partitions are. The table is
+`LAYOUTS` in `distribution/deployment/bundle.py`; sizes in a manifest are compared with it and never used.
 
-Remaining target capacity is allocated to an ext4
-persistence partition labelled AIOS_PERSIST.
+| schema | EFI.img (FAT32) | SYSTEM.img (ext4) | persistence starts at | minimum medium | persistence on it |
+|---|---|---|---|---|---|
+| 1, bundles up to R10 | 200 MiB | 1024 MiB | 1225 MiB | 2,000,000,000 bytes | 682 MiB |
+| 2, what is built now | 200 MiB | 1536 MiB | 1737 MiB | 2,000,000,000 bytes | 170 MiB |
 
-The 2 GB minimum capacity applies to the currently
-qualified reference bundle. Updated release images
-must be checked against the fixed partition capacities.
+- A bundle of schema 1 is verified and deployed as it is, with its own geometry. Nothing converts one or
+  enlarges a partition; build the wheel again for the larger one.
+- `SHA256SUMS` has the checksums of both images and the manifest and must agree with them.
+- What remains becomes an ext4 partition labelled `AIOS_PERSIST`, in whole MiB, in front of the second
+  partition table (33 sectors). With schema 2 it is 512 MiB smaller on every medium.
+- Partitions start at whole MiB. Media with 512-byte sectors are supported; others, 4096 among them, are
+  refused, because the EFI filesystem and the partition table are written for 512.
+
+What the image needs of `SYSTEM.img` is its compressed payload and the metadata of ext4, not the size of the
+ISO. The build refuses a payload that is larger than the partition, and prints `SYSTEM_PAYLOAD_BYTES` and
+`SYSTEM_FREE_BYTES`, which is what the finished filesystem has left. The version of the release, of target plans
+and of inventories have nothing to do with the schema.
+
+The transaction is tested on loop devices with the real sizes (`test_loop_transaction.py`; needs root, a kernel
+that knows GPT, and a directory for the files in `AIOS_LOOP_FIXTURES`).
 
 ## Qualification boundaries
 

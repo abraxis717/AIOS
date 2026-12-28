@@ -43,11 +43,22 @@ expect(0 "Profile workstation\n.*Lanes +8.*Lanes run +where the system puts them
 file(WRITE "${WORK}/placed.json" "{\"name\": \"placed\", \"cpu\": {\"placement\": \"processors\", \"reserved_processors\": 1}}\n")
 expect(0 "Lanes run +on all allowed processors, but 1" config show "${WORK}/placed.json")
 expect(0 "Logical processors +[0-9]+ online of [0-9]+, [0-9]+ for this process\n +Cores .*Memory node.*Processor time" processors)
+# The machine, as text and as the format for programs; a machine that is not there.
+expect(0 "^Machine\n.*Processors\n.*PCI\n.*This snapshot: [0-9]+ nodes" inventory)
+expect(0 "^{\"schema\":\"aios-inventory\",\"version\":1,.*\"recorded\":false.*}\n$" inventory --json)
+expect(0 "from a recording.*Logical, online +unknown" inventory --summary --root "${WORK}")
+expect(2 "usage:" inventory --yaml)
+expect(1 "nothing here says whether.*RECONCILE=UNKNOWN\nCHANGES=NONE" reconcile --read-only --root "${WORK}")
+expect(2 "usage:" reconcile --write)
+file(WRITE "${WORK}/plan.json" "{\"schema\": \"aios-target-plan\", \"version\": 2, \"mode\": \"target\"}")
+expect(1 "of a version that this program.*RECONCILE=UNKNOWN" reconcile --plan "${WORK}/plan.json")
+expect(1 "RECONCILE=UNKNOWN" reconcile --plan "${WORK}/none.json")
 expect(1 "no profile \"none\"" config show none)
 expect(0 "Instance \"demo\" in this process.*closed cleanly" demo --profile live --seconds 0.3)
-# An instance in another process, seen from here.
+# An instance in another process, seen from here. It lives until it was seen: on a busy host the
+# profile is granted nothing for a while, and rightly refuses connections (docs/qualification.md).
 execute_process(
-  COMMAND sh -c "\"$1\" demo --profile live --seconds 4 >\"$4/demo.log\" & \"$2\" \"-DCTL=$1\" -P \"$3\"; seen=$?; wait $! && exit $seen"
+  COMMAND sh -c "\"$1\" demo --profile live --seconds 60 >\"$4/demo.log\" & \"$2\" \"-DCTL=$1\" -P \"$3\"; seen=$?; kill -INT $!; wait $! && exit $seen"
     sh "${CTL}" "${CMAKE_COMMAND}" "${CMAKE_CURRENT_LIST_DIR}/aiosctl_watch.cmake" "${WORK}"
   RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if(NOT rc EQUAL 0)

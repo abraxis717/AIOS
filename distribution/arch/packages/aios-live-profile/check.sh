@@ -16,7 +16,7 @@ run "quiet"
 [ "$(readlink "$t/run/early/default.target")" = /usr/lib/systemd/system/graphical.target ] || no target
 [ -L "$t/run/normal/graphical.target.wants/aios-desktop@tty1.service" ] || no desktop
 [ -L "$t/run/normal/sysinit.target.wants/aios-efivars-readonly.service" ] || no "EFI variables"
-[ ! -e "$t/run/normal/multi-user.target.wants" ] || no "persistence without being asked"; ok "default: desktop, protected variables, no persistence"
+[ "$(ls "$t/run/normal/multi-user.target.wants")" = aios-inventory.service ] || no "persistence without being asked"; ok "default: desktop, protected variables, no persistence"
 run "aios.mode=console"
 [ "$(readlink "$t/run/early/default.target")" = /usr/lib/systemd/system/multi-user.target ] || no target
 [ ! -e "$t/run/normal/graphical.target.wants" ] || no "desktop in console mode"
@@ -31,9 +31,14 @@ run "aios.mode=safe aios.persist=on"
 [ -L "$t/run/normal/multi-user.target.wants/aios-persist.service" ] || no persistence; ok "persistence only when asked for"
 run "aios.mode=/etc/passwd aios.persist=yes aios.mode"
 [ "$(readlink "$t/run/early/default.target")" = /usr/lib/systemd/system/graphical.target ] || no "unknown mode"
-[ ! -e "$t/run/normal/multi-user.target.wants" ] || no "unknown persistence word"; ok "unknown words are ignored"
+[ ! -e "$t/run/normal/multi-user.target.wants/aios-persist.service" ] || no "unknown persistence word"; ok "unknown words are ignored"
 for u in "$files"/usr/lib/systemd/system/*.service; do
     grep -q '^ExecStart=' "$u" || no "$u"
     ! grep -E '^WantedBy=|^Alias=' "$u" || no "$u could be enabled by a preset"
 done; ok "no unit enables itself"
+u=$files/usr/lib/systemd/system/aios-inventory.service
+grep -qx 'DefaultDependencies=no' "$u" && ! grep -E '^(Before|RequiredBy)=.*(multi-user|graphical|sysinit|basic)\.target' "$u" || no "starting waits for the inventory"
+grep -qx 'StandardOutput=truncate:/run/[^/]*' "$u" && ! grep -E '^(StateDirectory|CacheDirectory|LogsDirectory|ReadWritePaths)=' "$u" || no "the inventory is stored, or its file is in a directory that is not there yet"
+grep -qx 'CapabilityBoundingSet=' "$u" && ! grep -q '^ProtectKernelModules=' "$u" || no "the inventory may load modules, or can not read which there are"
+grep -q '^RuntimeMaxSec=' "$u" || no "the inventory has no end"; ok "the comparison with the target delays nothing, ends, and stays in memory"
 echo "SUITE=live_profile ASSERTIONS=$n RESULT=PASS"

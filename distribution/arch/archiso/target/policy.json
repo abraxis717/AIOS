@@ -1,0 +1,80 @@
+{
+  "schema": "aios-target-policy",
+  "version": 1,
+  "about": "What an image may get in addition to its portable package lists, and for which devices. A plan names a group of this file and nothing else. Nothing is ever taken away. Free drivers only.",
+  "architectures": ["x86_64"],
+  "groups": {
+    "intel-graphics": {
+      "why": "Vulkan for programs, and the runtime's adapter that uses it. The kernel driver, its firmware and OpenGL are in every graphical image.",
+      "match": {"kind": "gpu", "vendor": "0x8086"},
+      "packages": ["vulkan-icd-loader", "vulkan-intel"],
+      "own_packages": ["aios-vulkan"],
+      "modules": ["i915", "xe"],
+      "profiles": ["desktop", "extended"]
+    },
+    "amd-graphics": {
+      "why": "As for Intel.",
+      "match": {"kind": "gpu", "vendor": "0x1002"},
+      "packages": ["vulkan-icd-loader", "vulkan-radeon"],
+      "own_packages": ["aios-vulkan"],
+      "modules": ["amdgpu", "radeon"],
+      "profiles": ["desktop", "extended"]
+    },
+    "nvidia-graphics": {
+      "why": "As for Intel, with the free driver. CUDA needs NVIDIA's own and is not offered.",
+      "match": {"kind": "gpu", "vendor": "0x10de"},
+      "packages": ["vulkan-icd-loader", "vulkan-nouveau"],
+      "own_packages": ["aios-vulkan"],
+      "modules": ["nouveau"],
+      "profiles": ["desktop", "extended"]
+    },
+    "virtio-graphics": {
+      "why": "A virtual machine whose host offers Vulkan.",
+      "match": {"kind": "gpu", "vendor": "0x1af4"},
+      "packages": ["vulkan-icd-loader", "vulkan-virtio"],
+      "own_packages": ["aios-vulkan"],
+      "modules": ["virtio_gpu"],
+      "profiles": ["desktop", "extended"]
+    },
+    "intel-npu": {
+      "why": "The kernel driver is in every image; it only has to be there.",
+      "match": {"kind": "accelerator", "vendor": "0x8086"},
+      "packages": [],
+      "own_packages": [],
+      "modules": ["intel_vpu"],
+      "profiles": ["core", "desktop", "extended"]
+    },
+    "mellanox-network": {
+      "why": "Firmware that only the extended image has.",
+      "match": {"kind": "network", "vendor": "0x15b3"},
+      "packages": ["linux-firmware-mellanox"],
+      "own_packages": [],
+      "modules": ["mlx4_core", "mlx5_core"],
+      "profiles": ["core", "desktop", "extended"]
+    },
+    "qlogic-network": {
+      "why": "Firmware that only the extended image has.",
+      "match": {"kind": "network", "vendor": "0x1077"},
+      "packages": ["linux-firmware-qlogic"],
+      "own_packages": [],
+      "modules": ["qed", "qla2xxx"],
+      "profiles": ["core", "desktop", "extended"]
+    },
+    "netronome-network": {
+      "why": "Firmware that only the extended image has.",
+      "match": {"kind": "network", "vendor": "0x19ee"},
+      "packages": ["linux-firmware-nfp"],
+      "own_packages": [],
+      "modules": ["nfp"],
+      "profiles": ["core", "desktop", "extended"]
+    },
+    "cavium-network": {
+      "why": "Firmware that only the extended image has.",
+      "match": {"kind": "network", "vendor": "0x177d"},
+      "packages": ["linux-firmware-liquidio"],
+      "own_packages": [],
+      "modules": ["liquidio"],
+      "profiles": ["core", "desktop", "extended"]
+    }
+  }
+}
