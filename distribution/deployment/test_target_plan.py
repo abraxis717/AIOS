@@ -182,17 +182,127 @@ class TargetPlanTests(unittest.TestCase):
         bad["relations"] = [{"kind": "shares", "from": 0, "to": 99}]
         self.refused(bad, "nowhere")
 
+    # --- an inventory held against itself
+
+    FIXTURES = HERE.parents[1] / "tests/fixtures/targets"
+
+    def without(self, inventory, number):
+        """The same without one node that has nothing below it; the others close the gap."""
+        cut = copy.deepcopy(inventory)
+        cut["nodes"] = [n for n in cut["nodes"] if n["id"] != number]
+        for i, node in enumerate(cut["nodes"]):
+            self.assertNotEqual(node.get("in"), number)
+            node["id"] = i
+            if node.get("in", 0) > number:
+                node["in"] -= 1
+        return cut
+
+    def test_a_graphics_device_that_was_left_out_is_not_absent(self):
+        whole = json.loads((self.FIXTURES / "intel-notebook.json").read_text())
+        plan = self.plan(whole)
+        self.assertEqual((plan["groups"], plan["unknown"]), (["intel-graphics"], []))
+        self.assertEqual(plan["digest"], "6bfe0d44c6b13ff6e68022f2f46b9fc03589e225bbd2637ed93e58f1ae7eab25")
+        cut = self.without(whole, 3)
+        self.assertEqual([n["kind"] for n in cut["nodes"]], ["machine", "pci-root", "pci-function", "pci-function"])
+        self.refused(cut, "is on the bus and is not described")
+        source, out = self.root / "cut.json", self.root / "plan.json"
+        source.write_text(json.dumps(cut))
+        for more in (["--output", out], ["--dry-run"]):
+            r = self.run_it("plan", "--target-snapshot", source, *more)
+            self.assertEqual((r.returncode, r.stdout, out.exists()), (1, "", False))
+        # Another system may list the device on the bus and describe it nowhere: said, and no plan is complete.
+        cut["nodes"][0]["facts"]["os.name"]["value"] = "darwin"
+        plan = self.plan(cut)
+        self.assertEqual((plan["groups"], plan["unknown"]), (["intel-graphics"], ["device-undescribed", "source-not-linux"]))
+
+    def test_counts_and_nodes_agree(self):
+        good = machine([INTEL, CARD])
+        for count in (0, 1, 3, 1 << 40):
+            for system in ("linux", "darwin"):
+                bad = machine([INTEL, CARD], system=system)
+                bad["nodes"][0]["facts"]["pci.functions"] = fact(count)
+                self.refused(bad, "counts [0-9]+ PCI functions and lists 2")
+        self.refused(self.without(good, 4), "counts 2 PCI functions and lists 1")
+        for count, right in ((1, True), (0, False), (2, False)):
+            some = copy.deepcopy(good)
+            some["nodes"][0]["facts"]["graphics.gpus"] = fact(count)
+            if right:
+                self.assertEqual(self.plan(some)["digest"], self.plan(good)["digest"])
+            else:
+                self.refused(some, "graphics processors and lists 1")
+        denied = copy.deepcopy(good)
+        denied["nodes"][0]["facts"]["pci.functions"] = dict(state="denied", source="bus/pci/devices", scope="boot", reason="no")
+        self.refused(denied, "does not list PCI")
+
+    def test_devices_are_where_they_can_be(self):
+        good = machine([INTEL, ("bridge", 0x8086, 1, None)])
+        for change, words in (
+            (lambda n: n[3].update(key="0000:09:00.0"), "another address"),
+            (lambda n: n[3].update({"in": 0}), "on nothing that could carry it"),
+            (lambda n: n[3].update({"in": 1}), "on nothing that could carry it"),
+            (lambda n: n[3].update(kind="accelerator"), "something else"),
+            (lambda n: n[4].update({"in": 3}), "not a bus"),
+            (lambda n: n[4].update({"in": 2, "key": n[2]["key"]}), "two PCI functions have one address"),
+            (lambda n: n[4].update(key="02.0"), "no address"),
+            (lambda n: n.append({"id": 5, "in": 2, "kind": "accelerator", "key": n[2]["key"], "facts": {}}), "described twice"),
+            (lambda n: n.append({"id": 5, "in": 4, "kind": "connector", "key": "DP-1", "facts": {}}), "belongs to no device"),
+        ):
+            bad = copy.deepcopy(good)
+            change(bad["nodes"])
+            self.refused(bad, words)
+        bad = copy.deepcopy(good)
+        bad["relations"] = [{"kind": "function", "from": 2, "to": 3}]
+        self.refused(bad, "a part of a PCI device is none")
+
+    def test_machines_that_only_look_odd(self):
+        # Without graphics, and without PCI.
+        for headless in (machine([CARD, ("bridge", 0x8086, 1, None)]), machine([])):
+            self.assertEqual((self.plan(headless)["unknown"], headless["nodes"][0]["facts"].get("graphics.gpus")), ([], None))
+        # One board with a display controller, its sound, and a second controller; two entries of one device.
+        board = machine([("gpu", 0x1002, 0x73DF, "amdgpu", "0000:03:00.0"), ("bridge", 0x1002, 0xAB28, None, "0000:03:00.1"),
+                         ("gpu", 0x1002, 0x73DF, "amdgpu", "0000:03:00.2"), AMD])
+        board["nodes"][4]["facts"]["pci.class"] = fact(0x040300)
+        board["nodes"] += [{"id": 9 + i, "in": 3, "kind": "endpoint", "key": k, "facts": {}} for i, k in enumerate(("card0", "renderD128"))]
+        board["relations"] = [{"kind": "function", "from": 4, "to": 2}, {"kind": "virtual", "from": 5, "to": 2}]
+        plan = self.plan(board)
+        self.assertEqual(([d["count"] for d in plan["devices"]], plan["unknown"]), ([3], []))
+        # A display controller of the 3D kind, and a picture of the firmware on a device whose driver is missing.
+        other = machine([("gpu", 0x8086, 0x8A5A, "xe")])
+        other["nodes"][2]["facts"]["pci.class"] = fact(0x030200)
+        self.assertEqual(self.plan(other)["groups"], ["intel-graphics"])
+        other["nodes"][3]["facts"].update({"gpu.nature": fact("firmware-framebuffer"), "gpu.driver": fact("simple-framebuffer")})
+        plan = self.plan(other)
+        self.assertEqual((plan["groups"], plan["unknown"]), (["intel-graphics"], ["driver-other"]))
+
+    def test_evidence_that_is_missing_is_named(self):
+        silent = machine([("bridge", 0x8086, 1, None)])
+        silent["nodes"][2]["facts"]["pci.class"] = dict(state="denied", source="class", scope="hardware", reason="no")
+        self.assertEqual(self.plan(silent)["unknown"], ["function-unclassified"])
+        silent["nodes"][2]["facts"]["pci.class"] = fact(1 << 24)
+        self.assertEqual(self.plan(silent)["unknown"], ["function-unclassified"])
+        card = machine([CARD])
+        del card["nodes"][2]["facts"]["pci.vendor"]
+        self.assertEqual(self.plan(card)["unknown"], ["network-unidentified"])
+        for state, unknown in (("denied", ["graphics-unreadable"]), ("unavailable", [])):     # no list at all: no driver has registered
+            some = machine([INTEL])
+            some["nodes"][0]["facts"]["graphics.drm"] = dict(state=state, source="class/drm", scope="boot", reason="no")
+            self.assertEqual(self.plan(some)["unknown"], unknown)
+
     def test_text_of_an_inventory_gets_nowhere(self):
         evil = machine([("gpu", 0x8086, 0x8A5A, "$(touch /tmp/x)", "../../etc/passwd")])
+        with self.assertRaises(tp.PlanError) as refusal:
+            self.plan(evil)
+        self.assertNotIn("passwd", str(refusal.exception))
+        evil["nodes"][0]["facts"]["os.name"]["value"] = "darwin"        # which has names that are no addresses
         evil["nodes"][0]["facts"]["cpu.model"] = fact("evil-package")
         evil["nodes"][2]["facts"]["packages"] = fact("evil-package")
         text = json.dumps(self.plan(evil))
         for word in ("touch", "passwd", "evil"):
             self.assertNotIn(word, text)
         evil["nodes"][2]["facts"]["pci.vendor"]["value"] = "0x8086 evil"
-        self.assertEqual(self.plan(evil)["unknown"], ["device-unidentified"])
+        self.assertEqual(self.plan(evil)["unknown"], ["device-unidentified", "source-not-linux"])
         evil["nodes"][2]["facts"]["pci.vendor"]["value"] = -1
-        self.assertEqual(self.plan(evil)["unknown"], ["device-unidentified"])
+        self.assertEqual(self.plan(evil)["unknown"], ["device-unidentified", "source-not-linux"])
 
     def test_edited_plans_are_refused(self):
         good = self.plan(machine([INTEL]))

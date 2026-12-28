@@ -34,6 +34,25 @@ virtual machine on a Mac (Lima) `--target-host` is the virtual machine, and the 
 (`source-virtual`); for the Mac, take its own inventory there and import it. macOS shows which devices there
 are; that Linux drives them it can not show (`source-not-linux`).
 
+An inventory is also held against itself, so that a device it does not describe is not taken for a device
+that is not there. It is refused if it counts other numbers of PCI functions or graphics processors than it lists;
+if a display controller or an accelerator is on the bus of a Linux system and nothing describes it; if a device is
+described twice, has another address than its function, or is on nothing that could carry it. What the
+system would not say is no contradiction: the plan is made and names it, and is then not complete.
+
+| `unknown` | |
+|---|---|
+| `device-undescribed` | the bus has the device, the system said nothing more about it (macOS) |
+| `function-unclassified` | a PCI function without a class: it could be any device |
+| `device-unidentified`, `network-unidentified` | no vendor and device numbers |
+| `device-unmatched` | the policy has no group for it |
+| `driver-unbound`, `driver-other` | no driver was bound to it, or another one, such as the firmware's picture |
+| `graphics-unreadable`, `processors-cut` | the system refused the list, or it was too long |
+| `source-not-linux`, `source-virtual`, `source-recorded` | who looked |
+
+A machine without graphics, several equal cards, several functions on one board and a picture of the firmware are all
+in order. That a machine has *no* such device is believed only of an inventory that is whole and agrees with itself.
+
 ## What decides
 
 [`policy.json`](../distribution/arch/archiso/target/policy.json) is the only place with names of packages and modules. A

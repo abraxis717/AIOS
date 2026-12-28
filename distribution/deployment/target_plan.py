@@ -49,6 +49,10 @@ UNKNOWN = {     # all that a plan can say about what is not known
     "device-unmatched": "a graphics or accelerator device is not in the policy; it has generic support only",
     "device-unidentified": "a graphics or accelerator device has no PCI numbers",
     "processors-cut": "not all processors could be read",
+    "device-undescribed": "a device of a graphics or accelerator class was listed on the bus, and the system said nothing more about it",
+    "function-unclassified": "a PCI function did not say what class of device it is",
+    "network-unidentified": "a network controller has no PCI numbers, so whether it needs firmware is not known",
+    "graphics-unreadable": "the system's list of graphics devices could not be read; one that is on no bus may be missing",
 }
 
 
@@ -160,7 +164,7 @@ class Snapshot:
         for r in relations:
             require(isinstance(r, dict) and isinstance(r.get("kind"), str)
                     and all(type(r.get(k)) is int and 0 <= r[k] < len(nodes) for k in ("from", "to")), "inventory: a relation to nowhere")
-        self.nodes, self.cut, self.changing, self.recorded = nodes, set(cut), top["changing"], top["recorded"]
+        self.nodes, self.relations, self.cut, self.changing, self.recorded = nodes, relations, set(cut), top["changing"], top["recorded"]
 
     def get(self, node, name, kind=None):
         fact = node["facts"].get(name)
@@ -173,6 +177,70 @@ class Snapshot:
         if function["kind"] != "pci-function" or None in (vendor, device) or not 0 <= max(vendor, device) <= 0xFFFF or min(vendor, device) < 0:
             return None
         return f"0x{vendor:04x}", f"0x{device:04x}"
+
+    def role(self, function):
+        """What the class of a PCI function says it is for: "gpu", "accelerator", "network", "" for
+        anything else, None if it does not say. The collectors go by the same classes."""
+        number = self.get(function, "pci.class", int)
+        if number is None or not 0 <= number <= 0xFFFFFF:
+            return None
+        if number >> 16 == 0x03:
+            return "gpu"
+        if number >> 16 == 0x12 or number >> 8 == 0x0B40:
+            return "accelerator"
+        return "network" if number >> 16 == 0x02 or number >> 8 == 0x0C04 else ""
+
+    def survey(self, system):
+        """Holds the inventory against itself, so that a part that is missing is not taken for a
+        device that is not there. Raises if it contradicts itself. Returns the graphics and
+        accelerator devices as (kind, node of the bus, its own node or None), and what is unknown."""
+        nodes, functions, units, unknown = self.nodes, [], {}, set()
+        above = lambda node: nodes[node["in"]] if node["id"] else {"kind": None}
+        for node in nodes:
+            kind, up = node["kind"], above(node)
+            if kind == "pci-function":
+                require(up["kind"] in ("machine", "pci-root", "pci-function"), "the inventory contradicts itself: a PCI function is inside something that is not a bus")
+                functions.append(node)
+            elif kind in ("gpu", "accelerator"):
+                require(up["kind"] in ("pci-function", "platform-device"), "the inventory contradicts itself: a graphics or accelerator device is on nothing that could carry it")
+                require(node["in"] not in units, "the inventory contradicts itself: one device is described twice")
+                require(up["kind"] != "pci-function" or node["key"] == up["key"], "the inventory contradicts itself: a device has another address than the function that it is")
+                units[node["in"]] = node
+            elif kind in ("endpoint", "connector"):
+                require(up["kind"] in ("gpu", "accelerator"), "the inventory contradicts itself: an endpoint or connector belongs to no device")
+        said = self.get(nodes[0], "pci.functions", int)
+        require(said is not None, "the inventory does not list PCI devices: what the target has is not known")
+        require(said == len(functions), f"the inventory contradicts itself: it counts {said} PCI functions and lists {len(functions)}")
+        said, listed = self.get(nodes[0], "graphics.gpus", int), sum(u["kind"] == "gpu" for u in units.values())
+        require(said is None or said == listed, f"the inventory contradicts itself: it counts {said} graphics processors and lists {listed}")
+        if system == "linux":       # a whole address, with the segment; macOS gives none
+            require(all(ADDRESS.fullmatch(f["key"]) for f in functions), "the inventory contradicts itself: a PCI function has no address")
+            require(len({f["key"] for f in functions}) == len(functions), "the inventory contradicts itself: two PCI functions have one address")
+        for r in self.relations:
+            if r["kind"] in ("function", "virtual"):
+                require(all(nodes[r[k]]["kind"] == "pci-function" for k in ("from", "to")), "the inventory contradicts itself: a part of a PCI device is none")
+        drm = nodes[0]["facts"].get("graphics.drm")
+        if drm and "value" not in drm and drm["state"] != "unavailable":
+            unknown.add("graphics-unreadable")
+        found = []
+        for node in functions + [n for n in nodes if n["kind"] == "platform-device"]:
+            role, unit = self.role(node) if node["kind"] == "pci-function" else "", units.get(node["id"])
+            if unit:
+                require(role != "gpu" or unit["kind"] == "gpu", "the inventory contradicts itself: a display controller is described as something else")
+                # A picture of the firmware or of software is on any machine. On a function of
+                # the bus it only says that the device behind it has no driver of its own.
+                if role in ("gpu", "accelerator") or self.get(unit, "gpu.nature", str) not in ("software", "firmware-framebuffer"):
+                    found.append((unit["kind"], node, unit))
+            elif role in ("gpu", "accelerator"):
+                # Linux's collector describes each of them, with a driver or without one.
+                require(system != "linux", "the inventory contradicts itself: a graphics or accelerator device is on the bus and is not described")
+                found.append((role, node, None))
+                unknown.add("device-undescribed")
+            elif role is None:
+                unknown.add("function-unclassified")
+            elif node["kind"] == "platform-device":     # listed for nothing but the device on it
+                unknown.add("device-undescribed")
+        return found, unknown
 
 
 def collect(collector):
@@ -230,9 +298,8 @@ def derive(snapshot, policy, policy_digest, profile, collected):
     require(architecture in policy["architectures"], "there is no image for the architecture of the target")
     system = snapshot.get(machine, "os.name", str)
     require(system in ("linux", "darwin"), "the inventory is of a system that this planner does not know")
-    require(type(snapshot.get(machine, "pci.functions")) is int, "the inventory does not list PCI devices: what the target has is not known")
     known = {(g["match"]["kind"], g["match"]["vendor"]): g for g in policy["groups"].values()}
-    unknown, count, places = set(), {}, {}
+    (found, unknown), count, places = snapshot.survey(system), {}, {}
     if system != "linux":
         unknown.add("source-not-linux")
     if snapshot.get(machine, "machine.virtual", int):
@@ -248,26 +315,26 @@ def derive(snapshot, policy, policy_digest, profile, collected):
         if ADDRESS.fullmatch(key):
             places.setdefault("-".join(name), []).append(key)
 
+    for kind, place, unit in found:
+        numbers = snapshot.numbers(place)
+        if not numbers:
+            unknown.add("device-unidentified")
+            continue
+        add(kind, numbers, place["key"])
+        group, driver = known.get((kind, numbers[0])), snapshot.get(unit, "gpu.driver", str) if unit else None
+        if not group:
+            unknown.add("device-unmatched")
+        elif system == "linux" and driver is None:
+            unknown.add("driver-unbound")
+        elif system == "linux" and driver not in group["modules"]:
+            unknown.add("driver-other")
     for node in snapshot.nodes:
-        if node["kind"] in ("gpu", "accelerator"):
-            if snapshot.get(node, "gpu.nature", str) in ("software", "firmware-framebuffer"):
-                continue        # nothing of the machine's own; every image can do that
-            numbers = snapshot.numbers(snapshot.nodes[node["in"]])
+        # Network controllers and Fibre Channel, and only those that are more than generic.
+        if node["kind"] == "pci-function" and snapshot.role(node) == "network":
+            numbers = snapshot.numbers(node)
             if not numbers:
-                unknown.add("device-unidentified")
-                continue
-            add(node["kind"], numbers, node["key"])
-            group, driver = known.get((node["kind"], numbers[0])), snapshot.get(node, "gpu.driver", str)
-            if not group:
-                unknown.add("device-unmatched")
-            elif system == "linux" and driver is None:
-                unknown.add("driver-unbound")
-            elif system == "linux" and driver not in group["modules"]:
-                unknown.add("driver-other")
-        elif node["kind"] == "pci-function":
-            kind, numbers = snapshot.get(node, "pci.class", int), snapshot.numbers(node)
-            # Network controllers and Fibre Channel, and only those that are more than generic.
-            if kind is not None and (kind >> 16 == 0x02 or kind >> 8 == 0x0C04) and numbers and ("network", numbers[0]) in known:
+                unknown.add("network-unidentified")
+            elif ("network", numbers[0]) in known:
                 add("network", numbers, node["key"])
     require(len(count) <= DEVICES and all(n <= DEVICES for n in count.values()), "more devices than a plan may have")
     devices = [{"kind": k, "vendor": v, "device": d, "count": n} for (k, v, d), n in count.items()]
