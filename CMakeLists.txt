@@ -210,6 +210,9 @@ if(BUILD_TESTING)
     target_compile_options(darwin_inventory_syntax PRIVATE ${AIOS_WARNINGS})
     aios_add_test(inventory aios_host)
     target_compile_definitions(test_inventory PRIVATE AIOS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    aios_add_test(reconcile aios_host tools/sha256.c src/service/json.c)
+    target_compile_definitions(test_reconcile PRIVATE AIOS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(test_reconcile PRIVATE m)
     aios_add_test(live_contraction aios_host)
     aios_add_test(live_governance aios_host)
     set_tests_properties(live_contraction live_governance PROPERTIES RUN_SERIAL ON)
@@ -338,6 +341,7 @@ if(BUILD_TESTING)
     -DROOT=${CMAKE_CURRENT_SOURCE_DIR} -DCORE_LIB=$<TARGET_FILE:aios_core>
     -DNM=${CMAKE_NM} -DCHECK_SYMBOLS=${check_symbols} -DAPPLE_NAMES=$<BOOL:${APPLE}>
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/portability_check.cmake)
+  add_test(NAME failure_report COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/failure_check.cmake)
 
   # The symbol check itself, against recorded Mach-O listings.
   foreach(listing macho forbidden)

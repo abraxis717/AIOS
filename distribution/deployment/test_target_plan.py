@@ -202,6 +202,8 @@ class TargetPlanTests(unittest.TestCase):
         plan = self.plan(whole)
         self.assertEqual((plan["groups"], plan["unknown"]), (["intel-graphics"], []))
         self.assertEqual(plan["digest"], "6bfe0d44c6b13ff6e68022f2f46b9fc03589e225bbd2637ed93e58f1ae7eab25")
+        # What the boot check, which is written in C, is tested with.
+        self.assertEqual(json.loads((self.FIXTURES / "intel-notebook.plan").read_text()), plan)
         cut = self.without(whole, 3)
         self.assertEqual([n["kind"] for n in cut["nodes"]], ["machine", "pci-root", "pci-function", "pci-function"])
         self.refused(cut, "is on the bus and is not described")
@@ -379,6 +381,18 @@ class TargetPlanTests(unittest.TestCase):
         # The place where the image is composed asks exactly this.
         self.assertIn('compose "$plan" --policy target/policy.json --profile "$kind" --package-list packages.x86_64', IMAGE_BUILD.read_text())
 
+    def test_every_image_says_what_it_was_made_for(self):
+        plan, file = self.plan(machine([INTEL])), self.root / "p.json"
+        file.write_text(json.dumps(plan))
+        note = json.loads(self.run_it("note", file, "--profile", "desktop").stdout)
+        self.assertEqual((note["mode"], note["plan_digest"], note["plan_file_sha256"]), ("target", plan["digest"], hashlib.sha256(file.read_bytes()).hexdigest()))
+        plain = json.loads(self.run_it("note", "--profile", "core").stdout)
+        self.assertEqual((plain["mode"], plain["profile"], plain["plan_digest"], plain["plan_file_sha256"]), ("portable", "core", None, None))
+        file.write_text(json.dumps(tp.portable(*self.policy, "desktop")))
+        self.assertEqual(json.loads(self.run_it("note", file, "--profile", "desktop").stdout), dict(plain, profile="desktop"))
+        self.assertEqual(self.run_it("note", file, "--profile", "core").returncode, 1)
+        self.assertIn('note ${plan:+"$plan"}', IMAGE_BUILD.read_text())
+
     def test_collector_is_bounded(self):
         script = self.root / "endless"
         script.write_text("#!/bin/sh\nexec cat /dev/zero\n")
@@ -411,8 +425,17 @@ class TargetPlanTests(unittest.TestCase):
             verify_target(self.release(["mesa"], plan["modules"]), file)
         with self.assertRaisesRegex(RuntimeError, "does not prove"):
             verify_target(self.release(needs, None), file)
-        target = verify_target(self.release(needs, plan["modules"]), file)
-        self.assertEqual((target["image"], target["complete"], target["plan_digest"]), ("compatible", True, plan["digest"]))
+        # All that the plan asks for is there, and still the image is held against another plan at the start.
+        other = self.plan(machine([INTEL, INTEL]))
+        self.assertEqual((other["packages"], other["modules"]), (plan["packages"], plan["modules"]))
+        for inside, words in ((None, "for no particular machine"), (other, "for plan " + other["digest"])):
+            image = self.release(needs, plan["modules"], **({"target": self.built(inside)} if inside else {}))
+            self.assertEqual(tp.compare(plan, image)[0], "compatible")
+            with self.assertRaisesRegex(RuntimeError, words + ".*plan asked for is " + plan["digest"] + ".*make live-image PLAN="):
+                verify_target(image, file)
+            self.assertEqual((verify_target(image) or {}).get("plan_digest"), inside and other["digest"])
+        target = verify_target(self.release(needs, plan["modules"], target=self.built(plan)), file)
+        self.assertEqual((target["image"], target["complete"], target["plan_digest"]), ("built-for-plan", True, plan["digest"]))
         changed = self.release(needs, plan["modules"])
         (changed / "packages.txt").write_text("other")
         with self.assertRaisesRegex(tp.PlanError, "SHA256SUMS"):

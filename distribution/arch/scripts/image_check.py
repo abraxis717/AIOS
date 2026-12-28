@@ -101,6 +101,7 @@ own = set(build.get('target', {}).get('own_packages', []))
 foreign = [f for f in files if not ('aios-vulkan' in own and re.search(r'/libaios-vulkan\.so', f)) and re.search(r'/libaios-\w+\.so|/lib(cuda|nvidia-ml)\.so|/nvidia(-(uvm|drm|modeset|peermem))?\.ko', f)]
 planned = '/usr/share/aios/target/plan.json'
 check((planned in files) == ('target' in build), 'a target plan is in the image' if 'target' in build else 'made for no particular machine')
+check('/usr/share/aios/target/image.json' in files and 'target_note_sha256' in build, 'the image says itself what it was made for')
 if 'target' in build:
     names = {l.split('\t')[0] for l in (directory / 'packages.txt').read_text().splitlines()}
     check(set(build['target']['packages'] + build['target']['own_packages']) <= names and set(build['target']['modules']) <= set(build['target_modules']), 'what the plan asks for is there: ' + ' '.join(build['target']['added'] or ['nothing in addition']))

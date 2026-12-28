@@ -31,7 +31,7 @@ pac -Qkk aios-runtime aios-runtime-devel aios-tools >/dev/null; ok "installed fi
 [ "$(in_root "$root" pkg-config --modversion aios)" = "$version" ]; ok "pkg-config finds $version"
 
 in_root "$root" bash -c 'aiosctl inventory >/tmp/seen && grep -q "^Processors" /tmp/seen && aiosctl inventory --json | grep -q "^{\"schema\":\"aios-inventory\",\"version\":1," &&
-    aiosctl reconcile | grep -qx "RECONCILE=PORTABLE"'; ok "aiosctl describes the machine, and finds no plan to compare it with"
+    { aiosctl reconcile || [ $? = 1 ]; } | grep -qx "RECONCILE=UNKNOWN"'; ok "aiosctl describes the machine; that nothing says what this system was made for is no claim that it is portable"
 cp -r /aios/examples "$root/tmp/examples"      # nothing else of the repository
 cp /aios/tests/example_service.sh "$root/tmp/"; cp -r /aios/qualification/external "$root/tmp/fixture"
 in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror examples/consumer/main.c $(pkg-config --cflags --libs aios) -o by_pkgconfig && ./by_pkgconfig /usr/share/aios/profiles/live.json'

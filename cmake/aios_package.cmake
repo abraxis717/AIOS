@@ -26,7 +26,7 @@ target_link_options(aios_shared PRIVATE "LINKER:--version-script=${CMAKE_CURRENT
 target_link_libraries(aios_shared PRIVATE Threads::Threads m ${CMAKE_DL_LIBS})
 target_link_libraries(aios_static PUBLIC Threads::Threads m ${CMAKE_DL_LIBS})
 
-add_executable(aiosctl tools/aiosctl.c tools/aiosctl_inventory.c src/service/json.c)
+add_executable(aiosctl tools/aiosctl.c tools/aiosctl_inventory.c tools/aiosctl_reconcile.c tools/sha256.c src/service/json.c)
 target_link_libraries(aiosctl PRIVATE aios_shared m)
 target_compile_options(aiosctl PRIVATE ${AIOS_WARNINGS})
 target_compile_definitions(aiosctl PRIVATE AIOS_DATADIR="${CMAKE_INSTALL_FULL_DATADIR}/aios"

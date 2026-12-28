@@ -60,6 +60,9 @@ if plan:
     assert digest(shipped) == digest(sys.argv[7]), 'another plan is in the image'
     target = dict(schema=plan['schema'], version=plan['version'], plan_digest=plan['digest'], plan_file_sha256=digest(shipped), policy_sha256=plan['policy_sha256'],
                   groups=plan['groups'], packages=plan['packages'], own_packages=plan['own_packages'], modules=plan['modules'], added=sys.argv[8].split(), unknown=plan['unknown'])
+note = json.loads((root / 'usr/share/aios/target/image.json').read_text())
+assert (note['mode'], note['profile'], note['plan_digest'], note['plan_file_sha256']) == (
+    ('target', sys.argv[6], target['plan_digest'], target['plan_file_sha256']) if target else ('portable', sys.argv[6], None, None)), 'the image says something else about its plan'
 revision = dict(line.split(' ', 1) for line in open('/out/source/revision').read().splitlines())
 build = dict(
     profile=sys.argv[6], image=iso.name, image_bytes=iso.stat().st_size, image_sha256=digest(iso),
@@ -71,6 +74,6 @@ build = dict(
     source_date_epoch=int(os.environ['SOURCE_DATE_EPOCH']),
     packages=len(packages), installed_bytes=sum(p['size'] for p in packages), files_bytes=files_bytes,
     own_packages={p['name']: dict(version=p['version'], installed_bytes=p['size']) for p in own},
-    build_seconds=seconds, target_modules=modules, **({'target': target} if target else {}),
+    build_seconds=seconds, target_modules=modules, target_note_sha256=digest(root / 'usr/share/aios/target/image.json'), **({'target': target} if target else {}),
     persistence='off unless chosen at boot', PRODUCTION_QUALIFIED=False)
 (out / 'build.json').write_text(json.dumps(build, indent=2) + '\n')

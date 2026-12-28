@@ -116,7 +116,8 @@ def verify_target(directory, plan_file=None):
     """What a bundle may say about a machine, or None: nothing.
 
     The image is only read. Without a plan it is what the image says it was built for.
-    With one, the image has to prove that it has all that the plan asks for.
+    With one, the image has to be built with that plan, and to prove that it has all that it
+    asks for. Whether the packages of any other image would do is what target_plan.py compare says.
     """
     built = json.loads(
         (Path(directory) / "build.json").read_text()
@@ -154,15 +155,25 @@ def verify_target(directory, plan_file=None):
             "The image does not prove that it has what the target needs; "
             "build one with this plan: " + ", ".join(reasons),
         )
-
-    own = isinstance(built, dict) and built.get("plan_digest") == plan["digest"]
+        # At the start the system is compared with the plan that is in the image. A claim for
+        # another one would never be looked at, and could seem to be confirmed by the wrong plan.
+        inside = built.get("plan_digest") if isinstance(built, dict) else None
+        require(
+            inside == plan["digest"],
+            "The image has the packages of this plan, but it was built "
+            + (f"for plan {inside}" if inside else "for no particular machine")
+            + f", and that is what it is held against at the start. "
+            f"The plan asked for is {plan['digest']}. Build an image with it: "
+            "make live-image PLAN=FILE; or make the bundle without "
+            "--target-plan, which then claims nothing more than the image does",
+        )
 
     return {
         "schema": plan["schema"],
         "version": plan["version"],
         "plan_digest": plan["digest"],
         "policy_sha256": plan["policy_sha256"],
-        "image": "built-for-plan" if own else "compatible",
+        "image": "built-for-plan",
         "packages": sorted(plan["packages"] + plan["own_packages"]),
         "modules": plan["modules"],
         "unknown": plan["unknown"],

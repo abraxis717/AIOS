@@ -383,9 +383,10 @@ static void link_facts(scan *s,uint32_t node,const char *bdf) {
 }
 static int link_name(scan *s,const char *name,char *out,size_t room) {
     char path[SCAN_PATH],to[SCAN_PATH];
+    errno=ENAMETOOLONG;
     if(scan_path(s,path,sizeof(path),"sys",name)!=0)return -1;
     const ssize_t n=readlink(path,to,sizeof(to)-1);
-    if(n<=0)return -1;
+    if(n<=0)return -1;                /* errno: ENOENT if there is none */
     to[n]=0;
     const char *last=strrchr(to,'/');
     return (size_t)snprintf(out,room,"%s",last?last+1:to)<room?0:-1;
@@ -398,7 +399,8 @@ static void function_facts(scan *s,uint32_t node,const char *bdf) {
     if(scan_read(s,"sys","bus/pci/devices/%s/revision",bdf)==FILE_GOT && scan_whole(s->text,&v)==0)aios_graph_number(g,node,"pci.revision",v,"","revision",AIOS_SCOPE_HARDWARE);
     (void)snprintf(name,sizeof(name),"bus/pci/devices/%s/driver",bdf);
     if(link_name(s,name,other,sizeof(other))==0)aios_graph_text(g,node,"pci.driver",other,"driver",AIOS_SCOPE_BOOT);
-    else aios_graph_missing(g,node,"pci.driver",AIOS_FACT_UNAVAILABLE,"driver",AIOS_SCOPE_BOOT,"no driver is bound to it");
+    else if(errno==ENOENT)aios_graph_missing(g,node,"pci.driver",AIOS_FACT_UNAVAILABLE,"driver",AIOS_SCOPE_BOOT,"no driver is bound to it");
+    else aios_graph_missing(g,node,"pci.driver",AIOS_FACT_DENIED,"driver",AIOS_SCOPE_BOOT,"the link to it could not be read");
     const file_state f=scan_read(s,"sys","bus/pci/devices/%s/numa_node",bdf);
     if(f==FILE_GOT && scan_whole(s->text,&v)==0) {
         char key[32];uint32_t to;

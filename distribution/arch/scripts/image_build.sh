@@ -43,6 +43,9 @@ if [ -n "$plan" ]; then
     [ -z "$delta" ] || echo "$delta" >>packages.x86_64
     install -Dm644 "$plan" airootfs/usr/share/aios/target/plan.json
 fi
+# Every image says what it was made for, so that a portable one is known to be one.
+"${target[@]}" note ${plan:+"$plan"} --policy target/policy.json --profile "$kind" >"$work/image.json"
+install -Dm644 "$work/image.json" airootfs/usr/share/aios/target/image.json
 # pacman takes the last pattern that matches; a line may hold only so much.
 { echo; echo '[options]'; entries "${leave[@]}" | sed 's/^/NoExtract = /'; } >>pacman.conf
 if [ "$kind" = core ]; then

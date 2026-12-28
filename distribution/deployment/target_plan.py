@@ -28,7 +28,7 @@ import threading
 from pathlib import Path
 
 POLICY = Path(__file__).resolve().parents[1] / "arch/archiso/target/policy.json"
-SCHEMA, VERSION = "aios-target-plan", 1
+SCHEMA, VERSION, NOTE = "aios-target-plan", 1, "aios-image-target"
 SNAPSHOT_BYTES = 4 << 20            # AIOS_INVENTORY_JSON_MAX
 PLAN_BYTES = 65536
 NODES, RELATIONS, FACTS, DEVICES = 1 << 18, 1 << 19, 1 << 20, 64
@@ -395,6 +395,18 @@ def compose(plan, profile, package_list):
     return [p for p in plan["packages"] + plan["own_packages"] if p not in listed]
 
 
+def image_note(profile, plan_file=None, policy=None):
+    """What an image says about itself, in /usr/share/aios/target/image.json. Every image has one,
+    so that one without a plan is known to be portable and is not merely lacking it."""
+    policy, digest = policy or load_policy()
+    plan = load_plan(plan_file, (policy, digest)) if plan_file else None
+    require(plan is None or plan["profile"] == profile, "the plan is for another image")
+    target = bool(plan) and plan["mode"] == "target"
+    return {"schema": NOTE, "version": 1, "mode": "target" if target else "portable", "profile": profile, "architecture": policy["architectures"][0],
+            "policy_sha256": digest, "plan_digest": plan["digest"] if target else None,
+            "plan_file_sha256": hashlib.sha256(Path(plan_file).read_bytes()).hexdigest() if target else None}
+
+
 def checked_file(directory, name):
     """A file of a release that its SHA256SUMS vouch for, or None if they do not name it."""
     sums = [l.split(maxsplit=1) for l in (directory / "SHA256SUMS").read_text().splitlines()]
@@ -472,6 +484,10 @@ def main(argv=None):
             c.add_argument("--policy", type=Path, default=POLICY)
         if name == "compare":
             c.add_argument("--release-dir", type=Path, required=True)
+    c = commands.add_parser("note")
+    c.add_argument("plan", nargs="?")
+    c.add_argument("--profile", choices=PROFILES, required=True)
+    c.add_argument("--policy", type=Path, default=POLICY)
     a = parser.parse_args(argv)
     if a.command == "plan":
         require(a.dry_run != bool(a.output), "either --dry-run or --output FILE")
@@ -497,6 +513,8 @@ def main(argv=None):
         print("PLAN=VALID")
     elif a.command == "compose":
         print("\n".join(compose(load_plan(a.plan, load_policy(a.policy)), a.profile, a.package_list)))
+    elif a.command == "note":
+        print(json.dumps(image_note(a.profile, a.plan, load_policy(a.policy)), indent=2))
     else:
         status, reasons = compare(load_plan(a.plan), a.release_dir)
         for r in reasons:

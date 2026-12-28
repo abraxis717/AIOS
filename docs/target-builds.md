@@ -100,17 +100,42 @@ image, also a portable one, has `target_modules`: which of the policy's drivers 
 The system partition of a bundle has 1024 MiB, and the desktop image fills it but for some 20 MiB. The driver of one GPU goes in; a plan that adds firmware
 can make an image that starts from CD and does not fit: `build_wheel.py` then says so and makes nothing.
 
+`compatible` is about packages and modules only, and is what `compare` is for. `build_wheel.py --target-plan` asks for more: the
+image has to be built with *that* plan. At the start a system is compared with the plan inside it, so a bundle that
+claims plan B around an image of plan A, or around a portable one, would have its claim answered by the wrong plan, or never. It
+is refused, with both digests and what to run: `make live-image PLAN=…`.
+
 Without `--target-plan` a bundle can still be made of any image; it claims then only what the image itself was
 built for. The bundle's `manifest.json` has `target` with the digest, and `complete`: false as long as something is
 unknown about the machine. Bundles without it, and all older ones, stay valid and claim nothing.
 
 ## At the start
 
-`aios-inventory.service` of the live system reads the machine again, in memory, and compares it with the plan in
-`/usr/share/aios/target/plan.json`. The result is in `/run/aios-reconcile`:
+`aios-inventory.service` of the live system reads the machine again, in memory, and compares it with the plan that is
+in the image. The result is in `/run/aios-reconcile`; `aiosctl reconcile` shows it again.
 
-`MATCH` · `DIFFERS` (a device is missing or new, another driver or none, no access, another architecture) ·
-`UNKNOWN` · `PORTABLE` (there is no plan)
+Every image has a note, `/usr/share/aios/target/image.json`: made for no particular machine, or for which plan,
+with the plan's digest and the SHA-256 of `plan.json` beside it. The build writes both and compares them with
+`build.json`. The note is no signature: whoever can write into the image can change both. It shows damage, a lost plan
+and an exchanged one.
+
+| `RECONCILE=` | Exit | Only if |
+|---|---|---|
+| `MATCH` | 0 | the plan is whole, its content fits its digest and the note of the image, the look at the machine was steady and complete, and nothing in it disagrees |
+| `PORTABLE` | 0 | the note says that the image was made for no particular machine, and there is no plan |
+| `DIFFERS` | 1 | something was seen that is not as planned: a device missing or new, another driver or none, another architecture, a virtual machine in place of a physical one or the other way round, a missing module |
+| `UNKNOWN` | 1 | anything else |
+
+`UNKNOWN` is said without comparing if devices still came or went in the last attempt, if a list was cut or the time ran
+out, if the bus could not be listed, and if the plan or the note is missing, unreadable, damaged, of another version or
+for something else. A file that is absent, one that this process may not read, and one that is damaged are three different
+messages. A device that does not say what it is, a driver link that could not be read, and an endpoint that this process may not
+open leave the answer open too; what was seen to differ is still a difference.
+
+`PLAN_DIGEST=` is the plan that the answer is about, `IMAGE_PLAN_DIGEST=` the one that the image was built with, and
+`PLAN_INTEGRITY=` what vouches for the first: `image-note`, `own-digest` (a file given with `--plan`: its content fits
+its digest, and nobody says where it is from), or `none`. With `--plan` the answer is about that file. If the image was built with
+another plan it is never `MATCH`, but says to build an image with the one asked for.
 
 Bus numbers may have changed; that is noted and never matters, because nothing is bound by them. The start does not
 wait for the unit, nothing is loaded, installed or changed, and whatever it says the desktop comes up as in any image.

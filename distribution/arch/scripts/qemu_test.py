@@ -460,10 +460,12 @@ def machine_as_planned(m, card):
     m.check(len(active) == 1, f'and the connector that shows the desktop: {active}')
     if plan:
         planned = sorted(set(re.findall('gpu ([0-9a-fx]{6}:[0-9a-fx]{6})', m.sh("sed -n 's/.*\"gpu-\\(0x....\\)-\\(0x....\\)\".*/gpu \\1:\\2/p' /usr/share/aios/target/plan.json"))))
-        wanted = 'MATCH' if planned == ids else 'DIFFERS'
+        wanted = 'MATCH' if planned == ids and 'source-virtual' in plan['unknown'] else 'DIFFERS'
     else:
         wanted = 'PORTABLE'
     m.check(verdict == wanted, f'compared with the plan at the start: {verdict}, as it should')
+    inside = plan['plan_digest'] if plan else 'none'
+    m.check(all(f'{k}={v}\n' in said for k, v in (('PLAN_DIGEST', inside), ('IMAGE_PLAN_DIGEST', inside), ('PLAN_INTEGRITY', 'image-note'))), f'of the plan that the image was built with: {inside[:16]}')
     m.check('UNKNOWN' not in said, 'and it could read all that it was to compare')
     m.check(m.sh('systemctl show -P Result aios-inventory.service') == 'success', 'which is no failed unit, whatever it said')
     (out / f'{m.name}-reconcile.txt').write_text(said)

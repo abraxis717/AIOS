@@ -319,7 +319,11 @@ static void finish(scan *s,uint32_t unit) {
     aios_inventory *g=s->g;uint32_t connectors=0,cards=0;
     const graph_fact *bound=aios_graph_known(g,g->node[unit].parent,"pci.driver");
     if(bound)aios_graph_text(g,unit,"gpu.driver",bound->text,bound->source,AIOS_SCOPE_BOOT);
-    else aios_graph_missing(g,unit,"gpu.driver",AIOS_FACT_UNAVAILABLE,"driver",AIOS_SCOPE_BOOT,"no driver is bound to it");
+    else {
+        aios_fact of;
+        const int hidden=aios_inventory_get(g,g->node[unit].parent,"pci.driver",&of)==AIOS_OK && of.state==AIOS_FACT_DENIED;
+        aios_graph_missing(g,unit,"gpu.driver",hidden?AIOS_FACT_DENIED:AIOS_FACT_UNAVAILABLE,"driver",AIOS_SCOPE_BOOT,hidden?"the link to it could not be read":"no driver is bound to it");
+    }
     const graph_fact *driver=aios_graph_known(g,unit,"gpu.driver");
     nature(s,unit,driver?driver->text:NULL);
     for(uint32_t c=g->node[unit].child;c!=NONE;c=g->node[c].next) {
