@@ -226,8 +226,9 @@ static int graphics(const observed *o) {
         told(roles[r]);
     }
     say("GRAPHICS_EVIDENCE","%s; how reliable a device is was not tested",pick.complete?"complete":"incomplete");
-    static uint32_t entries[MANY];
-    compare("GRAPHICS_ENTRIES",o->endpoints.missing,inside(0,AIOS_UNIT_ENDPOINT,entries,MANY),1,o->endpoints.value);
+    static uint32_t entries[MANY];aios_fact drm;
+    const int listed=aios_inventory_get(g,0,"graphics.drm",&drm)!=AIOS_OK || drm.state<=AIOS_FACT_DERIVED;     /* there if the list was not */
+    compare("GRAPHICS_ENTRIES",o->endpoints.missing,inside(0,AIOS_UNIT_ENDPOINT,entries,MANY),listed,o->endpoints.value);
     compare("GRAPHICS_DEVICES",o->gpus.missing,count[AIOS_UNIT_GPU],1,o->gpus.value);
     uint64_t same=0,displays=0;int any=0;
     for(uint32_t k=0;k<o->gpu_models;k++)for(uint32_t i=0;i<count[AIOS_UNIT_GPU];i++) {

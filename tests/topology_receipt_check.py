@@ -164,7 +164,7 @@ class ReceiptTests(unittest.TestCase):
         r, said = ask("--root", m.root)
         self.assertEqual(r.returncode, 1)
         self.assertRegex(said["RESULT"], "^INCOMPLETE")
-        for key in ("PCI_FUNCTIONS", "PCI_IDENTITIES", "PCI_DRIVERS", "PROCESSORS"):
+        for key in ("PCI_FUNCTIONS", "PCI_IDENTITIES", "PCI_DRIVERS", "PROCESSORS", "GRAPHICS_ENTRIES"):
             self.assertRegex(said[f"COMPARE_{key}"], REASONS)
 
     def test_usage(self):
