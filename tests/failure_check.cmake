@@ -1,0 +1,42 @@
+# How the qualification names a failure under Memcheck: qualification/failure.cmake.
+cmake_minimum_required(VERSION 3.19)
+include("${CMAKE_CURRENT_LIST_DIR}/../qualification/failure.cmake")
+set(checks 0)
+function(expect class pattern rc seconds text)
+  describe_failure(got lines "${rc}" "${seconds}" 600 "${text}")
+  list(LENGTH lines n)
+  if(NOT got STREQUAL class OR n GREATER 12 OR NOT "${lines}" MATCHES "${pattern}")
+    message(FATAL_ERROR "wanted ${class} and '${pattern}', got ${got}, ${n} lines: ${lines}")
+  endif()
+  foreach(line IN LISTS lines)
+    string(LENGTH "${line}" long)
+    if(long GREATER 200)
+      message(FATAL_ERROR "a line of ${long} characters")
+    endif()
+  endforeach()
+  math(EXPR c "${checks} + 1")
+  set(checks ${c} PARENT_SCOPE)
+endfunction()
+# As AIOS_R10 failed in CI: an assertion about real time, and threads that were still there.
+expect(assertion "s.starts>=ENOUGH.*Process terminating" "Subprocess aborted" 58
+"==1== Memcheck, a memory error detector
+threads: starts=205 transitions=14827
+FAIL tests/test_workload_stress.c:199 s.starts>=ENOUGH
+==1== Process terminating with default action of signal 6 (SIGABRT)
+==1==    at 0x49038FC: __pthread_kill_implementation (pthread_kill.c:44)
+==1==    possibly lost: 1,632 bytes in 6 blocks
+==1== ERROR SUMMARY: 5 errors from 5 contexts (suppressed: 0 from 0)
+")
+expect(assertion "stuck in state 3" 134 30 "stuck in state 3\nFAIL x.c:90 0\n")
+expect(memory-access "Invalid read of size 8;.*at 0x1: f" 99 3 "==1== Invalid read of size 8\n==1==    at 0x1: f (a.c:1)\n==1== ERROR SUMMARY: 1 errors from 1 contexts\n")
+expect(memory-access "Invalid write" "Segmentation fault" 3 "==1== Invalid write of size 1\n==1==    at 0x1: f[a;b] (a.c:1)\nFAIL x.c:1 later\n")
+expect(leak "definitely lost: 48 bytes" 99 3 "SUITE=x ASSERTIONS=1 RESULT=PASS\n==1==    definitely lost: 48 bytes in 1 blocks\n==1==    indirectly lost: 0 bytes in 0 blocks\n==1== ERROR SUMMARY: 1 errors from 1 contexts\n")
+expect(resources "Cannot allocate memory" 1 3 "pthread_create: Cannot allocate memory\n")
+expect(timeout "last words" "Process terminated due to timeout" 600 "==1== Memcheck\nlast words\n")
+expect(timeout "" "Subprocess killed" 601 "")
+expect(signal "" "Subprocess killed" 12 "")
+expect(exit-status "said this" 3 12 "said this\n")
+string(REPEAT "x" 5000 long)
+string(REPEAT "==1== Invalid read of size 8 ${long}\n" 500 many)
+expect(memory-access "Invalid read" 99 1 "${many}")
+message("SUITE=failure_report ASSERTIONS=${checks} RESULT=PASS")
