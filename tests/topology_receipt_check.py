@@ -2,6 +2,7 @@
 
 import os
 import re
+import shutil
 import socket
 import struct
 import subprocess
@@ -155,6 +156,16 @@ class ReceiptTests(unittest.TestCase):
         r, said = ask("--root", empty)
         self.assertEqual(r.returncode, 1)
         self.assertRegex(said["RESULT"], "^INCOMPLETE")
+
+    def test_no_sysfs(self):
+        """As where packages are built: /proc has everything, /sys nothing. That is not seen, and not gone."""
+        m = Machine(self.root)
+        shutil.rmtree(m.root / "sys")
+        r, said = ask("--root", m.root)
+        self.assertEqual(r.returncode, 1)
+        self.assertRegex(said["RESULT"], "^INCOMPLETE")
+        for key in ("PCI_FUNCTIONS", "PCI_IDENTITIES", "PCI_DRIVERS", "PROCESSORS"):
+            self.assertRegex(said[f"COMPARE_{key}"], REASONS)
 
     def test_usage(self):
         for arguments in (["--root"], ["x"], ["--root", "x", "y"], ["--output", "x"]):

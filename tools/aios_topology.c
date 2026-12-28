@@ -141,9 +141,11 @@ static void bus(const observed *o) {
             break;
         }
     }
-    compare("PCI_FUNCTIONS",o->no_pci,n,1,o->pcis);
-    compare("PCI_IDENTITIES",o->no_pci,same,1,o->pcis);
-    compare("PCI_DRIVERS",o->no_pci,drivers,1,named);
+    /* Without sysfs, as in some containers, an empty bus is no bus that was read. */
+    aios_fact read;const int has=known(0,"pci.functions",&read);
+    compare("PCI_FUNCTIONS",o->no_pci,n,has,o->pcis);
+    compare("PCI_IDENTITIES",o->no_pci,same,has,o->pcis);
+    compare("PCI_DRIVERS",o->no_pci,drivers,has,named);
 }
 
 static void mask_groups(const char *key,uint32_t gpu,uint32_t kind,const char *on,const char *most) {
@@ -287,7 +289,8 @@ int main(int argc,char **argv) {
     say("WRITTEN","nothing");
     say("COMPARED","%u agree, %u differ, %u not compared",agrees,differs,skipped);
     /* The processors and either the bus or the graphics devices are the least to have a second opinion of. */
-    const int bare=o.processors.missing || (o.no_pci && o.gpus.missing);
+    aios_fact f;
+    const int bare=o.processors.missing || !known(0,"cpu.online",&f) || ((o.no_pci || !known(0,"pci.functions",&f)) && o.gpus.missing);
     const char *result=differs?"INCONSISTENT":!stable?"UNSTABLE":truncated || cut || bare?"INCOMPLETE":"CONSISTENT";
     say("RESULT","%s%s",result,whole?"":" (graphics evidence is incomplete)");
     say("QUALIFICATION","%s; PRODUCTION_QUALIFIED=false",physical?"physical inventory only, no load was run":"none, this is no physical evidence");
