@@ -11,7 +11,7 @@ import platform
 import sys
 from pathlib import Path
 
-from bundle import verify_bundle
+from bundle import SMALLEST_TARGET_BYTES, verify_bundle
 from controller import Target, create_plan
 from image_writer import construct
 
@@ -97,7 +97,7 @@ def main():
     image.add_argument(
         "--capacity",
         type=int,
-        default=2_000_000_000,
+        default=SMALLEST_TARGET_BYTES,
     )
 
     commands.add_parser(

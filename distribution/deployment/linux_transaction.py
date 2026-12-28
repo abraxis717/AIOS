@@ -75,7 +75,7 @@ class LinuxFixtureAdapter:
         )
 
         self.parts = deployment_geometry(
-            self.capacity, 512
+            self.capacity, self.manifest["schema"], 512
         )["partitions"]
 
         for role in ("efi", "system"):
@@ -182,7 +182,9 @@ class LinuxFixtureAdapter:
             "Descriptor identity changed",
         )
 
-        self.regions = serialize(self.capacity)
+        self.regions = serialize(
+            self.capacity, self.manifest["schema"]
+        )
 
         for offset, data in self.regions:
             require(

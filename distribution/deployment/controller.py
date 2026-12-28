@@ -9,7 +9,7 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from bundle import deployment_geometry, verify_bundle
+from bundle import SMALLEST_TARGET_BYTES, deployment_geometry, verify_bundle
 
 
 class DeploymentError(RuntimeError):
@@ -66,7 +66,7 @@ class Target:
         )
 
         require(
-            self.capacity >= 2_000_000_000,
+            self.capacity >= SMALLEST_TARGET_BYTES,
             "Target capacity below 2 GB",
         )
 
@@ -113,6 +113,7 @@ def create_plan(bundle, target):
 
     geometry = deployment_geometry(
         target.capacity,
+        manifest["schema"],
         target.sector_size,
     )
 

@@ -20,12 +20,13 @@ class GeometryTests(unittest.TestCase):
             5_000_000_000,
             250_148_290_560,
         ):
-            parts = geometry(capacity)
+          for schema, system in ((1, 2097152), (2, 3145728)):
+            parts = geometry(capacity, schema)
 
             self.assertEqual(len(parts), 3)
             self.assertEqual(parts[0]["start"], 2048)
             self.assertEqual(parts[0]["size"], 409600)
-            self.assertEqual(parts[1]["size"], 2097152)
+            self.assertEqual(parts[1]["size"], system)
 
             for left, right in zip(parts, parts[1:]):
                 self.assertLessEqual(
@@ -40,14 +41,14 @@ class GeometryTests(unittest.TestCase):
 
     def test_small(self):
         with self.assertRaises(BundleError):
-            geometry(1024)
+            geometry(1024, 2)
 
     def test_unaligned(self):
         with self.assertRaises(BundleError):
-            geometry(2_000_000_001)
+            geometry(2_000_000_001, 2)
 
     def test_gpt(self):
-        script = gpt_script(geometry(2_000_000_000))
+        script = gpt_script(geometry(2_000_000_000, 2))
 
         self.assertIn("label: gpt", script)
         self.assertIn('name="AIOS_DATA"', script)

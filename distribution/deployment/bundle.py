@@ -9,19 +9,41 @@ import hashlib
 import json
 import re
 import stat
+from dataclasses import dataclass
 from pathlib import Path
 
 MIB = 1024 * 1024
-SCHEMA = 1
+SECTOR_SIZES = (512,)               # qualified logical sector sizes
+GPT_TAIL_SECTORS = 33               # the backup table and its header
+MIN_DATA_BYTES = 64 * MIB           # what persistence.py takes at least
 
-EFI_BYTES = 200 * MIB
-SYSTEM_BYTES = 1024 * MIB
-MIN_TARGET_BYTES = 2_000_000_000
 
-PAYLOADS = {
-    "efi": ("EFI.img", EFI_BYTES),
-    "system": ("SYSTEM.img", SYSTEM_BYTES),
+@dataclass(frozen=True)
+class Layout:
+    """The partitions that a manifest schema stands for. Everything else that needs a size or an
+    offset asks here. A manifest repeats the sizes, and is refused if they are others."""
+
+    schema: int
+    efi_bytes: int
+    system_bytes: int
+    minimum_target_bytes: int
+
+    @property
+    def payloads(self):
+        return {
+            "efi": ("EFI.img", self.efi_bytes),
+            "system": ("SYSTEM.img", self.system_bytes),
+        }
+
+
+# The schema is a version of the layout only. The release, a target plan and an inventory have
+# versions of their own. A bundle keeps the layout it was made with; nothing converts one.
+LAYOUTS = {
+    1: Layout(1, 200 * MIB, 1024 * MIB, 2_000_000_000),
+    2: Layout(2, 200 * MIB, 1536 * MIB, 2_000_000_000),
 }
+CURRENT_SCHEMA = 2
+SMALLEST_TARGET_BYTES = min(l.minimum_target_bytes for l in LAYOUTS.values())
 
 HASH_RE = re.compile(r"[0-9a-f]{64}")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
@@ -36,6 +58,14 @@ class BundleError(ValueError):
 def require(condition, message):
     if not condition:
         raise BundleError(message)
+
+
+def layout_of(schema):
+    require(
+        type(schema) is int and schema in LAYOUTS,
+        "Unsupported manifest schema",
+    )
+    return LAYOUTS[schema]
 
 
 def regular_file(path):
@@ -71,11 +101,7 @@ def sha256_file(path, progress=None):
 def validate_manifest(manifest):
     require(isinstance(manifest, dict), "Invalid manifest")
 
-    require(
-        type(manifest.get("schema")) is int
-        and manifest["schema"] == SCHEMA,
-        "Unsupported manifest schema",
-    )
+    layout = layout_of(manifest.get("schema"))
 
     require(
         manifest.get("architecture") == "x86_64",
@@ -106,10 +132,15 @@ def validate_manifest(manifest):
         "Unsupported release profile",
     )
 
+    # The first schema let a manifest ask for more; later ones only repeat what the layout has.
+    minimum = manifest.get("minimum_target_bytes")
     require(
-        type(manifest.get("minimum_target_bytes")) is int
-        and manifest["minimum_target_bytes"]
-        >= MIN_TARGET_BYTES,
+        type(minimum) is int
+        and (
+            minimum >= layout.minimum_target_bytes
+            if layout.schema == 1
+            else minimum == layout.minimum_target_bytes
+        ),
         "Invalid minimum target capacity",
     )
 
@@ -117,11 +148,11 @@ def validate_manifest(manifest):
 
     require(
         isinstance(payloads, dict)
-        and set(payloads) == set(PAYLOADS),
+        and set(payloads) == set(layout.payloads),
         "Invalid payload inventory",
     )
 
-    for role, (filename, size) in PAYLOADS.items():
+    for role, (filename, size) in layout.payloads.items():
         entry = payloads[role]
 
         require(
@@ -151,12 +182,12 @@ def validate_manifest(manifest):
     # Absent in a portable bundle, and in every one from before there was such a thing:
     # it claims nothing about any machine then.
     if "target" in manifest:
-        validate_target(manifest["target"])
+        validate_target(manifest["target"], layout.schema)
 
     return manifest
 
 
-def validate_target(target):
+def validate_target(target, schema=CURRENT_SCHEMA):
     require(isinstance(target, dict), "Invalid target")
     require(
         target.get("schema") == "aios-target-plan"
@@ -172,8 +203,11 @@ def validate_target(target):
             f"Invalid target: {name}",
         )
 
+    # "compatible" was an image with the packages of the plan and another plan inside. Bundles that
+    # say so stay valid, and no new one does (provenance.verify_target).
     require(
-        target.get("image") in ("built-for-plan", "compatible"),
+        target.get("image") == "built-for-plan"
+        or schema == 1 and target.get("image") == "compatible",
         "Invalid target: image",
     )
 
@@ -212,9 +246,39 @@ def load_manifest(directory):
     )
 
 
+def check_sums(directory, manifest):
+    """SHA256SUMS has to name exactly the files of the bundle, with the digests that they have."""
+    path = directory / "SHA256SUMS"
+
+    if manifest["schema"] == 1 and not path.exists() and not path.is_symlink():
+        return                      # was never asked for
+
+    regular_file(path)
+    require(path.stat().st_size <= 65536, "Checksum list exceeds size limit")
+
+    wanted = {
+        entry["file"]: entry["sha256"]
+        for entry in manifest["payloads"].values()
+    }
+    wanted["manifest.json"] = sha256_file(directory / "manifest.json")
+
+    listed = [
+        line.split(maxsplit=1)
+        for line in path.read_text(encoding="utf-8").splitlines()
+    ]
+
+    require(
+        len(listed) == len(wanted)
+        and all(len(fields) == 2 for fields in listed)
+        and {name.lstrip("*"): digest for digest, name in listed} == wanted,
+        "Checksum list does not fit the manifest",
+    )
+
+
 def verify_bundle(directory, progress=None):
     directory = Path(directory)
     manifest = load_manifest(directory)
+    check_sums(directory, manifest)
 
     for role, entry in manifest["payloads"].items():
         path = regular_file(directory / entry["file"])
@@ -234,19 +298,23 @@ def verify_bundle(directory, progress=None):
     return manifest
 
 
-def deployment_geometry(capacity, sector_size=512):
+def deployment_geometry(capacity, schema, sector_size=512):
+    """Where the partitions of a layout are on a medium. The schema has no default: whoever
+    writes a bundle passes the one of its manifest."""
+    layout = layout_of(schema)
+
     require(
-        type(capacity) is int,
+        type(capacity) is int and capacity < 2**63,
         "Invalid device capacity",
     )
 
     require(
-        sector_size == 512,
+        type(sector_size) is int and sector_size in SECTOR_SIZES,
         "Unqualified logical sector size",
     )
 
     require(
-        capacity >= MIN_TARGET_BYTES,
+        capacity >= layout.minimum_target_bytes,
         "Target is smaller than 2 GB",
     )
 
@@ -259,19 +327,23 @@ def deployment_geometry(capacity, sector_size=512):
     sectors = capacity // sector_size
 
     efi_start = alignment
-    efi_size = EFI_BYTES // sector_size
+    efi_size = layout.efi_bytes // sector_size
 
     system_start = efi_start + efi_size
-    system_size = SYSTEM_BYTES // sector_size
+    system_size = layout.system_bytes // sector_size
 
     data_start = system_start + system_size
 
     # Leave an aligned tail for the backup GPT.
-    end = ((sectors - 33) // alignment) * alignment
+    end = ((sectors - GPT_TAIL_SECTORS) // alignment) * alignment
 
-    require(end > data_start, "Insufficient data space")
+    require(
+        end - data_start >= MIN_DATA_BYTES // sector_size,
+        "Insufficient data space",
+    )
 
     return {
+        "manifest_schema": schema,
         "sector_size": sector_size,
         "capacity_bytes": capacity,
         "partitions": [

@@ -11,8 +11,9 @@ import tempfile
 import uuid
 from pathlib import Path
 
-EFI_BYTES = 200 * 1024**2
-SYSTEM_BYTES = 1024 * 1024**2
+from bundle import CURRENT_SCHEMA, LAYOUTS
+
+LAYOUT = LAYOUTS[CURRENT_SCHEMA]        # new bundles have no other
 
 
 def stage(message):
@@ -217,6 +218,16 @@ def bind_entries(efi, system_uuid):
     return len(entries)
 
 
+def free_bytes(header):
+    """What is left in an ext4 filesystem after its own tables and the files, by dumpe2fs -h."""
+    value = {}
+    for name in ("Free blocks", "Block size", "Reserved block count"):
+        found = re.findall(rf"^{name}:\s+([0-9]+)$", header, re.M)
+        require(len(found) == 1, f"dumpe2fs does not say: {name}")
+        value[name] = int(found[0])
+    return (value["Free blocks"] - value["Reserved block count"]) * value["Block size"]
+
+
 def compile_iso(iso, output, version, commit, expected, target=None):
     require(iso.is_file(), "ISO does not exist")
     require(not output.exists(), "Output already exists")
@@ -252,7 +263,7 @@ def compile_iso(iso, output, version, commit, expected, target=None):
 
         stage("Constructing FAT32 EFI filesystem")
         efi_image = work / "EFI.img"
-        make_image(efi_image, EFI_BYTES)
+        make_image(efi_image, LAYOUT.efi_bytes)
 
         run("mkfs.fat", "-F", "32", "-n", "AIOS_EFI", efi_image)
 
@@ -262,8 +273,14 @@ def compile_iso(iso, output, version, commit, expected, target=None):
         run("fsck.fat", "-n", efi_image)
 
         stage("Constructing ext4 system filesystem")
+        payload = sum(p.stat().st_size for p in system.rglob("*") if p.is_file())
+        require(
+            payload < LAYOUT.system_bytes,
+            f"The system of this image does not fit: it has {payload} bytes, "
+            f"the partition {LAYOUT.system_bytes}",
+        )
         system_image = work / "SYSTEM.img"
-        make_image(system_image, SYSTEM_BYTES)
+        make_image(system_image, LAYOUT.system_bytes)
 
         try:
             run(
@@ -276,10 +293,9 @@ def compile_iso(iso, output, version, commit, expected, target=None):
                 "-d", system, system_image,
             )
         except subprocess.CalledProcessError as error:
-            size = (tree / "aios/x86_64/airootfs.sfs").stat().st_size
             raise RuntimeError(
-                f"The system filesystem was not made: the system of this image has {size} bytes, "
-                f"the partition {SYSTEM_BYTES} with what the filesystem itself needs"
+                f"The system filesystem was not made: the system of this image has {payload} bytes, "
+                f"the partition {LAYOUT.system_bytes} with what the filesystem itself needs"
             ) from error
 
         run("e2fsck", "-fn", system_image)
@@ -302,6 +318,8 @@ def compile_iso(iso, output, version, commit, expected, target=None):
         header = run("dumpe2fs", "-h", system_image, capture=True)
 
         require(system_uuid in header, "System UUID mismatch")
+
+        slack = free_bytes(header)
 
         efi_readback = work / "efi-readback"
         efi_readback.mkdir()
@@ -338,6 +356,10 @@ def compile_iso(iso, output, version, commit, expected, target=None):
         print(f"SYSTEM_UUID={system_uuid}")
         print(f"BOOT_ENTRIES={entry_count}")
         print(f"SQUASHFS_SHA512={squash_hash}")
+        print(f"LAYOUT_SCHEMA={LAYOUT.schema}")
+        print(f"SYSTEM_PARTITION_BYTES={LAYOUT.system_bytes}")
+        print(f"SYSTEM_PAYLOAD_BYTES={payload}")
+        print(f"SYSTEM_FREE_BYTES={slack}")
         print("EFI_FILESYSTEM=PASS")
         print("SYSTEM_FILESYSTEM=PASS")
         print("EFI_READBACK=PASS")

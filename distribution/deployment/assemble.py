@@ -18,8 +18,8 @@ from pathlib import Path
 from bundle import (
     BundleError,
     MIB,
-    MIN_TARGET_BYTES,
-    PAYLOADS,
+    CURRENT_SCHEMA,
+    layout_of,
     regular_file,
     require,
     validate_manifest,
@@ -95,7 +95,10 @@ def copy_payload(source, destination, expected):
     return digest.hexdigest()
 
 
-def assemble(efi, system, output, version, commit, target=None):
+def assemble(
+    efi, system, output, version, commit, target=None, schema=CURRENT_SCHEMA
+):
+    layout = layout_of(schema)
     output = Path(output).absolute()
 
     require(
@@ -114,25 +117,26 @@ def assemble(efi, system, output, version, commit, target=None):
     }
 
     manifest = {
-        "schema": 1,
+        "schema": layout.schema,
         "architecture": "x86_64",
         "boot_mode": "uefi",
         "profile": "desktop",
         "version": version,
         "source_commit": commit,
-        "minimum_target_bytes": MIN_TARGET_BYTES,
+        "minimum_target_bytes": layout.minimum_target_bytes,
         "payloads": {},
     }
 
     if target is not None:
         manifest["target"] = target
 
-    for role, (filename, size) in PAYLOADS.items():
+    for role, (filename, size) in layout.payloads.items():
         path = regular_file(inputs[role])
 
         require(
             path.stat().st_size == size,
-            f"Invalid {role} image capacity",
+            f"Invalid {role} image capacity: layout {layout.schema} "
+            f"has {size} bytes",
         )
 
         manifest["payloads"][role] = {
@@ -143,7 +147,7 @@ def assemble(efi, system, output, version, commit, target=None):
 
     validate_manifest(manifest)
 
-    required = sum(size for _, size in PAYLOADS.values())
+    required = sum(size for _, size in layout.payloads.values())
 
     require(
         shutil.disk_usage(output.parent).free
@@ -227,6 +231,12 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--target", type=json.loads)
+    parser.add_argument(
+        "--schema",
+        type=int,
+        default=CURRENT_SCHEMA,
+        help="layout of the images; 1 has a system partition of 1024 MiB",
+    )
 
     args = parser.parse_args()
 
@@ -238,6 +248,7 @@ def main():
             args.version,
             args.commit,
             args.target,
+            args.schema,
         )
 
     except (BundleError, OSError, ValueError) as exc:

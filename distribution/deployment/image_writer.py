@@ -20,8 +20,6 @@ from controller import TransferProgress
 
 SECTOR = 512
 ALIGN = 2048
-EFI_BYTES = 200 * 1024**2
-SYSTEM_BYTES = 1024 * 1024**2
 
 EFI_TYPE = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
 LINUX_TYPE = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"
@@ -48,10 +46,10 @@ def run(*args, input_text=None, capture=False):
     ).stdout
 
 
-def geometry(capacity):
+def geometry(capacity, schema):
     """Translate the authoritative bundle geometry into GPT fields."""
 
-    plan = deployment_geometry(capacity, SECTOR)
+    plan = deployment_geometry(capacity, schema, SECTOR)
 
     names = {
         "efi": "AIOS_EFI",
@@ -242,7 +240,7 @@ def construct(bundle, output, capacity):
         "Capacity below bundle minimum",
     )
 
-    parts = geometry(capacity)
+    parts = geometry(capacity, manifest["schema"])
 
     output.parent.mkdir(parents=True, exist_ok=True)
 

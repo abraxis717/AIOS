@@ -97,8 +97,9 @@ image, also a portable one, has `target_modules`: which of the policy's drivers 
 | `incompatible` | something is missing. No bundle is made: build an image with the plan |
 | `unknown` | older images do not say which modules they have. No bundle is made either |
 
-The system partition of a bundle has 1024 MiB, and the desktop image fills it but for some 20 MiB. The driver of one GPU goes in; a plan that adds firmware
-can make an image that starts from CD and does not fit: `build_wheel.py` then says so and makes nothing.
+The system partition of a bundle has 1536 MiB (1024 in bundles up to R10, see
+[linux-portable-deployment.md](linux-portable-deployment.md#bundle-layout)). A plan that adds large firmware can still make an
+image that starts from CD and does not fit: `build_wheel.py` then says by how much and makes nothing.
 
 `compatible` is about packages and modules only, and is what `compare` is for. `build_wheel.py --target-plan` asks for more: the
 image has to be built with *that* plan. At the start a system is compared with the plan inside it, so a bundle that

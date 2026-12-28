@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bundle import deployment_geometry
+from bundle import LAYOUTS, deployment_geometry
 from image_writer import geometry
 from compile_iso import (
     resolve_fat_path,
@@ -23,12 +23,13 @@ class GeometryAuthorityTests(unittest.TestCase):
             250_148_290_560,
             1_000_000_000_000,
         ):
-            with self.subTest(capacity=capacity):
+          for schema in LAYOUTS:
+            with self.subTest(capacity=capacity, schema=schema):
                 planned = deployment_geometry(
-                    capacity, 512
+                    capacity, schema, 512
                 )["partitions"]
 
-                written = geometry(capacity)
+                written = geometry(capacity, schema)
 
                 self.assertEqual(
                     len(planned), len(written)

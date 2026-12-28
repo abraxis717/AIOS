@@ -16,7 +16,7 @@ import compile_iso
 import target_plan as tp
 
 from assemble import assemble
-from bundle import PAYLOADS, BundleError, validate_manifest, verify_bundle
+from bundle import LAYOUTS, BundleError, Layout, validate_manifest, verify_bundle
 from provenance import verify_target
 
 HERE = Path(__file__).resolve().parent
@@ -459,22 +459,27 @@ class TargetPlanTests(unittest.TestCase):
         self.assertIsNone(verify_target(self.release(), other))
         with self.assertRaisesRegex(RuntimeError, "portable"):
             verify_target(directory, other)
-        manifest = {"schema": 1, "architecture": "x86_64", "boot_mode": "uefi", "profile": "desktop", "version": "0.10.0", "source_commit": "a" * 40,
+        manifest = {"schema": 2, "architecture": "x86_64", "boot_mode": "uefi", "profile": "desktop", "version": "0.10.0", "source_commit": "a" * 40,
                     "minimum_target_bytes": 2_000_000_000, "payloads": {
-                        "efi": {"file": "EFI.img", "bytes": 200 << 20, "sha256": "0" * 64}, "system": {"file": "SYSTEM.img", "bytes": 1 << 30, "sha256": "0" * 64}}}
+                        "efi": {"file": "EFI.img", "bytes": 200 << 20, "sha256": "0" * 64}, "system": {"file": "SYSTEM.img", "bytes": 1536 << 20, "sha256": "0" * 64}}}
         validate_manifest(manifest)                       # as before, and no claim
         validate_manifest(dict(manifest, target=target))
         for change in (dict(complete=True), dict(plan_digest="x"), dict(version=2), dict(image="certified"), dict(packages=["a b"]), dict(modules="i915")):
             with self.assertRaises(BundleError):
                 validate_manifest(dict(manifest, target=dict(target, **change)))
+        # What the first schema could say, and only bundles that have it still do.
+        with self.assertRaisesRegex(BundleError, "image"):
+            validate_manifest(dict(manifest, target=dict(target, image="compatible")))
+        old = dict(manifest, schema=1, payloads=dict(manifest["payloads"], system=dict(manifest["payloads"]["system"], bytes=1 << 30)))
+        validate_manifest(dict(old, target=dict(target, image="compatible")))
 
     def test_assembled_bundle_keeps_the_target(self):
         plan = self.plan(machine([INTEL]))
         target = verify_target(self.release(target=self.built(plan)))
-        small = {"efi": ("EFI.img", 4096), "system": ("SYSTEM.img", 8192)}
-        for name, size in small.values():
+        small = Layout(2, 4096, 8192, 2_000_000_000)
+        for name, size in small.payloads.values():
             (self.root / name).write_bytes(b"x" * size)
-        with mock.patch.dict(PAYLOADS, small), redirect_stdout(io.StringIO()):
+        with mock.patch.dict(LAYOUTS, {2: small}), redirect_stdout(io.StringIO()):
             for name, given in (("with", target), ("without", None)):
                 assemble(self.root / "EFI.img", self.root / "SYSTEM.img", self.root / name, "0.10.0", "a" * 40, given)
                 self.assertEqual(verify_bundle(self.root / name).get("target"), given)
@@ -499,18 +504,29 @@ class TargetPlanTests(unittest.TestCase):
                 (arguments[-1] / "EFI/entry.conf").write_text("entry")
             if arguments[0] == "debugfs":
                 Path(arguments[2].split()[-1]).write_bytes(b"system")
-            return "11111111-2222-3333-4444-555555555555"
+            return "11111111-2222-3333-4444-555555555555\nReserved block count:     1\nFree blocks:              9\nBlock size:               4096\n"
 
         with mock.patch.multiple(compile_iso, run=run, extract_iso=lambda *a: (None, None), extract_efi=efi, bind_entries=lambda *a: 1,
                                  make_image=lambda *a: None, prepare_system=lambda *a: hashlib.sha512(b"system").hexdigest(),
                                  stage=lambda *a: None), \
                 mock.patch.object(compile_iso.uuid, "uuid4", lambda: "11111111-2222-3333-4444-555555555555"), \
-                mock.patch.object(compile_iso.shutil, "disk_usage", lambda p: mock.Mock(free=1 << 40)), redirect_stdout(io.StringIO()):
+                mock.patch.object(compile_iso.shutil, "disk_usage", lambda p: mock.Mock(free=1 << 40)), redirect_stdout(io.StringIO()) as said:
             for given in ("target.json", None):
                 compile_iso.compile_iso(iso, self.root / "out", "0.10.0", "a" * 40, hashlib.sha256(b"iso").hexdigest(), given)
                 last = calls[-1]
                 self.assertIn("assemble.py", last[1])
                 self.assertEqual(last[last.index("--target") + 1:] if "--target" in last else None, [given] if given else None)
+            self.assertIn("LAYOUT_SCHEMA=2\nSYSTEM_PARTITION_BYTES=1610612736\nSYSTEM_PAYLOAD_BYTES=0\nSYSTEM_FREE_BYTES=32768\n", said.getvalue())
+            # One byte more than the partition has: said before any filesystem is made, and nothing is left.
+            def system(tree, out):
+                out.mkdir()
+                with (out / "airootfs.sfs").open("wb") as f:
+                    f.truncate((1536 << 20) + 1)
+            compile_iso.prepare_system, before = system, len(calls)
+            with self.assertRaisesRegex(RuntimeError, "does not fit: it has 1610612737 bytes, the partition 1610612736"):
+                compile_iso.compile_iso(iso, self.root / "out", "0.10.0", "a" * 40, hashlib.sha256(b"iso").hexdigest())
+            self.assertFalse([c for c in calls[before:] if c[0] in ("mkfs.ext4", "python3")])
+            self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["x.iso"])
 
     # --- from the collector's own words, if one was built
 
@@ -550,6 +566,7 @@ class TargetPlanTests(unittest.TestCase):
                 (root / "sys/class/drm" / node).symlink_to(f"../../devices/pci0000:00/{address}/drm/{node}")
                 put(f"query/{node}/access", access)
         put("usr/lib/modules/6.0-test/modules.dep", "kernel/gpu/i915.ko.zst: x\nkernel/gpu/xe.ko.zst:\n")
+        put("usr/lib/modules/6.0-test/modules.builtin", "kernel/fs/ext4/ext4.ko\n")
         return root
 
     @unittest.skipUnless(os.environ.get("AIOS_COLLECTOR"), "AIOS_COLLECTOR names no aiosctl")
@@ -571,7 +588,7 @@ class TargetPlanTests(unittest.TestCase):
             ("swapped", [other], {}, "DIFFERS", "planned 1, found 0"),
             ("unbound", [(*one[:3], None)], {}, "DIFFERS", "no driver is bound"),
             ("passed", [(*one[:3], "vfio-pci")], {}, "DIFFERS", "bound to vfio-pci, which was not planned"),
-            ("denied", [one], {"access": "denied"}, "DIFFERS", "may not open renderD128"),
+            ("denied", [one], {"access": "denied"}, "UNKNOWN", "may not open renderD128"),
         ):
             root = self.recorded(name, *devices, **more)
             before = sorted(p for p in root.rglob("*"))

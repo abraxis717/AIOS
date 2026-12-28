@@ -21,7 +21,7 @@ class GPTTests(unittest.TestCase):
             250_148_290_560,
             1_000_000_000_000,
         ):
-            regions = serialize(capacity)
+            regions = serialize(capacity, 2)
 
             self.assertEqual(
                 sum(len(data) for _, data in regions),
@@ -29,7 +29,7 @@ class GPTTests(unittest.TestCase):
             )
 
     def test_protective_mbr(self):
-        regions = dict(serialize(2_000_000_000))
+        regions = dict(serialize(2_000_000_000, 2))
 
         mbr = regions[0]
 
@@ -43,7 +43,7 @@ class GPTTests(unittest.TestCase):
     def test_header_crc(self):
         capacity = 2_000_000_000
 
-        regions = dict(serialize(capacity))
+        regions = dict(serialize(capacity, 2))
 
         for offset in (512, capacity - 512):
             value = bytearray(regions[offset])
@@ -64,7 +64,7 @@ class GPTTests(unittest.TestCase):
 
     def test_table_crc(self):
         capacity = 2_000_000_000
-        regions = dict(serialize(capacity))
+        regions = dict(serialize(capacity, 2))
 
         expected = struct.unpack_from(
             "<I", regions[512], 88
@@ -82,10 +82,10 @@ class GPTTests(unittest.TestCase):
     def test_geometry(self):
         capacity = 2_000_000_000
 
-        table = dict(serialize(capacity))[1024]
+        table = dict(serialize(capacity, 2))[1024]
 
         for index, p in enumerate(
-            geometry(capacity)
+            geometry(capacity, 2)
         ):
             first, last = struct.unpack_from(
                 "<QQ",
@@ -105,7 +105,7 @@ class GPTTests(unittest.TestCase):
 
         try:
             with self.assertRaises(RuntimeError):
-                write_fixture(fd, 2_000_000_000)
+                write_fixture(fd, 2_000_000_000, 2)
         finally:
             os.close(fd)
 
@@ -113,7 +113,7 @@ class GPTTests(unittest.TestCase):
         with tempfile.TemporaryFile() as f:
             with self.assertRaises(RuntimeError):
                 write_fixture(
-                    f.fileno(), 2_000_000_000
+                    f.fileno(), 2_000_000_000, 2
                 )
 
 
