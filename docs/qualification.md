@@ -577,6 +577,12 @@ its purpose, and why `example_graph`, `example_devices`, `example_supervise`, `e
 and `python` fail while an image is built beside them, on the base as well: they have a limited time in which work must be
 permitted. Run them alone. `aiosctl` failed for the same reason after 4 s and now waits up to 50.
 
+**What was run.** At `c6e2152`: all nine configurations, seven of them on this host and the two of Clang's sanitizers in CI,
+which passed as a whole; Memcheck on 57 programs in the order of the suite; four images and four bundles, each started in
+a virtual machine, with the answers `PORTABLE`, `MATCH`, `DIFFERS` and `DIFFERS` (there is no Intel or AMD device in such a
+machine); the transaction on loop devices with both layouts. The bundles have 461 to 530 MiB free in their system
+partition. The two that ask for hardware say nothing about hardware: **no computer was read, and no stick was written.**
+
 ## Receipts
 
 | File | Contents |
@@ -606,5 +612,7 @@ permitted. Run them alone. `aiosctl` failed for the same reason after 4 s and no
 | `qualification/r9r_workloads_receipt.json` | Managed workloads again, with the same source |
 | `qualification/r9r_environment_receipt.json` | What failed on GitHub and why; packages, desktop, ABI, both runs there |
 | `qualification/r10_environment_receipt.json` | The inventory, images and bundles for one machine, what three boots said, and what is not shown |
+| `qualification/r10r_runtime_receipt.json` | The full matrix after the corrections of R10R |
+| `qualification/r10r_environment_receipt.json` | Why CI failed; images, bundles, boots, the transaction on loop devices, digests of all logs |
 | `docs/optimization/s10.json` | S9 and S10 compared, runtime and desktop; what the bookkeeping for devices costs |
 | `docs/optimization/measurements.json` | Every figure of the comparison with S7, and the soaks |
