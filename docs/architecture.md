@@ -67,7 +67,7 @@ drones. The three are independent.
 - The authority's mutex makes publication, admission and ticket transitions
   linearizable. No lock is held while a callback of the application runs, nor
   during operations of the host on memory.
-- Lock order: async, workloads, devices, exchange, port, directory, authority, registry, memory,
+- Lock order: sessions, async, workloads, devices, exchange, port, directory, authority, registry, memory,
   ledger, pool. The control service takes none of them while holding its own. The pool's
   lock is the innermost: ticket calls that the pool makes happen without it.
 - A context has *pins*, for what the application must finish first (running tasks,
@@ -79,6 +79,8 @@ drones. The three are independent.
 - A [managed workload](managed-workloads.md) is a context whose private memory is in a process
   of its own. Its limit is a reservation in the ledger, what it has in use is drawn from that, and it
   holds one ticket while it has requests. There is no second authority for processes.
+- A table of [sessions](sessions.md) has facts and steps, and no say in memory: each step that needs
+  some asks the FMS for all of it first (`aios_fms_claim`). It is destroyed before the ledger.
 - Destroy order: workloads, control service, async services, pool, FMS, exchange, directory,
   arena, ledger and registry, authority. Each refuses (`AIOS_BUSY`) while something
   still depends on it. `close` stops new grants and admissions first.

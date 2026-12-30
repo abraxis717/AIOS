@@ -63,6 +63,7 @@ disks of the computer alone. It has run in QEMU only, not on physical hardware.
 | [docs/device-qualification.md](docs/device-qualification.md), [docs/physical-devices.md](docs/physical-devices.md) | what has been shown about devices and what not; testing yours |
 | [docs/managed-workloads.md](docs/managed-workloads.md), [docs/workload-accounting.md](docs/workload-accounting.md), [docs/workload-links.md](docs/workload-links.md) | programs in processes of their own: life, memory, frames |
 | [docs/memory-authority.md](docs/memory-authority.md), [docs/sessions.md](docs/sessions.md) | physical memory and its breakers; sessions, relevance, compression |
+| [docs/browser-sessions.md](docs/browser-sessions.md), [docs/sessions-qualification.md](docs/sessions-qualification.md) | web pages without a browser while nobody looks; what of all this was measured |
 | [docs/elpis-compatibility.md](docs/elpis-compatibility.md) | what the published Elpis host asks of a supervisor, and what of it has been shown |
 | [docs/profiles.md](docs/profiles.md), [docs/runtime-configuration.md](docs/runtime-configuration.md) | which settings for what; profiles, `aiosctl`, limits by the kernel |
 | [docs/desktop.md](docs/desktop.md) | the desktop: settings, logo, recovery |

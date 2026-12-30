@@ -43,6 +43,9 @@ An image is built from the last commit. `live_image.sh --worktree` takes the dir
 as it is, and `build.json` says so. Package versions are those of the mirror on that
 day, unless you build from a snapshot.
 
+`BROWSER=1` adds the optional engine for `aiosctl web` ([browser-sessions.md](browser-sessions.md));
+the result is in `image-browser`. Firefox is in the desktop image as before, without a cache on disk.
+
 An image can also have what one machine needs in addition: [target-builds.md](target-builds.md).
 
 ## Build the same again

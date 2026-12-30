@@ -67,3 +67,40 @@ built in writes the block format of LZ4, was written for this, and needs 16 KiB 
 Measurements against liblz4 and zstd: [sessions-qualification.md](sessions-qualification.md).
 
 Everything is in memory only and gone when the program ends.
+
+## The keeper
+
+`aios-sessions` puts this to use for one person: programs of the desktop and web pages. It is the one
+owner of a graph and of a runtime instance with breakers; `aiosctl sessions`, `aiosctl session`,
+`aiosctl web` ([browser-sessions.md](browser-sessions.md)) and the Session Inspector only ask it. The
+desktop starts it if it is installed, and it ends with the session. `AIOS_SESSIONS=0` leaves it out.
+
+    aiosctl sessions               everything it knows
+    aiosctl sessions status        limits, breakers, and whether its state is in memory only
+    aiosctl session pin|unpin|compact|dormant|restore|close ID
+
+What it does on its own, once a second and only while memory is short: with the soft breaker open the
+least relevant sessions are compressed, with the hard or emergency one they become descriptors,
+until the breaker is satisfied. Only pages, and programs that ask for it, are ever chosen. Without
+shortage a page that has not been used for two minutes is marked idle, and nothing is taken.
+
+Its limits follow from usable memory less what integrated graphics may take; `aios-sessions --policy
+GIB` prints them for any machine. All state is in memory. `status` says whether the runtime
+directory, the directory for temporary files and the home directory are really that: it asks the
+kernel for the file system, for an overlay that of its upper layer, and whether a swap area on a
+disk could get their pages. A name such as `/tmp` proves nothing.
+
+### Programs
+
+The desktop's shell tells the keeper which windows exist, whose process each belongs to, which one
+has the keyboard, and, every ten seconds at most, that the person has used the input devices — not
+what was typed. Processor time and network traffic are not use.
+
+A program is one session with its windows and processes below it. It can be put away only if its
+desktop entry says `X-AIOS-Restorable=true`: closing it asks nothing, and started again it is the
+same. AIOS sets that for System Properties and the inspector and for no foreign program, because
+only its author can know. "Putting away" closes its window as a person would, so a program that
+wants to ask still can, and then stays. Terminals, editors, players and downloads therefore stay, with their
+memory, until somebody closes them. No process is killed, frozen or written to a disk.
+
+Restoring starts it again and gives it the same logical number.

@@ -77,7 +77,7 @@ struct aios_authority {
     aios_lane_slot lanes[];
 };
 
-/* Lock order: async, workloads, devices, exchange, port, directory, authority, registry,
+/* Lock order: sessions, async, workloads, devices, exchange, port, directory, authority, registry,
    memory, ledger, pool. That of the control service comes after the authority's and is, like the
    pool's, a leaf: nothing else is ever locked, allocated or called back while
    holding it. No lock is held across an application callback

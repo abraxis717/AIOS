@@ -85,6 +85,17 @@ R10R corrected what R10 claimed too easily. Keep it so:
 | Layout | `LAYOUTS` in `bundle.py`, by manifest schema. A new size is a new schema; never edit an old row, never take a size from a manifest |
 | Memcheck | it runs one thread at a time and the mutexes are not fair: a test thread that calls without a pause starves the others. `sched_yield` outside of every lock |
 
+## R10R2 in brief
+
+| | |
+|---|---|
+| Memory | `aios/physical.h`, `aios/breaker.h`; in the FMS (`src/core/controller.c`). The breakers publish nothing of their own. `aios_fms_claim` is the only way to memory for an operation: by its peak, decided and reserved in one step |
+| Sessions | `aios/session.h`, `src/core/session.c`: a table with a contract of its owner. No thread, no process, no file |
+| Keeper | `tools/sessions/keeper.c`: main thread answers, a second one does what takes time. `web.c` pages, `programs.c` windows, `engine.c` managed workloads |
+| Engine | `tools/sessions/engine.h` is the protocol, `obscura.c` the bridge, `distribution/arch/packages/aios-obscura` the pin |
+| Desktop | `desktop/shell/reporter.cpp` tells what is there; it stores nothing up, but compares |
+| Never | a second place that decides about memory; ending a program that did not say it can be started again; cookies in the table; relevance from processor time or traffic; a compressed copy published before it was compared; `/tmp` taken for memory because of its name |
+
 ## SEND BACK
 
 Return a compact terminal receipt with `PHASE`, `SOURCE_HEAD`, `STATUS`, `PLATFORMS`, `BUILD_EXIT`, `TEST_COUNTS`, `ARM_RESULT`, `SHAS`, `BLOCKERS`, `PRODUCTION_QUALIFIED=false` unless comprehensively demonstrated, and `NEXT`. Retain verbose logs and archives locally; no user-upload requirement. No invented PASS or parity claims.
