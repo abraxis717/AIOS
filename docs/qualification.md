@@ -598,6 +598,12 @@ Faults that only the whole run found, all corrected:
 - Users may not enter the directory of the layer below the live system, so the keeper could not say that it is in memory.
 - A page that had just been read could not be reclaimed even in an emergency.
 - In the inspector the names had no room left when the other columns were wide, and typing did not find a program then.
+- A program that had just been put away sometimes came back at once. When the desktop reported anything of a window while that
+  program was still closing, the keeper took it for a program that its user had started again. `tests/test_programs.c` reports
+  at exactly that moment.
+- A test of the governor read contexts that were still being made, when the computer was short of memory right at its start. Only
+  the test was wrong.
+- The endurance run took `MemAvailable` for all that is free. It is not: see [memory-authority.md](memory-authority.md).
 
 ## Receipts
 

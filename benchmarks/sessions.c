@@ -57,6 +57,13 @@ static uint64_t field(const char *file,const char *name) {
     fclose(f);return v;
 }
 static uint64_t available(void){return field("/proc/meminfo","MemAvailable:")*1024;}
+/* Linux keeps freed pages in a list for each processor, hundreds of MiB after much was given back at once,
+   and takes a page out of the count of free ones for as long as it is there. They are free all the same. */
+static uint64_t listed(void) {
+    char line[256];uint64_t pages=0;FILE *f=fopen("/proc/zoneinfo","r");if(!f)return 0;
+    while(fgets(line,sizeof(line),f)){const char *at=line+strspn(line," ");if(!strncmp(at,"count:",6))pages+=strtoull(at+6,NULL,10);}
+    fclose(f);return pages*(uint64_t)sysconf(_SC_PAGESIZE);
+}
 static uint64_t resident(void){return field("/proc/self/status","VmRSS:")*1024;}
 static uint64_t swap_used(void){return (field("/proc/meminfo","SwapTotal:")-field("/proc/meminfo","SwapFree:"))*1024;}
 static uint64_t tick(void) {
@@ -221,14 +228,16 @@ static int endure(uint64_t seconds,uint64_t ballast) {
     OK(aios_session_focus(table,s[MANY]));
     most_felt=(uint32_t)seconds*120+100;felt=calloc(most_felt,sizeof(*felt));MUST(felt);
     pthread_t p;MUST(pthread_create(&p,NULL,person,&s[MANY])==0);
-    const uint64_t end=ns()+seconds*SECOND;uint64_t given=0,least=with,first_ledger=all().committed;
+    const uint64_t end=ns()+seconds*SECOND;uint64_t given=0,least=with,least_free=with,most_listed=0,first_ledger=all().committed;
     uint32_t waves=0,woken=0,refusals=0,saved=0;uint64_t weighed=0,seed=3,rss_high=0,rss_low=UINT64_MAX,settled=0;
     /* Waves: ballast grows until the hard breaker is open, stays a moment, and goes. */
     while(ns()<end) {
         weighed=0;waves++;const uint64_t rss=resident();if(rss>rss_high)rss_high=rss;
         for(uint32_t k=0;k<40 && ns()<end;k++) {
             aios_breaker_status b[AIOS_BREAKER_COUNT];uint64_t free_=tick();OK(aios_fms_get_breakers(fms,b));
+            const uint64_t aside=listed();if(aside>most_listed)most_listed=aside;
             if(free_<least)least=free_;
+            if(free_+aside<least_free)least_free=free_+aside;
             if(b[AIOS_BREAKER_SOFT].state!=AIOS_BREAKER_CLOSED) {
                 const uint64_t had=resident();aios_reclaim_result g;
                 OK(aios_sessions_reclaim(table,64*MIB,48,AIOS_RESIDENCY_COMPRESSED,&g));given+=g.reclaimed_bytes;
@@ -257,6 +266,7 @@ static int endure(uint64_t seconds,uint64_t ballast) {
     metric("pressure","waves",waves);metric("pressure","breaker_transitions",(double)moved);metric("pressure","admissions_refused",refusals);
     metric("pressure","emergency_trips",(double)b[AIOS_BREAKER_EMERGENCY].trips);
     metric("pressure","least_available_above_emergency_mib",((double)least-(double)kept)/MIB);
+    metric("pressure","least_free_above_emergency_mib",((double)least_free-(double)kept)/MIB);metric("pressure","most_listed_mib",(double)most_listed/MIB);
     metric("pressure","reclaimed_told_mib",(double)given/MIB);metric("pressure","reclaimed_resident_mib",(double)settled/MIB);
     metric("pressure","resident_high_mib",(double)rss_high/MIB);metric("pressure","resident_low_mib",(double)rss_low/MIB);
     metric("pressure","compressed_at_once",saved);metric("pressure","woken",woken);metric("pressure","transitions",(double)z.transitions);
@@ -264,7 +274,9 @@ static int endure(uint64_t seconds,uint64_t ballast) {
     distribution("person",felt,atomic_load(&feels));free(felt);
     MUST(waves && z.compressions && z.restorations && settled);
     MUST(all().committed==first_ledger && !z.objects && !z.store_bytes);         /* as at the beginning */
-    MUST(least>kept && !b[AIOS_BREAKER_EMERGENCY].trips);
+    /* What was free never came near the last limit. The breaker knows only what the kernel counts:
+       it has opened if that was below its limit, and not otherwise. */
+    MUST(least_free>kept && (b[AIOS_BREAKER_EMERGENCY].trips!=0)==(least<kept));
     MUST(swap_used()==swapped && field("/proc/self/io","write_bytes:")==wrote);
     for(uint32_t i=0;i<=MANY;i++){OK(aios_session_retire(table,s[i]));MUST(munmap(a[i].state,a[i].bytes)==0);}
     shut();

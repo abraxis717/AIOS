@@ -20,6 +20,7 @@ typedef struct {
     uint32_t application,windows,window;   /* window: the latest of them */
     int64_t pid;uint64_t started;
     int away;                          /* put away, or being so: it stays without a process */
+    int leaving;                       /* being put away: until it is over, its window and process are the old ones */
     int restoring;                     /* a process is being waited for */
     int browser;
 } instance;
@@ -172,7 +173,7 @@ int programs_returned(programs *p,aios_session *s) {
     LOCK(p);
     for(uint32_t k=0;k<PROGRAMS_INSTANCES && !found;k++) {
         const instance *i=&p->all[k];
-        if(i->used && i->away && i->pid && i->windows && !i->restoring){*s=i->id;found=1;}
+        if(i->used && i->away && i->pid && i->windows && !i->leaving && !i->restoring){*s=i->id;found=1;}
     }
     UNLOCK(p);return found;
 }
@@ -244,7 +245,7 @@ int programs_release(programs *p,aios_session s,void *user) {
     instance *i=user;char line[40];(void)s;uint64_t now;
     LOCK(p);
     const int64_t pid=i->pid;const uint64_t started=i->started;
-    (void)snprintf(line,sizeof(line),"close %u",i->window);i->away=1;
+    (void)snprintf(line,sizeof(line),"close %u",i->window);i->away=i->leaving=1;
     UNLOCK(p);
     int over=0;
     if(p->tell && p->tell(p->user,line))
@@ -253,6 +254,7 @@ int programs_release(programs *p,aios_session s,void *user) {
     if(over && i->pid==pid)lost_process(p,i);
     if(over)i->restoring=0;
     if(!over)i->away=0;
+    i->leaving=0;
     UNLOCK(p);
     return over?AIOS_OK:AIOS_BUSY;
 }

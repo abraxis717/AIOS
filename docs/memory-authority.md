@@ -40,6 +40,12 @@ uncertainty. What nobody could measure is `unknown` and never 0.
 figure anywhere. One process at a time can be asked for its proportional share
 (`aios_host_process_memory`); that walks its pages and is not for every second.
 
+`MemAvailable` can be too small. Linux keeps freed pages in a list for each processor and does not count
+them as free while they are there. After hundreds of MiB were given back at once, up to 1 GiB of 16 GiB was
+in these lists for seconds to minutes (`count:` in `/proc/zoneinfo`). Breakers go by what the kernel counts,
+so they may open early then, never late. The kernel empties the lists itself when memory is really short, and
+the lists are not added here: that would promise memory twice when it does so at that moment.
+
 ## Breakers
 
 | Breaker | Watches | Usual limit, with e = 1/16 of usable memory, 192 MiB to 2 GiB | Open |
