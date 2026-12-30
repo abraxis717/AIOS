@@ -3,6 +3,7 @@
  * match begins in the last 12, as the format asks for. Written from the description of the
  * format. */
 #include "aios/codec.h"
+#include "internal.h"
 #include <string.h>
 
 #define BITS 12
@@ -89,7 +90,7 @@ static int walk(const byte *p,uint64_t bytes,byte *to,const byte *original,uint6
         if(n>(uint64_t)(end-p) || n>size-at)return AIOS_INVALID;
         if(n) {
             if(to)memcpy(to+at,p,(size_t)n);
-            else if(memcmp(original+at,p,(size_t)n)!=0)return AIOS_INVALID;
+            else if(!aios_same_bytes(original+at,p,n))return AIOS_INVALID;
         }
         p+=n;at+=n;
         if(p==end)return at==size && !(token&15)?AIOS_OK:AIOS_INVALID;
@@ -106,7 +107,7 @@ static int walk(const byte *p,uint64_t bytes,byte *to,const byte *original,uint6
         if(!distance || distance>at || n>size-at)return AIOS_INVALID;
         const byte *old=base+at-distance;
         if(!to) {
-            if(memcmp(original+at,old,(size_t)n)!=0)return AIOS_INVALID;
+            if(!aios_same_bytes(original+at,old,n))return AIOS_INVALID;
         } else if(distance>=n)memcpy(to+at,old,(size_t)n);
         else for(uint64_t i=0;i<n;i++)to[at+i]=old[i];
         at+=n;

@@ -622,7 +622,7 @@ static int pack(aios_sessions *t,node *e,aios_session h) {
     }
     if(rc==AIOS_OK) {
         if(t->codec.verify)rc=t->codec.verify(t->codec.context,to,done,state,n);
-        else if((rc=t->codec.expand(t->codec.context,to,done,work,n))==AIOS_OK && memcmp(work,state,(size_t)n)!=0)rc=AIOS_INTERNAL;
+        else if((rc=t->codec.expand(t->codec.context,to,done,work,n))==AIOS_OK && !aios_same_bytes(work,state,n))rc=AIOS_INTERNAL;
         if(rc!=AIOS_OK)rc=AIOS_INTERNAL;
     }
     AIOS_FREE(work);

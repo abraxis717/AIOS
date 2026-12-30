@@ -15,6 +15,7 @@
 #include "aios/workload.h"
 #include <stddef.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* Allocation boundary. The qualification build redirects these to a
    fault-injecting allocator to exercise every failure path. */
@@ -260,6 +261,13 @@ int AIOS_PUBLISH_FAULT(void);
 #define AIOS_PUBLISH_FAULT() 0
 #endif
 
+/* Not memcmp: of a comparison with 0 some compilers make a call of bcmp, which not every C library has. */
+static inline int aios_same_bytes(const void *a,const void *b,uint64_t n) {
+    const unsigned char *p=a,*q=b;uint64_t v,w;
+    for(;n>=8;n-=8,p+=8,q+=8){memcpy(&v,p,8);memcpy(&w,q,8);if(v!=w)return 0;}
+    while(n--)if(*p++!=*q++)return 0;
+    return 1;
+}
 static inline int aios_valid_platform(const aios_platform *p) {
     return p && p->mutex_create && p->mutex_lock && p->mutex_unlock && p->mutex_destroy;
 }
