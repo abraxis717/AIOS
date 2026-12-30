@@ -40,7 +40,9 @@ sudo pacman -Rs aios-tools aios-runtime
 Nothing is started or enabled by installing. `aios-desktop` adds a session that you
 start yourself with `aios-session-start` from a text console, or choose in a display
 manager. `aios-live-profile` and `aios-live-desktop` are only of use in a live image and
-stay inactive on an installed system. [deployment.md](deployment.md#packages) lists them all.
+stay inactive on an installed system. `aios-obscura` is the optional browser engine for
+`aiosctl web`: `packages.sh aios-obscura` builds it, no other package needs it, and it is in an
+image only if that was asked for ([browser-sessions.md](browser-sessions.md#obscura)). [deployment.md](deployment.md#packages) lists them all.
 
 ## Devices
 

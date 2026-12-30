@@ -31,6 +31,10 @@ order ([`aios/instance.h`](../include/aios/instance.h)).
 | `sampling.watch_ms` | 5 | shortest time between two looks at the available memory; 0: none |
 | `sampling.pressure_events` | `true` | also listen to the kernel's notice of memory stalls, where it offers that |
 | `memory.trim_after_ms` | 5000 | without an allocation for so long, free pages go back; 0: never |
+| `memory.breakers` | `false` | memory breakers with limits that follow from this machine; see [memory-authority.md](memory-authority.md) |
+| `memory.refuse_disk_swap` | `false` | no admission while a swap area on a device exists; needs breakers |
+| `memory.gpu_shared_mib`, `.usable_mib` | 0, 0 | kept out for integrated graphics; act as if the machine had only so much |
+| `sessions.…` | see the schema | bounds and times of the session graph, for programs that keep one; see [sessions.md](sessions.md) |
 | `diagnostics` | `true` | serve snapshots |
 
 What is absent keeps its default. An unknown name, a number out of range or a

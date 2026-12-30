@@ -1,5 +1,5 @@
 /* What the session table, relevance, admission, compression and restoration cost, and whether they
- * hold under real pressure: ballast takes memory of this computer, the breakers see it, sessions
+ * hold under real pressure: another program takes memory of this computer, the breakers see it, sessions
  * become smaller, and come back when it is gone.
  *
  *   aios_sessions_bench [seconds N] [ballast MIB] [cycles N]
@@ -12,6 +12,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #define SECOND UINT64_C(1000000000)
 #define N 1024u
@@ -168,6 +169,21 @@ static void states(uint64_t bytes,uint32_t rounds,const char *name) {
 }
 
 /* --- under pressure ----------------------------------------------------------------------------- */
+/* Another program, of which nobody here knows: it takes memory, and gives it back, when told to. */
+static int to_other[2],from_other[2];static pid_t other;
+static void other_begin(uint64_t ballast,uint64_t step) {
+    MUST(pipe(to_other)==0 && pipe(from_other)==0);(void)fflush(stdout);other=fork();MUST(other>=0);
+    if(other)return;
+    (void)close(to_other[1]);char *p=NULL,c;uint64_t have=0;
+    while(read(to_other[0],&c,1)==1) {
+        if(c=='+'){if(!p)p=room(ballast);if(have<ballast){memset(p+have,1,step);have+=step;}}
+        else {if(p)MUST(munmap(p,ballast)==0);p=NULL;have=0;}
+        if(write(from_other[1],&c,1)!=1)break;
+    }
+    _exit(0);
+}
+static void other_does(char c){MUST(write(to_other[1],&c,1)==1 && read(from_other[0],&c,1)==1);}
+static void other_ends(void){(void)close(to_other[1]);int st;MUST(waitpid(other,&st,0)==other && WIFEXITED(st) && !WEXITSTATUS(st));}
 #define MANY 192u
 static atomic_int ending;static uint64_t *felt;static atomic_uint feels;static uint32_t most_felt;
 /* Somebody at the keyboard: one session, 100 times a second, wants to be seen at once. */
@@ -185,6 +201,7 @@ static void endure(uint64_t seconds,uint64_t ballast) {
     aios_sessions_config c;OK(aios_sessions_defaults(&c,sizeof(c)));
     c.half_life_ns=SECOND/4;c.min_residency_ns=SECOND/10;c.restore_interval_ns=SECOND/100;c.object_bytes=4*MIB;c.store_bytes=MANY*2*MIB;
     static app a[MANY+1];static aios_session s[MANY+1];
+    const uint64_t step=ballast/16;other_begin(ballast,step);
     for(uint32_t i=0;i<=MANY;i++){a[i]=(app){NULL,i==MANY?64*1024:2*MIB,i+1,0};make(&a[i]);}
     const uint64_t with=available(),swapped=swap_used(),wrote=field("/proc/self/io","write_bytes:");
     set_up(ballast*7/16,&c);         /* so that what the sessions give back is not enough */
@@ -193,11 +210,10 @@ static void endure(uint64_t seconds,uint64_t ballast) {
     most_felt=(uint32_t)seconds*120+100;felt=calloc(most_felt,sizeof(*felt));MUST(felt);
     pthread_t p;MUST(pthread_create(&p,NULL,person,&s[MANY])==0);
     const uint64_t end=ns()+seconds*SECOND;uint64_t given=0,least=with,held_least=UINT64_MAX,first_ledger=all().committed;
-    uint32_t waves=0,woken=0,refusals=0,saved=0;char *weight=NULL;uint64_t weighed=0,seed=3,rss_high=0,rss_low=UINT64_MAX,settled=0;
-    const uint64_t step=ballast/16;
+    uint32_t waves=0,woken=0,refusals=0,saved=0;uint64_t weighed=0,seed=3,rss_high=0,rss_low=UINT64_MAX,settled=0;
     /* Waves: ballast grows until the hard breaker is open, stays a moment, and goes. */
     while(ns()<end) {
-        weight=room(ballast);weighed=0;waves++;const uint64_t rss=resident();if(rss>rss_high)rss_high=rss;
+        weighed=0;waves++;const uint64_t rss=resident();if(rss>rss_high)rss_high=rss;
         for(uint32_t k=0;k<40 && ns()<end;k++) {
             aios_breaker_status b[AIOS_BREAKER_COUNT];uint64_t free_=tick();OK(aios_fms_get_breakers(fms,b));
             if(free_<least)least=free_;
@@ -208,13 +224,13 @@ static void endure(uint64_t seconds,uint64_t ballast) {
             }
             aios_reservation r;
             if(b[AIOS_BREAKER_HARD].state==AIOS_BREAKER_OPEN){MUST(aios_fms_claim(fms,AIOS_BREAKER_ADMISSION,AIOS_MEMORY_RUNTIME_METADATA,MIB,&r)==AIOS_REFUSED);refusals++;}
-            else if(weighed<ballast){memset(weight+weighed,1,step);weighed+=step;}
+            else if(weighed<ballast){other_does('+');weighed+=step;}
             if(k%8==7){uint32_t i=(uint32_t)bench_draw(&seed)%MANY;int rc=aios_session_wake(table,s[i]);MUST(rc==AIOS_OK || rc==AIOS_REFUSED || rc==AIOS_BUSY);if(rc==AIOS_OK)woken++;}
             pause_ns(SECOND/50);
         }
         aios_sessions_stats z=stats();if(z.objects>saved)saved=z.objects;
-        const uint64_t low=resident()-weighed;if(low<rss_low)rss_low=low;
-        MUST(munmap(weight,ballast)==0);
+        const uint64_t low=resident();if(low<rss_low)rss_low=low;
+        other_does('-');
         /* It is over: everybody comes back, as fast as the breakers allow. */
         for(uint32_t left=MANY,tries=0;left && tries<200 && ns()<end+5*SECOND;tries++) {
             (void)tick();left=0;
@@ -223,7 +239,7 @@ static void endure(uint64_t seconds,uint64_t ballast) {
         }
         const uint64_t h=all().committed;if(h<held_least)held_least=h;
     }
-    atomic_store(&ending,1);MUST(pthread_join(p,NULL)==0);
+    atomic_store(&ending,1);MUST(pthread_join(p,NULL)==0);other_ends();
     for(uint32_t i=0;i<=MANY;i++)MUST(whole(&a[i]));
     aios_sessions_stats z=stats();aios_breaker_status b[AIOS_BREAKER_COUNT];OK(aios_fms_get_breakers(fms,b));uint64_t moved=0;
     for(int i=0;i<AIOS_BREAKER_COUNT;i++)moved+=b[i].transitions;

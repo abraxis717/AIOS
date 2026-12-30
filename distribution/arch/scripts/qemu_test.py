@@ -641,6 +641,37 @@ printf 'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConn
 """
 
 
+def shortage(m, u, engine):
+    """Another program takes nearly all memory of the machine, down to between the hard limit and the
+    emergency reserve; the desktop has to stay usable, and nothing may be ended for it."""
+    said = u('aiosctl sessions status')
+    value, unit = re.search(r'^Never given to anybody +([\d.]+) (\w+)', said, re.M).groups()
+    reserve = float(value) * {'MiB': 1, 'GiB': 1024}[unit]
+    free = lambda: int(m.sh("awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo"))
+    desktop = "pgrep -x 'aios-shell|fvwm3|Xorg|aios-inspector|aios-sessions' | sort | xargs"
+    answers = lambda: sorted(int(x) for x in u('for i in $(seq 20); do a=$(date +%s%N); aios-shellctl state >/dev/null; b=$(date +%s%N); echo $(((b-a)/1000000)); sleep 0.1; done').split())
+    before, there, quiet = free(), m.sh(desktop), answers()
+    take = int(before - 1.25 * reserve)
+    u(f'(setsid sh -c "(head -c {take}M /dev/zero; sleep 600) | tail -c {take + 64}M" >/dev/null 2>&1 &); true')
+    opened = m.until(lambda: re.search('^  hard +open$', u('aiosctl sessions status'), re.M), 300)
+    left, busy = free(), answers()
+    (out / f'{m.name}-shortage.txt').write_text(u('aiosctl sessions status; aiosctl sessions') + m.sh('grep -E "^(Mem|Swap|Anon|Shmem)" /proc/meminfo; cat /proc/pressure/memory'))
+    m.check(bool(opened) and left > reserve, f'{take} MiB are taken by somebody else, {left} of {before} MiB are left, and the hard breaker is open')
+    m.numbers['shortage'] = {'available_before_mib': before, 'available_mib': left, 'shell_ms': quiet, 'shell_short_of_memory_ms': busy}
+    m.check(busy[-1] < 2000, f'the desktop answers in {busy[10]} ms, {busy[-1]} at most; {quiet[10]} and {quiet[-1]} before')
+    m.picture('shortage')
+    if engine:
+        said = u('aiosctl web open http://127.0.0.1:8931/more 2>&1; true', 120)
+        m.check('memory' in said and 'active' not in said, 'no new page now: ' + said)
+    m.check(m.sh(desktop) == there and bool(m.window('System Properties')), 'nothing of the desktop has been ended, and no program')
+    m.check(m.sh('grep -c . /proc/swaps') == '1' and m.sh("awk '/^oom_kill /{print $2}' /proc/vmstat") == '0', 'no swap, and the kernel had to end nothing')
+    m.sh('pkill -x tail; true')
+    m.check(bool(m.until(lambda: not re.search('^  .*(open|recovering)$', u('aiosctl sessions status'), re.M), 60)), 'when it is over all breakers close')
+    if engine:
+        said = u('aiosctl web open http://127.0.0.1:8931/more 2>&1; true', 120)
+        m.check('active' in said, 'and pages are opened again: ' + said)
+
+
 def desktop_sessions():
     """Applications and pages as sessions: what the policy makes of this machine, where state is
     kept, a program that is put away and comes back, and with the optional engine web pages."""
@@ -701,6 +732,8 @@ def desktop_sessions():
         m.numbers['page_restored_ms'] = round(1000 * (time.monotonic() - began))
         m.check('active' in said and 'made 200000 rows' in u(f'aiosctl web read {page}'), 'restored: ' + said)
         m.picture('inspector-with-pages')
+    shortage(m, u, engine)
+    if engine:
         u('pkill -x aios-sessions; sleep 3')
         m.check(m.sh('pgrep -x obscura-worker; pgrep -x aios-obscura; true') == '', 'without the keeper no engine is left')
     m.off(lambda: m.leave('poweroff'))

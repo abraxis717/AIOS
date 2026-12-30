@@ -93,7 +93,8 @@ no free range fits (`test_memory.c` checks this against a model).
 
 It bounds memory obtained through the runtime. It does not see `malloc` in the
 application, thread stacks or mappings, and cannot limit the process or the
-host; use a cgroup for that.
+host; use a cgroup for that. Whose memory it is, on the whole computer, and when nothing more is
+admitted, is in [memory-authority.md](memory-authority.md).
 
 ## Giving pages back
 

@@ -53,6 +53,14 @@ figure anywhere. One process at a time can be asked for its proportional share
 | unmanaged | programs that are not managed | above 3/4 of usable, less graphics | as admission |
 | swap | swap areas on devices | any | reported: "no disk swap" is not satisfied; as admission only with `refuse_disk_swap` |
 
+Pressure reported by the kernel (PSI) counts beside all this. It is about waiting, not about room: after
+a large program was started or built it can say WARNING for some seconds with gigabytes free, and then
+nothing is admitted either. Who can wait should ask again; the session keeper does for up to 15 s.
+
+`lanes_kept` is for owners whose work needs memory rather than speed. Usually busy processors alone
+can withdraw every lane, and with them all admissions. With `lanes_kept = 1` that many lanes stay
+however busy other programs are; memory decides as before. The keeper sets it, profiles cannot.
+
 One opens at once. It closes after its minimum time *and* a number of samples in a row a quarter
 beyond its limit; without evidence it stays open. Nothing here ends a process, and AIOS never
 changes swap.
