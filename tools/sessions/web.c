@@ -1,8 +1,10 @@
+#define _POSIX_C_SOURCE 200809L
 #include "web.h"
 #include "text.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #define PIECE 32768u
 typedef struct {
     int kind,used;
@@ -54,8 +56,16 @@ static void forget_text(web *w,page *p) {
 }
 static int keep_text(web *w,page *p,char *text,uint32_t bytes) {
     aios_reservation r;
-    uint64_t now;int rc=w->c.platform->monotonic_ns(w->c.platform->context,&now);
-    if(rc==AIOS_OK)rc=aios_ledger_reserve(w->c.ledger,AIOS_MEMORY_RUNTIME_METADATA,NULL,(uint64_t)bytes+1,now,&r);
+    uint64_t now,until=0;int rc;
+    for(;;) {
+        rc=w->c.platform->monotonic_ns(w->c.platform->context,&now);if(rc!=AIOS_OK)return rc;
+        if(!until)until=now+UINT64_C(2000000000);
+        rc=aios_ledger_reserve(w->c.ledger,AIOS_MEMORY_RUNTIME_METADATA,NULL,(uint64_t)bytes+1,now,&r);
+        /* Stale: another thread has shown the ledger a later time since. That is no refusal.
+           And a refusal may be over with the next measurement. */
+        if((rc!=AIOS_STALE && rc!=AIOS_REFUSED) || now>=until)break;
+        if(rc==AIOS_REFUSED)(void)nanosleep(&(struct timespec){0,20000000},NULL);
+    }
     if(rc!=AIOS_OK)return rc;
     rc=aios_ledger_commit(w->c.ledger,&r);if(rc!=AIOS_OK)return rc;
     forget_text(w,p);
@@ -99,7 +109,7 @@ static int load(web *w,page *p,aios_session s,const char *address) {
         p->engine=at+1;fresh=1;show_process(w,p,s);
     }
     int rc=engine_load(w->c.engines,p->engine-1,address,&f,&text,&bytes,w->why);
-    if(rc==AIOS_OK && (rc=keep_text(w,p,text,bytes))!=AIOS_OK){free(text);(void)snprintf(w->why,sizeof(w->why),"no room in memory for its text now");}
+    if(rc==AIOS_OK && (rc=keep_text(w,p,text,bytes))!=AIOS_OK){free(text);(void)snprintf(w->why,sizeof(w->why),"no room in memory for its text now (%d)",rc);}
     /* What it shows now is not known, or is half of another page: the text that is here stays, and
        it goes. Only one that has nothing new to say about the same page is as good as before. */
     if(rc!=AIOS_OK){if(fresh || address || rc!=AIOS_REFUSED)end_engine(w,p);return rc;}

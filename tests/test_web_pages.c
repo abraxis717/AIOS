@@ -7,6 +7,8 @@
 #include "../tools/sessions/volatile.h"
 #include "support/web_rig.h"
 #include <dirent.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -155,6 +157,26 @@ static void test_pool(void) {
     CHECK(charged()==before);
 }
 /* Engines that fail: the page survives, nothing is left behind. */
+/* The ledger is shared: whoever is late to its lock has not been refused. */
+static atomic_int others;
+static void *other_user(void *arg) {
+    struct timespec t;aios_reservation r;(void)arg;
+    while(atomic_load(&others)) {
+        clock_gettime(CLOCK_MONOTONIC,&t);
+        if(aios_ledger_reserve(rig.part.ledger,AIOS_MEMORY_RUNTIME_METADATA,NULL,64,(uint64_t)t.tv_sec*UINT64_C(1000000000)+(uint64_t)t.tv_nsec,&r)==AIOS_OK)
+            (void)aios_ledger_rollback(rig.part.ledger,&r);
+    }
+    return NULL;
+}
+static void test_company(void) {
+    aios_session s;char why[128]="";pthread_t t[2];int refused=0;
+    CHECK_MSG(web_open(w,"http://test/plain",&s,why)==AIOS_OK,why);
+    atomic_store(&others,1);for(int i=0;i<2;i++)CHECK(pthread_create(&t[i],NULL,other_user,NULL)==0);
+    for(int i=0;i<300;i++)if(web_go(w,s,"http://test/plain",why)!=AIOS_OK)refused++;
+    atomic_store(&others,0);for(int i=0;i<2;i++)CHECK(pthread_join(t[i],NULL)==0);
+    CHECK_MSG(!refused,why);
+    CHECK(web_close(w,s)==AIOS_OK);
+}
 static void test_failures(void) {
     aios_session s;char why[128]="";const uint64_t before=charged();uint32_t total;
     static const char *const bad[][2]={{"http://test/hang","too long"},{"http://test/crash","crash"},{"http://test/junk","no sense"},{"http://test/file","no sense"}};
@@ -209,7 +231,7 @@ int main(void) {
     if(!program)program=AIOS_ENGINE;
     const uint32_t descriptors=entries("/proc/self/fd");
     open_all(2,16);
-    test_life();test_pool();test_failures();
+    test_life();test_pool();test_company();test_failures();
     shut_all();
     open_all(1,256);test_dormant(256);shut_all();
     CHECK(entries("/proc/self/fd")==descriptors);

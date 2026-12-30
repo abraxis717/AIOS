@@ -63,6 +63,33 @@ in_root "$root" bash -c 'export XDG_RUNTIME_DIR=$(mktemp -d); cd /tmp/examples; 
 ok "one local service in Python answers clients in C, Rust and Python"
 pac -R aios-python >/dev/null; listing | comm -13 /tmp/before_python - >/tmp/left
 [ ! -s /tmp/left ] || no "aios-python left $(head -3 /tmp/left | xargs)"; ok "aios-python is removed"
+# Sessions: with nothing to browse with at first, then with the optional engine if it was built.
+sessions() { in_root "$root" env XDG_RUNTIME_DIR=/tmp/run HOME=/tmp "$@"; }
+keeper() { sessions sh -c "$1 setsid aios-sessions >/tmp/keeper 2>&1 & for i in \$(seq 100); do aiosctl sessions status >/dev/null 2>&1 && exit; sleep 0.1; done; cat /tmp/keeper; exit 1"; }
+stopped() { in_root "$root" sh -c 'kill $(cat /tmp/run/keeper.pid 2>/dev/null || for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = aios-sessions ] && echo ${p#/proc/}; done); sleep 1'; }
+running() { in_root "$root" sh -c 'cat /proc/[0-9]*/comm 2>/dev/null' | grep -c "^$1" || true; }
+mkdir -m 700 "$root/tmp/run"; keeper ''
+sessions aiosctl sessions status >/tmp/said; grep -q '^Browser engines *none can be started here$' /tmp/said; ok "the session keeper runs without a browser engine"
+if sessions aiosctl web open http://127.0.0.1:1/ 2>/tmp/said; then no "a page without an engine"; fi; ok "and says so when asked for a page: $(cat /tmp/said)"
+stopped; [ "$(running aios-sessions)" = 0 ]; ok "it ends when told to"
+if [ -n "$(one aios-obscura '[0-9]*')" ]; then
+    listing >/tmp/before_engine
+    pac -U "$(one aios-obscura '[0-9]*')" >/dev/null; pac -Qkk aios-obscura >/dev/null; ok "the optional engine installs: $(in_root "$root" du -sh /usr/lib/aios/obscura-worker | cut -f1)"
+    [ -s "$root/usr/share/licenses/aios-obscura/LICENSE.obscura" ] && [ "$(wc -l <"$root/usr/share/licenses/aios-obscura/crates")" -gt 400 ]; ok "with its license and those of what is in it"
+    in_root "$root" ldd /usr/lib/aios/obscura-worker | grep 'not found' && no "unresolved libraries"; ok "it finds its libraries"
+    mkdir "$root/tmp/site"; printf '<title>Made up</title><h1>One page</h1><p id=p></p><script>document.getElementById("p").textContent="written by "+(40+2)</script>' >"$root/tmp/site/index.html"
+    in_root "$root" sh -c 'cd /tmp/site; setsid python -m http.server 8931 --bind 127.0.0.1 >/tmp/asked 2>&1 & echo $! >/tmp/site.pid; sleep 1'
+    keeper 'AIOS_WEB_LOCAL=1 AIOS_WEB_UNCONTAINED=1'
+    sessions aiosctl web open http://127.0.0.1:8931/ | tee /tmp/said; id=$(awk '/Made up/{print $1}' /tmp/said)
+    sessions aiosctl web read "$id" | grep -q 'written by 42'; ok "a page with a script is read in the terminal"
+    [ "$(running obscura-worker)" = 1 ]; sessions aiosctl web dormant "$id" | grep -q reconstructible; [ "$(running obscura-worker)" = 0 ]; ok "dormant it needs no engine"
+    sessions aiosctl web restore "$id" | grep -q active; sessions aiosctl web read "$id" | grep -q 'written by 42'; ok "and comes back"
+    ! in_root "$root" grep -vE '"GET / |"GET /favicon|Serving' /tmp/asked || no "something else was asked for"; ok "with nothing but GET"
+    stopped; [ "$(running obscura-worker)" = 0 ]; ok "no engine outlives the keeper"
+    in_root "$root" sh -c 'kill $(cat /tmp/site.pid)'
+    pac -R aios-obscura >/dev/null; listing | comm -13 /tmp/before_engine - >/tmp/left
+    [ ! -s /tmp/left ] || no "aios-obscura left $(head -3 /tmp/left | xargs)"; ok "aios-obscura is removed"
+fi
 cp /aios/distribution/arch/tests/idle.c "$root/tmp/"
 in_root "$root" bash -c 'cd /tmp && gcc -std=c11 -Wall -Wextra -Werror idle.c $(pkg-config --cflags --libs aios) -o idle && ./idle /usr/share/aios/profiles/live.json 10' | tee /out/packages/runtime-idle.json
 ok "the cost of an idle runtime is measured"
