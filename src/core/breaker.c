@@ -30,7 +30,7 @@ static int off(const aios_breakers_config *c,int i) {
     return i!=AIOS_BREAKER_SWAP && !c->limit[i].trip_bytes && !c->limit[i].clear_bytes;
 }
 int aios_breakers_init(aios_breakers *b,const aios_breakers_config *c) {
-    if(!b || !c || c->size!=sizeof(*c) || c->enforce_swap>1)return AIOS_INVALID;
+    if(!b || !c || c->size!=sizeof(*c) || c->enforce_swap>1 || c->reserved)return AIOS_INVALID;
     for(int i=0;i<AIOS_BREAKER_COUNT;i++) {
         const aios_breaker_limits *l=&c->limit[i];
         if(off(c,i))continue;

@@ -55,7 +55,7 @@ static void test_defaults(void) {
     c=defaults(8*GIB);
     aios_breakers_config x;
 #define BAD(change) do{x=c;change;CHECK(aios_breakers_init(&b,&x)==AIOS_INVALID);}while(0)
-    BAD(x.size--);BAD(x.enforce_swap=2);BAD(x.limit[0].recovery_samples=0);BAD(x.limit[1].clear_bytes=x.limit[1].trip_bytes-1);
+    BAD(x.size--);BAD(x.enforce_swap=2);BAD(x.reserved=1);BAD(x.limit[0].recovery_samples=0);BAD(x.limit[1].clear_bytes=x.limit[1].trip_bytes-1);
     BAD(x.limit[AIOS_BREAKER_UNMANAGED].clear_bytes=x.limit[AIOS_BREAKER_UNMANAGED].trip_bytes+1);
     BAD(x.limit[AIOS_BREAKER_HARD].trip_bytes=x.limit[AIOS_BREAKER_EMERGENCY].trip_bytes-1);
     BAD(x.limit[AIOS_BREAKER_COMPRESSION].trip_bytes=MIB);
@@ -111,6 +111,12 @@ static void open_rig(uint32_t lanes,uint32_t contexts) {
 }
 static void pass(uint64_t ns){atomic_fetch_add(&rig_clock,ns);}
 static aios_entitlement sample(uint64_t available_mib){pass(SECOND);return rig_sample(&w.g,8,available_mib*MIB,AIOS_PRESSURE_NORMAL);}
+static aios_entitlement crowded(uint64_t available_mib) {
+    pass(SECOND);uint64_t t=atomic_fetch_add(&rig_clock,1)+1;
+    aios_resource_sample s={t,t+w.g.validity,available_mib*MIB,8,8,AIOS_PRESSURE_NORMAL,AIOS_SAMPLE_FRESH};aios_entitlement e;
+    MUST(aios_fms_tick(w.g.fms,&s,NULL,t,&e)==AIOS_OK);
+    return e;
+}
 static aios_breaker_status status(aios_breaker b){aios_breaker_status s[AIOS_BREAKER_COUNT];MUST(aios_fms_get_breakers(w.g.fms,s)==AIOS_OK);return s[b];}
 
 static void test_fms(void) {
@@ -185,6 +191,13 @@ static void test_fms(void) {
     c.enforce_swap=1;CHECK(aios_fms_set_breakers(w.g.fms,&c)==AIOS_OK);
     p.timestamp_ns=atomic_load(&rig_clock);CHECK(aios_fms_report_physical(w.g.fms,&p)==AIOS_OK);
     e=sample(2048);CHECK(e.resident_ceiling==4 && aios_fms_claim(w.g.fms,AIOS_BREAKER_ADMISSION,AIOS_MEMORY_COMMUNICATION,1,&r)==AIOS_REFUSED);
+    /* Others take every processor. Alone that withdraws everything; with a lane that is kept
+       memory decides, and still does. */
+    c.enforce_swap=0;c.lanes_kept=2;
+    CHECK(aios_fms_set_breakers(w.g.fms,NULL)==AIOS_OK && sample(2048).permitted && !crowded(2048).permitted);
+    CHECK(aios_fms_set_breakers(w.g.fms,&c)==AIOS_OK);sample(2048);
+    e=crowded(2048);CHECK(e.permitted && e.lane_ceiling==2);
+    CHECK(!crowded(300).permitted && sample(2048).lane_ceiling!=2);
     CHECK(aios_fms_set_breakers(w.g.fms,NULL)==AIOS_OK && sample(300).permitted);
     rig_workloads_shut(&w);
 }

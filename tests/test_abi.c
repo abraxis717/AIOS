@@ -97,7 +97,7 @@ AT(aios_devices_stats,outstanding,232);AT(aios_simulated_device,operation_ns,328
 SIZE(aios_topology_config,24);SIZE(aios_topology_info,120);AT(aios_topology_info,known,64);
 AT(aios_topology_info,quota_cores,104);SIZE(aios_processor,24);SIZE(aios_topology_node,32);
 SIZE(aios_processor_class,28);SIZE(aios_placement_config,16);SIZE(aios_placement_info,32);
-SIZE(aios_memory_policy,24);SIZE(aios_sessions_config,96);SIZE(aios_setup,352);_Static_assert(AIOS_SETUP_FIRST==232,"it had this size first");AT(aios_setup,profile,8);AT(aios_setup,tuning,176);AT(aios_setup,placement,216);
+SIZE(aios_memory_policy,32);SIZE(aios_sessions_config,96);SIZE(aios_setup,360);_Static_assert(AIOS_SETUP_FIRST==232,"it had this size first");AT(aios_setup,profile,8);AT(aios_setup,tuning,176);AT(aios_setup,placement,216);
 SIZE(aios_inventory_limits,40);SIZE(aios_inventory_config,64);AT(aios_inventory_config,after,48);SIZE(aios_inventory_info,80);
 AT(aios_inventory_info,fingerprint,72);SIZE(aios_unit,64);AT(aios_unit,key,32);SIZE(aios_relation,16);SIZE(aios_fact,56);AT(aios_fact,state,48);
 SIZE(aios_graphics_candidate,32);AT(aios_graphics_candidate,reason,24);SIZE(aios_graphics_choice,40);

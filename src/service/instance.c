@@ -79,7 +79,7 @@ static int guard(aios_instance *i,const aios_memory_policy *m) {
     if(aios_physical_get(&p,AIOS_PHYSICAL_USABLE,&has) && (!usable || usable>has))usable=has;
     aios_breakers_config c;
     rc=aios_breakers_defaults(&c,sizeof(c),usable,m->gpu_shared_bytes);if(rc!=AIOS_OK)return rc;
-    c.enforce_swap=m->refuse_disk_swap;
+    c.enforce_swap=m->refuse_disk_swap;c.lanes_kept=m->lanes_kept;
     i->physical=1;
     return aios_fms_set_breakers(i->part.fms,&c);
 }

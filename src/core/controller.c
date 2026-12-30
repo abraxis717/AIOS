@@ -215,6 +215,12 @@ static int evaluate_and_publish(aios_fms *f,const aios_resource_sample *sample,
         aios_pressure raised=AIOS_PRESSURE_NORMAL;
         memcpy(&breakers,&f->breakers,sizeof(breakers));
         observe_breakers(f,&breakers,sample,sat_add(held[AIOS_MEMORY_CLASS_COUNT].reserved,fresh),at,&raised);
+        if(sample && breakers.config.lanes_kept) {
+            /* Half a lane more, so that rounding does not take one away. */
+            double kept=base->reserved_cores+(breakers.config.lanes_kept+0.5)*base->cores_per_lane;
+            double most=adjusted.capacity_cores>kept?adjusted.capacity_cores-kept:0;
+            if(adjusted.external_busy_cores>most)adjusted.external_busy_cores=most;
+        }
         if(sample && (raised==AIOS_PRESSURE_CRITICAL || (raised==AIOS_PRESSURE_WARNING && adjusted.pressure==AIOS_PRESSURE_NORMAL)))
             adjusted.pressure=raised;
     }

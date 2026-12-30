@@ -17,11 +17,14 @@ cp -r "$from/." "$work/"; cp "/out/source/aios-$version.tar.gz" "$work/"
 # Sources of others are kept with the downloaded packages; makepkg checks their digests.
 sources=/var/cache/pacman/pkg/sources; mkdir -p "$sources"
 case "${AIOS_SNAPSHOT:-}" in local:*) cp -n "/var/cache/pacman/pkg/snapshots/${AIOS_SNAPSHOT#local:}"/sources/* "$sources/" || true;; esac
-bash -c '. "$1"; printf "%s\n" "${source[@]}"' _ "$from/PKGBUILD" | { grep '^https://' || true; } | while read -r url; do
-    file=$sources/${url##*/}
-    [ -f "$file" ] || { curl -fsSL --retry 3 -o "$file.part" "$url" && mv "$file.part" "$file"; }
-    cp "$file" "$work/"
-done
+fetch() {
+    local file=$1/${2##*/}
+    [ -f "$file" ] || { curl -fsSL --retry 3 -o "$file.part$$" "$2" && mv "$file.part$$" "$file"; }
+    cp "$file" "$3/"
+}
+export -f fetch
+bash -c '. "$1"; printf "%s\n" "${source[@]}"' _ "$from/PKGBUILD" | { grep '^https://' || true; } |
+    xargs -r -P 8 -I '{}' bash -euc 'fetch "$1" "$2" "$3"' _ "$sources" '{}' "$work"
 chown -R 1000:1000 "$work" "$root/packages"
 enter_root "$root"
 in_root "$root" runuser -u builder -- env HOME=/home/builder PKGDEST=/packages SOURCE_DATE_EPOCH="$epoch" \

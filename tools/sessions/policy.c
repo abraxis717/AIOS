@@ -49,7 +49,8 @@ void keeper_policy_apply(const keeper_policy *p,aios_setup *s) {
     q->memory_cap_bytes=p->limit_bytes;q->host_reserve_bytes=p->emergency_bytes;
     q->sample_interval_ns=UINT64_C(500000000);q->sample_validity_ns=UINT64_C(2000000000);
     q->reserved_cores=0;q->cores_per_lane=0.1;q->diagnostics=1;
-    s->memory.breakers=1;s->memory.usable_bytes=p->usable_bytes;s->memory.gpu_shared_bytes=p->graphics_bytes;
+    s->memory.breakers=1;s->memory.lanes_kept=1;              /* a compiler at work is no reason to open no page */
+    s->memory.usable_bytes=p->usable_bytes;s->memory.gpu_shared_bytes=p->graphics_bytes;
     s->sessions.sessions=p->sessions;s->sessions.links=4*p->sessions;s->sessions.descriptors=p->sessions/2;
     s->sessions.descriptor_bytes=2048;s->sessions.store_bytes=p->store_bytes;s->sessions.object_bytes=p->text_bytes+64*1024;
 }

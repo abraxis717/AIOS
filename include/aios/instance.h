@@ -66,6 +66,8 @@ typedef struct {
     uint32_t refuse_disk_swap;         /* 1: no admission while a swap area on a device exists */
     uint64_t gpu_shared_bytes;         /* of the usable memory, what graphics may take */
     uint64_t usable_bytes;             /* act as if the machine had only this; 0: what it has */
+    uint32_t lanes_kept;               /* as in aios_breakers_config; not in the file */
+    uint32_t reserved;
 } aios_memory_policy;
 
 /* Everything that a file can say, and the only one of these that grows: at its end, and

@@ -55,6 +55,11 @@ typedef struct {
 typedef struct {
     uint32_t size;                     /* sizeof(aios_breakers_config) */
     uint32_t enforce_swap;             /* 1: an open SWAP refuses admission */
+    /* So many lanes are counted as possible however busy other programs keep the processors:
+     * for work that needs memory more than speed, because the system lets everybody run at
+     * some time. 0: busy processors alone can withdraw everything. */
+    uint32_t lanes_kept;
+    uint32_t reserved;
     aios_breaker_limits limit[AIOS_BREAKER_COUNT];    /* of SWAP only the times are used */
 } aios_breakers_config;
 /* Limits for a machine with that much usable memory. A sixteenth, between 192 MiB and
