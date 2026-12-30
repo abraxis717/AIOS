@@ -67,6 +67,11 @@ An engine is admitted with *all* the memory it may ever use, before it starts; `
 `memory.swap.max = 0` and a number of tasks hold it to that. A page gets 45 s to load, a script 30 s. More pages than
 engines is normal: the page used least recently becomes text.
 
+The kernel may report that programs wait for memory although much is free, for some seconds after
+something large was started or built. Nothing is admitted then. The keeper asks again for up to 15 s
+before it refuses. Room for a page's text is reserved before the page is asked for, so nothing
+that was loaded is thrown away.
+
 Without a delegated control group no engine is started: V8 reserves tens of gigabytes of address
 space, so no other limit would hold. `AIOS_WEB_UNCONTAINED=1` overrides that for tests.
 
@@ -95,14 +100,17 @@ What is used and what is not:
 - Kept: its refusal of private and local addresses. `AIOS_WEB_LOCAL=1` permits them, for tests.
 - Kept: its limit of 64 MiB for an answer and of 30 s for a script.
 
-**Rendering** exists upstream as a build option that draws on the processor. It is not used: a picture in a
-terminal has no place to be shown, and it would add a layout engine to each page. The frames have
-room for another kind of answer if that changes.
+**Rendering** exists upstream as a build option that draws on the processor. Built and tried here: it
+passes the same checks and writes a picture of a page, and costs 28 MB more on the disk and about
+3 MiB more for each page. It is not in the package, because a terminal has no place for a picture.
+The frames have room for another kind of answer if that changes.
 
-**One engine for several pages** exists too: `obscura serve` has contexts that keep cookies apart. All of them
-share one process, one lock for V8 and one limit of memory, so a page that wants all memory takes
-the others with it, and what a single page needs cannot be told or given back. The price of a process for each
-page is in the measurements; it is why dormant pages exist.
+**One engine for several pages** exists too: `obscura serve` has contexts that keep cookies apart. It is
+much cheaper: 4 MiB for a further static page instead of 43, 42 instead of 106 for a heavy one. It
+is not used, because the pages then share their fate: while one page of eight was in an endless
+loop, another answered after 31 seconds, and one that wants all memory takes the others with it. What
+a single page needs could not be limited, told or given back. Dormant pages are the answer to the
+price: they cost 2 KiB.
 
 ## Firefox
 
