@@ -78,9 +78,9 @@ if [ -n "$(one aios-obscura '[0-9]*')" ]; then
     [ -s "$root/usr/share/licenses/aios-obscura/LICENSE.obscura" ] && [ "$(wc -l <"$root/usr/share/licenses/aios-obscura/crates")" -gt 400 ]; ok "with its license and those of what is in it"
     in_root "$root" ldd /usr/lib/aios/obscura-worker | grep 'not found' && no "unresolved libraries"; ok "it finds its libraries"
     mkdir "$root/tmp/site"; printf '<title>Made up</title><h1>One page</h1><p id=p></p><script>document.getElementById("p").textContent="written by "+(40+2)</script>' >"$root/tmp/site/index.html"
-    in_root "$root" sh -c 'cd /tmp/site; setsid python -m http.server 8931 --bind 127.0.0.1 >/tmp/asked 2>&1 & echo $! >/tmp/site.pid; sleep 1'
+    in_root "$root" sh -c 'cd /tmp/site; setsid python -m http.server 38931 --bind 127.0.0.1 >/tmp/asked 2>&1 & echo $! >/tmp/site.pid; sleep 1'
     keeper 'AIOS_WEB_LOCAL=1 AIOS_WEB_UNCONTAINED=1'
-    sessions aiosctl web open http://127.0.0.1:8931/ | tee /tmp/said; id=$(awk '/Made up/{print $1}' /tmp/said)
+    sessions aiosctl web open http://127.0.0.1:38931/ | tee /tmp/said; id=$(awk '/Made up/{print $1}' /tmp/said)
     sessions aiosctl web read "$id" | grep -q 'written by 42'; ok "a page with a script is read in the terminal"
     [ "$(running obscura-worker)" = 1 ]; sessions aiosctl web dormant "$id" | grep -q reconstructible; [ "$(running obscura-worker)" = 0 ]; ok "dormant it needs no engine"
     sessions aiosctl web restore "$id" | grep -q active; sessions aiosctl web read "$id" | grep -q 'written by 42'; ok "and comes back"
