@@ -128,13 +128,16 @@ int main(int argc,char **argv) {
         }
         echo();return p<0;
     }
-    if(!strcmp(what,"eat")) {                   /* n MiB, touched one after the other, and kept */
+    if(!strcmp(what,"eat") || !strcmp(what,"swell")) {   /* n MiB, touched one after the other, and kept; swell: slowly, and only once it is READY */
+        if(what[0]=='s')say("READY\n");
         for(long i=0;i<n;i++) {
+            if(what[0]=='s')nanosleep(&(struct timespec){0,20000000},NULL);
             char *p=mmap(NULL,1<<20,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
             if(p==MAP_FAILED){say("REFUSED\n");return 0;}
             memset(p,(int)i|1,1<<20);
         }
-        say("READY\n");until_input_ends();return 0;
+        if(what[0]=='e')say("READY\n");
+        until_input_ends();return 0;
     }
     if(!strcmp(what,"fork")) {                  /* n processes that outlive it if they are let */
         long made=0;

@@ -64,6 +64,11 @@ static void test_memory(void) {
     CHECK(q.drawn_bytes==q.current_bytes-q.cached_bytes && q.reserved_bytes==64*MIB);
     aios_ledger_class now=rig_class(&r.g,AIOS_MEMORY_ALL);
     CHECK(now.reserved+now.committed==before.reserved+before.committed+64*MIB);
+    /* More of the group. */
+    aios_workload_usage u;CHECK(aios_workload_get_usage(T,h,&u)==AIOS_OK);
+    const uint32_t must=AIOS_USAGE_KNOWS_CPU|AIOS_USAGE_KNOWS_PARTS|AIOS_USAGE_KNOWS_EVENTS|AIOS_USAGE_KNOWS_SOFT;
+    CHECK((u.known&must)==must && u.cpu_ns && u.anonymous_bytes>=20*MIB && u.anonymous_bytes+u.file_bytes+u.shared_bytes<=q.current_bytes+8*MIB);
+    CHECK(u.soft_limit_bytes==UINT64_MAX && !u.soft_events && (!(u.known&AIOS_USAGE_KNOWS_SWAP) || !u.swap_bytes));
     CHECK(aios_workload_drain(T,h,5*SECOND,0)==AIOS_OK && guest_over(&r,h).cause==AIOS_CAUSE_COMPLETED);
     now=rig_class(&r.g,AIOS_MEMORY_ALL);CHECK(now.reserved==before.reserved && now.committed==before.committed);
     /* Beyond it: the kernel ends the workload, and nothing else; its neighbour does not notice. */
@@ -80,6 +85,20 @@ static void test_memory(void) {
     CHECK(!strncmp(guest_said(&r,h,0),"raised\n",7));
     q=guest_over(&r,h);
     CHECK(q.state==AIOS_WORKLOAD_FAILED && q.cause==AIOS_CAUSE_NOT_STARTED && q.end==AIOS_END_SIGNAL && q.code==SIGKILL);
+}
+/* The soft limit is counted while a program grows past it, ends nothing, and can be lifted. */
+static void test_soft_limit(void) {
+    aios_workload h=guest_running(&r,NULL,"swell","48");
+    CHECK(aios_workload_set_soft_limit(T,h,8*MIB)==AIOS_OK);
+    aios_workload_usage u;uint64_t until=rig_real_ns()+30*SECOND;
+    do {guest_step(&r,h);MUST(aios_workload_get_usage(T,h,&u)==AIOS_OK);} while((u.soft_limit_bytes!=8*MIB || !u.soft_events) && rig_real_ns()<until);
+    printf("soft limit: reached %lu times, hard %lu, stalled %u.%02u %%\n",(unsigned long)u.soft_events,(unsigned long)u.hard_events,u.stall_some_x100/100,u.stall_some_x100%100);
+    CHECK(u.soft_limit_bytes==8*MIB && u.soft_events && !u.oom_events && guest_look(&r,h).state==AIOS_WORKLOAD_RUNNING);
+    CHECK(aios_workload_set_soft_limit(T,h,UINT64_MAX)==AIOS_OK);
+    until=rig_real_ns()+30*SECOND;aios_workload_snapshot q;
+    do {guest_step(&r,h);q=guest_look(&r,h);MUST(aios_workload_get_usage(T,h,&u)==AIOS_OK);} while((q.current_bytes<48*MIB || u.soft_limit_bytes!=UINT64_MAX) && rig_real_ns()<until);
+    CHECK(q.current_bytes>=48*MIB && u.soft_limit_bytes==UINT64_MAX);
+    CHECK(aios_workload_terminate(T,h)==AIOS_OK && guest_over(&r,h).cause==AIOS_CAUSE_TERMINATED);
 }
 /* A program that grows while it is measured: its present is never above its peak. */
 static void test_consistent(void) {
@@ -193,7 +212,7 @@ int main(void) {
     uint32_t fds=open_descriptors();
     CHECK(groups(NULL,0)==0);
     rig_processes_open(&r,group,4,2);
-    test_placement();test_memory();test_consistent();test_processes();test_enforcement();test_groups();
+    test_placement();test_memory();test_soft_limit();test_consistent();test_processes();test_enforcement();test_groups();
     CHECK(children()==0 && groups(NULL,0)==0);
     rig_processes_shut(&r);
     CHECK(open_descriptors()==fds);
