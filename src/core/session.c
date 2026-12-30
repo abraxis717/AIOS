@@ -520,6 +520,16 @@ int aios_session_focus(aios_sessions *t,aios_session h) {
 
 /* --- residency ------------------------------------------------------------------------------- */
 #define ALWAYS (AIOS_SESSION_PINNED|AIOS_SESSION_FOREGROUND|AIOS_SESSION_DIRTY|AIOS_SESSION_BUSY|AIOS_SESSION_ESSENTIAL)
+/* How far something may go that nobody asked for by name, as far as its relevance has a say. Who
+ * matters now is left alone; when memory is really short he loses what can be made again but keeps
+ * his state; in an emergency relevance decides nothing but the order. */
+static uint32_t permitted(const aios_sessions *t,const node *e,uint64_t now) {
+    aios_breaker_status b[AIOS_BREAKER_COUNT];
+    if(relevance(e,now)<t->config.reclaim_below)return AIOS_RESIDENCY_RECONSTRUCTIBLE;
+    if(aios_fms_get_breakers(t->fms,b)!=AIOS_OK)return AIOS_RESIDENCY_ACTIVE;
+    if(b[AIOS_BREAKER_EMERGENCY].state==AIOS_BREAKER_OPEN)return AIOS_RESIDENCY_RECONSTRUCTIBLE;
+    return b[AIOS_BREAKER_HARD].state==AIOS_BREAKER_OPEN?AIOS_RESIDENCY_COMPRESSED:AIOS_RESIDENCY_ACTIVE;
+}
 /* What speaks against taking it as far as deepest. */
 static uint32_t protection(const aios_sessions *t,const node *e,uint32_t deepest,int unasked,uint64_t now) {
     uint32_t why=e->flags&ALWAYS;
@@ -529,7 +539,7 @@ static uint32_t protection(const aios_sessions *t,const node *e,uint32_t deepest
     if(!unasked)return why;
     if(!(e->flags&AIOS_SESSION_AUTHORIZED))why|=AIOS_PROTECTED_UNAUTHORIZED;
     if(now<e->settled_ns)why|=AIOS_PROTECTED_BY_TIME;
-    if(relevance(e,now)>=t->config.reclaim_below)why|=AIOS_PROTECTED_RELEVANT;
+    if(deepest>permitted(t,e,now))why|=AIOS_PROTECTED_RELEVANT;
     return why;
 }
 static uint32_t deepest_of(const aios_sessions *t,const node *e) {
@@ -538,6 +548,13 @@ static uint32_t deepest_of(const aios_sessions *t,const node *e) {
     if(!external && (e->capabilities&AIOS_SESSION_CAN_COMPRESS) && t->config.store_bytes && !e->incompressible)return AIOS_RESIDENCY_COMPRESSED;
     if(e->capabilities&AIOS_SESSION_CAN_COMPACT)return AIOS_RESIDENCY_COMPACTED;
     return e->state;
+}
+/* The same for what nobody asked for: less, if less is permitted and it can do that. */
+static uint32_t aim_of(const aios_sessions *t,const node *e,uint64_t now) {
+    const uint32_t deepest=deepest_of(t,e),most=permitted(t,e,now);
+    if(deepest<=most || most<AIOS_RESIDENCY_COMPACTED)return deepest;
+    if((e->capabilities&AIOS_SESSION_CAN_COMPRESS) && t->config.store_bytes && !e->incompressible)return AIOS_RESIDENCY_COMPRESSED;
+    return e->capabilities&AIOS_SESSION_CAN_COMPACT?AIOS_RESIDENCY_COMPACTED:deepest;
 }
 /* FNV-1a over eight bytes at a time. */
 static uint64_t digest(const void *data,uint64_t bytes) {
@@ -702,7 +719,7 @@ static int take_from(aios_sessions *t,node *e,aios_session h,uint32_t target,int
     }
     begin(t,e);
     if(measure(t,e,h)==GONE)return AIOS_INTERNAL;
-    uint64_t before=e->resident;
+    uint64_t before=add(e->resident,e->object_bytes);
     rc=descend(t,e,h,target);
     if(rc==GONE)return AIOS_INTERNAL;
     finish(t,e);
@@ -774,19 +791,24 @@ int aios_session_wake(aios_sessions *t,aios_session h) {
     touch_all(t,h.slot,AIOS_TOUCH_RESTORE);
     return unlock(t,AIOS_OK);
 }
+/* What it would give back; of a compressed one that is its place in the store. */
+static uint64_t gives(const node *e,uint32_t deepest) {
+    return deepest>=AIOS_RESIDENCY_COMPRESSED?add(e->resident-e->shared,e->object_bytes):e->reclaimable;
+}
 /* Much memory, little relevance, quickly made again. */
 static uint64_t priority(const node *e,uint32_t r,uint32_t deepest) {
-    uint64_t kib=(deepest>=AIOS_RESIDENCY_COMPRESSED?e->resident-e->shared:e->reclaimable)>>10;
+    uint64_t kib=add(gives(e,deepest),1023)>>10;
     if(kib>>40)kib=UINT64_C(1)<<40;
-    return kib*(AIOS_RELEVANCE_ONE-r)/(1+e->restore_cost/(64*UINT64_C(1000000)));
+    return kib*(AIOS_RELEVANCE_ONE+1-r)/(1+e->restore_cost/(64*UINT64_C(1000000)));
 }
-static uint32_t rank(aios_sessions *t,aios_session_candidate *out,uint32_t capacity) {
+/* limit: how far the caller would go; who is there already is not asked. */
+static uint32_t rank(aios_sessions *t,aios_session_candidate *out,uint32_t capacity,uint32_t limit) {
     uint64_t now=clock_of(t);uint32_t n=0;
     for(uint32_t i=0;i<t->nodes.capacity;i++) {
         const node *e=NODE(t,i);
-        if(!e->at.used || e->working || DORMANT(e))continue;
-        uint32_t deepest=deepest_of(t,e);
-        if(deepest<=e->state || deepest<AIOS_RESIDENCY_COMPACTED || protection(t,e,deepest,1,now))continue;
+        if(!e->at.used || e->working)continue;
+        uint32_t deepest=aim_of(t,e,now);
+        if((deepest<limit?deepest:limit)<=e->state || deepest<AIOS_RESIDENCY_COMPACTED || protection(t,e,deepest,1,now))continue;
         uint32_t r=relevance(e,now);
         uint64_t p=priority(e,r,deepest);
         if(!p)continue;
@@ -795,7 +817,7 @@ static uint32_t rank(aios_sessions *t,aios_session_candidate *out,uint32_t capac
         if(at==capacity)continue;
         if(n<capacity)n++;
         memmove(&out[at+1],&out[at],(n-1-at)*sizeof(*out));
-        out[at]=(aios_session_candidate){handle(t,i),e->logical,deepest>=AIOS_RESIDENCY_COMPRESSED?e->resident-e->shared:e->reclaimable,p,r,deepest};
+        out[at]=(aios_session_candidate){handle(t,i),e->logical,gives(e,deepest),p,r,deepest};
     }
     return n;
 }
@@ -803,14 +825,15 @@ int aios_sessions_rank(aios_sessions *t,aios_session_candidate *out,uint32_t cap
     if(count)*count=0;
     if(!t || !count || !out || !capacity)return AIOS_INVALID;
     int rc=lock(t);if(rc!=AIOS_OK)return rc;
-    *count=rank(t,out,capacity);
+    *count=rank(t,out,capacity,AIOS_RESIDENCY_RECONSTRUCTIBLE);
     return unlock(t,AIOS_OK);
 }
 int aios_sessions_reclaim(aios_sessions *t,uint64_t bytes,uint32_t most,aios_residency deepest,aios_reclaim_result *out) {
     if(out)memset(out,0,sizeof(*out));
     if(!t || !out || !most || (int)deepest<AIOS_RESIDENCY_COMPACTED || (int)deepest>AIOS_RESIDENCY_RECONSTRUCTIBLE)return AIOS_INVALID;
     aios_session_candidate c[CHOICE];uint32_t n;
-    int rc=aios_sessions_rank(t,c,most<CHOICE?most:CHOICE,&n);
+    int rc=lock(t);if(rc!=AIOS_OK)return rc;
+    n=rank(t,c,most<CHOICE?most:CHOICE,(uint32_t)deepest);rc=unlock(t,AIOS_OK);
     for(uint32_t i=0;i<n && rc==AIOS_OK && out->reclaimed_bytes<bytes;i++) {
         node *e;uint64_t gave=0;
         rc=find(t,c[i].session,&e);
@@ -849,7 +872,7 @@ int aios_session_get(aios_sessions *t,aios_session h,aios_session_view *v,uint32
     uint64_t now=clock_of(t);
     v->id=h;v->logical=e->logical;memcpy(v->name,e->name,sizeof(v->name));
     v->kind=e->kind;v->state=e->state;v->capabilities=e->capabilities;v->flags=e->flags;
-    v->protection=DORMANT(e)?0:protection(t,e,deepest_of(t,e),1,now);v->relevance=relevance(e,now);v->last_touch=e->touch;
+    v->protection=DORMANT(e)?0:protection(t,e,aim_of(t,e,now),1,now);v->relevance=relevance(e,now);v->last_touch=e->touch;
     v->links_out=e->outs;v->links_in=e->ins;v->active_dependents=e->guards;
     v->restorations=e->restorations;v->failures=e->failures;v->pid=e->pid;v->started=e->started;
     v->resident_bytes=e->resident;v->reclaimable_bytes=e->reclaimable;v->shared_bytes=e->shared;

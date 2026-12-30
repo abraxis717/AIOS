@@ -147,7 +147,8 @@ typedef struct {
                                           long, twice as long each time one follows another within
                                           eight times this, at most 64 times */
     uint64_t restore_interval_ns;      /* shortest time between two restorations of one */
-    uint32_t reclaim_below;            /* only sessions less relevant than this are reclaimed */
+    uint32_t reclaim_below;            /* only sessions less relevant than this are reclaimed,
+                                        * unless the breakers say otherwise: aios_sessions_rank */
     uint32_t weight[AIOS_TOUCH_KINDS]; /* relevance after each kind of act; [0] unused */
     uint32_t reserved;
 } aios_sessions_config;
@@ -237,7 +238,9 @@ typedef struct {
     uint64_t logical,reclaimable_bytes,priority;
     uint32_t relevance,deepest;        /* deepest: aios_residency it can go to */
 } aios_session_candidate;
-/* Those from which something could be taken now without asking, best first. */
+/* Those from which something could be taken now without asking, best first. Relevant ones are
+ * among them only while the hard breaker is open, and then no further than COMPRESSED, or the
+ * emergency breaker, and then as far as others. Whatever else protects a session still does. */
 int aios_sessions_rank(aios_sessions *,aios_session_candidate *,uint32_t capacity,uint32_t *count);
 typedef struct {
     uint32_t considered,shrunk,refused,reserved;

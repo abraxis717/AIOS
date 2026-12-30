@@ -209,6 +209,30 @@ static void test_protection(void) {
     rig_sessions_stats(&r);
     rig_sessions_shut(&r);app_close(&a);app_close(&b);
 }
+/* The shorter memory is, the less it helps to have been used a moment ago. */
+static void test_urgency(void) {
+    rig_sessions_open(&r,NULL);
+    app a[3];aios_session h[3];aios_reclaim_result got;aios_session_candidate c[4];uint32_t n;
+    for(int i=0;i<3;i++) {
+        app_open(&a[i],MIB,(uint32_t)i+1);h[i]=rig_session(&r,&a[i]);
+        CHECK(aios_session_describe(T,h[i],"where",5)==AIOS_OK && aios_session_touched(T,h[i],AIOS_TOUCH_INPUT)==AIOS_OK && aios_session_set_memory(T,h[i],2*MIB,MIB,0)==AIOS_OK);
+    }
+    /* Usable are 4 GiB: soft at 640 MiB, hard at 384, emergency at 256. */
+    pass(60*SECOND);rig_steady(&r,500*MIB);CHECK(aios_session_set_flags(T,h[1],AIOS_SESSION_PINNED,0)==AIOS_OK && aios_session_touched(T,h[2],AIOS_TOUCH_INPUT)==AIOS_OK);
+    CHECK(rig_view(&r,h[0]).protection==AIOS_PROTECTED_RELEVANT && aios_sessions_rank(T,c,4,&n)==AIOS_OK && !n);
+    CHECK(aios_sessions_reclaim(T,UINT64_MAX,8,AIOS_RESIDENCY_RECONSTRUCTIBLE,&got)==AIOS_OK && !got.considered);
+    rig_steady(&r,350*MIB);
+    CHECK(!rig_view(&r,h[0]).protection && rig_view(&r,h[1]).protection==AIOS_SESSION_PINNED);
+    CHECK(aios_sessions_rank(T,c,4,&n)==AIOS_OK && n==2 && c[0].logical==rig_view(&r,h[0]).logical && c[0].deepest==AIOS_RESIDENCY_COMPRESSED);
+    CHECK(aios_sessions_reclaim(T,1,8,AIOS_RESIDENCY_RECONSTRUCTIBLE,&got)==AIOS_OK && got.shrunk==1 && got.reclaimed_bytes>MIB/2);
+    CHECK(rig_view(&r,h[0]).state==AIOS_RESIDENCY_COMPRESSED && a[2].state);
+    rig_steady(&r,200*MIB);
+    CHECK(aios_sessions_reclaim(T,UINT64_MAX,8,AIOS_RESIDENCY_RECONSTRUCTIBLE,&got)==AIOS_OK && got.shrunk==2);
+    CHECK(rig_view(&r,h[0]).state==AIOS_RESIDENCY_RECONSTRUCTIBLE && rig_view(&r,h[2]).state==AIOS_RESIDENCY_RECONSTRUCTIBLE && app_whole(&a[1]) && a[1].cache);
+    rig_sessions_stats(&r);
+    rig_steady(&r,2048*MIB);
+    rig_sessions_shut(&r);for(int i=0;i<3;i++)app_close(&a[i]);
+}
 static void touch_it(void *with){CHECK(aios_session_touched(T,*(aios_session*)with,AIOS_TOUCH_INPUT)==AIOS_OK);}
 static void same_call(void *with) {        /* what is being moved is nobody else's */
     aios_session h=*(aios_session*)with;
@@ -431,7 +455,7 @@ static void test_threads(void) {
     rig_sessions_shut(&r);for(int i=0;i<6;i++)app_close(&shared[i]);
 }
 int main(void) {
-    test_relevance();test_table();test_links();test_interaction();test_protection();test_steps();test_room();test_codec();test_order();test_many();test_threads();
+    test_relevance();test_table();test_links();test_interaction();test_protection();test_urgency();test_steps();test_room();test_codec();test_order();test_many();test_threads();
     SUITE_END("session");
     return 0;
 }

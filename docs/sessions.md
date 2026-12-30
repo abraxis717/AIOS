@@ -55,7 +55,9 @@ time, network traffic and timers do not refresh it.
 Relevance alone authorizes nothing. `aios_sessions_reclaim`, which takes without being asked for a
 particular session, needs all of: no protection (pinned, in front, dirty, busy, essential, needed
 by something active), the owner's leave (`AUTHORIZED`), little relevance, and that it has been
-resident for long enough. The best are first: much memory, little relevance, quickly back. After
+resident for long enough. While the hard breaker is open, little relevance is not needed any more, but a
+relevant session keeps its state, compacted or compressed; while the emergency breaker is open, relevance decides only
+the order. The other protections hold in either case. The best are first: much memory, little relevance, quickly back. After
 each restoration a session stays longer before it can be taken again, up to 64 times as long, so
 nothing goes back and forth.
 

@@ -662,6 +662,8 @@ def shortage(m, u, engine):
     m.check(busy[-1] < 2000, f'the desktop answers in {busy[10]} ms, {busy[-1]} at most; {quiet[10]} and {quiet[-1]} before')
     m.picture('shortage')
     if engine:
+        # Used a moment ago, so it keeps its text; what runs it goes.
+        m.check(bool(m.until(lambda: m.sh('pgrep -x obscura-worker; true') == '', 30)), 'the page in use has given its engine back: ' + u('aiosctl web list'))
         said = u('aiosctl web open http://127.0.0.1:8931/more 2>&1; true', 120)
         m.check('memory' in said and 'active' not in said, 'no new page now: ' + said)
     m.check(m.sh(desktop) == there and bool(m.window('System Properties')), 'nothing of the desktop has been ended, and no program')
@@ -876,7 +878,7 @@ if __name__ == '__main__':
     signal.signal(signal.SIGTERM, stop)
     kvm = os.access('/dev/kvm', os.W_OK)
     print('acceleration:', 'KVM' if kvm else 'none, software emulation', flush=True)
-    total, bad, numbers = 0, False, {'acceleration': 'kvm' if kvm else 'tcg', 'processors': 2, 'memory_mb': 3072, 'iso_sha256': digest(iso)}
+    total, bad, numbers = 0, False, {'acceleration': 'kvm' if kvm else 'tcg', 'processors': 2, 'memory_mb': memory, 'iso_sha256': digest(iso)}
     try:
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
             for name, m, error in pool.map(run, names):
