@@ -1391,8 +1391,7 @@ def sessions():
     s.check(s.until(lambda: state()['state'] == 'active', 5) and s.window('Made up')['pid'] != pid, 'the same session with another process')
 
     # Without the keeper the desktop goes on, and a new one learns everything again.
-    kept = subprocess.run(['pgrep', '-x', 'aios-sessions'], capture_output=True, text=True).stdout.split()
-    kept = [int(p) for p in kept if mine(pathlib.Path('/proc') / p, s)]
+    kept = [int(p.name) for p in pathlib.Path('/proc').glob('[0-9]*') if comm(p) == 'aios-sessions' and mine(p, s)]
     s.check(len(kept) == 1, 'one keeper')
     os.kill(kept[0], signal.SIGKILL)
     time.sleep(2.5)

@@ -2,10 +2,12 @@
  * with pages that this program serves itself on the loopback address. Nothing goes further.
  *
  *   aios-web-check ENGINE [WORKER] [--rounds N] [--mib N] [--seconds N] [--json FILE]
+ *   aios-web-check --serve       only the pages, for others to load (firefox.py)
  *
- * ENGINE speaks tools/sessions/engine.h: aios-obscura with its worker, or another one. With
- * --seconds is the longest time for a page. With AIOS_GROUP, a delegated control group, engines are contained and a page that wants all
- * memory is tried too; without one that is left out and said. */
+ * ENGINE speaks tools/sessions/engine.h: aios-obscura with its worker, or another one.
+ * --seconds is the longest time for a page. With AIOS_GROUP, a delegated control group,
+ * engines are contained and a page that wants all memory is tried too; without one that is
+ * left out and said. */
 #define _GNU_SOURCE
 #include "support/web_rig.h"
 #include "../../tools/sessions/programs.h"
@@ -128,6 +130,7 @@ static void failing(const char *path,double most_ms,uint64_t before) {
 }
 int main(int n,char **a) {
     const char *engine=NULL,*worker=NULL,*json=NULL,*group=getenv("AIOS_GROUP");uint64_t mib=512,seconds=8;
+    if(n==2 && !strcmp(a[1],"--serve")){char c;start_site();printf("http://127.0.0.1:%d\n",port);(void)fflush(stdout);while(read(0,&c,1)>0);return 0;}
     for(int i=1;i<n;i++) {
         if(!strcmp(a[i],"--rounds") && i+1<n)rounds=atoi(a[++i]);
         else if(!strcmp(a[i],"--mib") && i+1<n)mib=(uint64_t)atoi(a[++i]);

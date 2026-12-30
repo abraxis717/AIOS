@@ -1,6 +1,6 @@
 """The session keeper from outside: its socket, aiosctl, a desktop's shell that is only made up,
 programs that are put away and come back. Arguments: aios-sessions, aiosctl, the engine for tests."""
-import json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import atexit, json, os, pathlib, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 
 KEEPER, CTL, ENGINE = sys.argv[1:4]
 checks = 0
@@ -78,6 +78,24 @@ def kind(which, name=None):
     return [s for s in every().values() if s["kind"] == which and (name is None or s["name"] == name)]
 
 
+def said(file):
+    try:
+        return file.read_bytes().split(b"\0")[0]
+    except OSError:
+        return b""
+
+
+started = []
+
+
+@atexit.register
+def nothing_stays():
+    for p in started:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+
+
 class Shell:
     """What the desktop's shell does with "close" and "launch"."""
 
@@ -89,7 +107,8 @@ class Shell:
         threading.Thread(target=self.serve, daemon=True).start()
 
     def launch(self, entry, title="A document"):
-        p = subprocess.Popen(["sleep", "600"])
+        p = subprocess.Popen(["sleep", "600"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        started.append(p)
         self.window += 1
         self.programs[self.window] = p
         ask("window", self.window, p.pid, "Viewer", entry, "1" if entry else "0", title)
@@ -209,7 +228,8 @@ keeper.send_signal(signal.SIGTERM)
 check(keeper.wait(20) == 0, "it ends at once, also while it waits", keeper.stderr.read())
 slow.join(5)
 check(not os.path.exists(PATH), "its socket is gone")
-check(not subprocess.run(["pgrep", "-P", str(keeper.pid)], capture_output=True).stdout, "no engine is left")
+left = [c for c in pathlib.Path("/proc").glob("[0-9]*/cmdline") if said(c) == ENGINE.encode()]
+check(not left, "no engine is left", left)
 keeper = subprocess.Popen([KEEPER], env=env, stderr=subprocess.PIPE, text=True)
 try:
     until("the socket", lambda: os.path.exists(PATH) and raw(b"status\n"))
