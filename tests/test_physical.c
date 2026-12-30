@@ -83,6 +83,13 @@ static void test_this(void) {
     CHECK(aios_host_physical(&host,&c,&p)==AIOS_INVALID && aios_host_physical(NULL,NULL,&p)==AIOS_INVALID);
 }
 /* Four processes with the same 32 MiB: by their resident sizes 128, in fact once. */
+#if defined(__SANITIZE_THREAD__)
+#define CHECKED_THREADS
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define CHECKED_THREADS
+#endif
+#endif
 static void test_shared(void) {
     enum {N=4};const size_t size=32*MIB;
     unsigned char *shared=mmap(NULL,size,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_ANONYMOUS,-1,0);CHECK(shared!=MAP_FAILED);
@@ -97,27 +104,32 @@ static void test_shared(void) {
         _exit(0);
     }
     /* What a process has anyway, which is much in one that a checker runs, is not the question. */
-    uint64_t already=0,pss,own;
+    uint64_t already=0,mine=0,pss,own;
     for(int i=0;i<N;i++){char c;CHECK(read(ready[0],&c,1)==1);}
-    for(int i=0;i<N;i++)if(aios_host_process_memory(child[i],&pss,&own)==AIOS_OK)already+=pss;
+    for(int i=0;i<N;i++)if(aios_host_process_memory(child[i],&pss,&own)==AIOS_OK){already+=pss;mine+=own;}
     (void)close(go[1]);
     for(int i=0;i<N;i++){char c;CHECK(read(ready[0],&c,1)==1);}
     aios_physical during;CHECK(aios_host_physical(&host,NULL,&during)==AIOS_OK);
-    uint64_t resident=0,proportional=0,started;int offered=1;
+    uint64_t resident=0,proportional=0,alone=0,started;int offered=1;
     for(int i=0;i<N;i++) {
         char path[48],text[128]={0};unsigned long long pages=0;
         snprintf(path,sizeof(path),"/proc/%d/statm",(int)child[i]);FILE *f=fopen(path,"r");CHECK(f && fgets(text,sizeof(text),f) && sscanf(text,"%*u %llu",&pages)==1);fclose(f);
         resident+=pages*(uint64_t)sysconf(_SC_PAGESIZE);
         int rc=aios_host_process_memory(child[i],&pss,&own);
         if(rc==AIOS_REFUSED){offered=0;break;}
-        CHECK(rc==AIOS_OK && own<=pss);proportional+=pss;
+        CHECK(rc==AIOS_OK && own<=pss);proportional+=pss;alone+=own;
         CHECK(aios_host_process_started(child[i],&started)==AIOS_OK && started);
     }
     if(offered) {
-        CHECK(proportional>=already);proportional-=already;
+        CHECK(proportional>=already && alone>=mine);proportional-=already;alone-=mine;
         printf("shared: %llu MiB by resident sizes, %llu MiB by shares, %lld MiB on the host\n",(unsigned long long)(resident/MIB),(unsigned long long)(proportional/MIB),
             (long long)(mib(&during,AIOS_PHYSICAL_SHARED)-mib(&before,AIOS_PHYSICAL_SHARED)));
-        CHECK(resident>=4*size && proportional>=size-MIB && proportional<size+16*MIB);
+        printf("        of the shares %llu MiB are pages that nobody else has\n",(unsigned long long)(alone/MIB));
+        /* A thread checker writes down every access, in pages that each child has for itself. They are its own. */
+        CHECK(resident>=4*size && proportional>=alone+size-MIB && proportional<alone+size+16*MIB);
+#ifndef CHECKED_THREADS
+        CHECK(proportional<size+16*MIB);
+#endif
     } else printf("smaps_rollup is not offered here\n");
     (void)close(end[1]);(void)close(go[0]);
     uint64_t first;CHECK(aios_host_process_started(child[0],&first)==AIOS_OK || 1);

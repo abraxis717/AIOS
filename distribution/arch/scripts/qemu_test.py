@@ -703,7 +703,8 @@ def desktop_sessions():
     m.picture('inspector')
     said = u(f'aiosctl session dormant {one}')
     # One that is over and not yet collected by its parent has nothing any more, but pgrep names it.
-    m.check('reconstructible' in said and m.sh('pgrep -r R,S,D,T -x aios-properties; true') == '', 'one is put away, without a process: ' + said)
+    left = m.sh('pgrep -r R,S,D,T -x aios-properties; true')
+    m.check('reconstructible' in said and left == '', f'one is put away, without a process: {said} {left} ' + m.sh('ps -o pid,ppid,stat,comm -C aios-properties --no-headers; true'))
     m.check(bool(m.until(lambda: not m.window('System Properties'), 10)), 'nor a window')
     began = time.monotonic()
     said = u(f'aiosctl session restore {one}')
