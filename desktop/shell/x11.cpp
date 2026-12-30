@@ -8,6 +8,8 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <unistd.h>
+#include <xcb/screensaver.h>
 
 namespace {
 template <class T> std::unique_ptr<T, decltype(&std::free)> own(T *p) { return {p, &std::free}; }
@@ -62,7 +64,13 @@ void X11::read() {
         QByteArray title = property(w, "_NET_WM_NAME");
         const QString text = title.isEmpty() ? QString::fromLatin1(property(w, "WM_NAME")) : QString::fromUtf8(title);
         const auto hints = list<quint32>(property(w, "WM_HINTS"));
-        now << OtherWindow{w, text, QString::fromLatin1(property(w, "WM_CLASS").split('\0').value(0)), w == active,
+        const auto names = property(w, "WM_CLASS").split('\0');
+        // What a program on another computer says about its process means nothing here.
+        char here[256] = "";
+        ::gethostname(here, sizeof here - 1);
+        const QByteArray machine = property(w, "WM_CLIENT_MACHINE");
+        const qint64 pid = machine.isEmpty() || machine == here || machine.startsWith("localhost") ? qint64(list<quint32>(property(w, "_NET_WM_PID")).value(0)) : 0;
+        now << OtherWindow{w, text, QString::fromLatin1(names.value(0)), QString::fromLatin1(names.value(1).isEmpty() ? names.value(0) : names.value(1)), pid, w == active,
                            states.contains(atom("_NET_WM_STATE_HIDDEN")), states.contains(atom("_NET_WM_STATE_DEMANDS_ATTENTION")) || (hints.value(0) & 256)};
     }
     // In the order they appeared, for as long as they are there. fvwm lists the newest first.
@@ -90,6 +98,12 @@ QIcon X11::icon(xcb_window_t w) {
 void X11::activate(xcb_window_t w) { tell(w, "_NET_ACTIVE_WINDOW", 2, XCB_CURRENT_TIME); }
 void X11::minimize(xcb_window_t w) { tell(w, "WM_CHANGE_STATE", 3); }
 void X11::close(xcb_window_t w) { tell(w, "_NET_CLOSE_WINDOW", XCB_CURRENT_TIME, 2); }
+qint64 X11::idle() {
+    if (canIdle_ < 0) { const auto *e = xcb_get_extension_data(c, &xcb_screensaver_id); canIdle_ = e && e->present; }
+    if (!canIdle_) return -1;
+    const auto r = own(xcb_screensaver_query_info_reply(c, xcb_screensaver_query_info(c, root), nullptr));
+    return r ? qint64(r->ms_since_user_input) : -1;
+}
 void X11::askForHelp(xcb_window_t w) {
     if (!list<xcb_atom_t>(property(w, "WM_PROTOCOLS")).contains(atom("_NET_WM_CONTEXT_HELP"))) return;
     xcb_client_message_event_t e{};

@@ -113,6 +113,23 @@ void localRead(const QString &path, int ms, QObject *context, std::function<void
     };
     w->late = [w, done] { w->over(); done(false, {}); };
 }
+void localAsk(const QString &path, const QString &line, int ms, QObject *context, std::function<void(bool, const QByteArray &)> done) {
+    const int fd = reach(path);
+    // It fits into the empty buffer of a new connection, or something is wrong.
+    if (fd < 0 || !sendAll(fd, line.toUtf8() + '\n', 0)) { if (fd >= 0) ::close(fd); return soon(context, [done] { done(false, {}); }); }
+    auto *w = new Wait(fd, QSocketNotifier::Read, ms, context);
+    auto all = std::make_shared<QByteArray>();
+    w->ready = [w, all, done] {
+        const int more = readSome(w->fd_, all.get());
+        const bool whole = all->endsWith("\n.\n");
+        if (more == 1 && !whole) return;
+        w->over();
+        if (whole) all->chop(3);
+        done(whole, *all);
+    };
+    w->late = [w, done] { w->over(); done(false, {}); };
+}
+QString keeperPath() { return qEnvironmentVariable("XDG_RUNTIME_DIR", "/nonexistent") + "/aios-sessions.sock"; }
 bool localProbe(const QString &path, int ms, QObject *context, std::function<void(bool)> done) {
     Q_UNUSED(ms);                            // a Unix socket answers at once
     const int fd = reach(path);

@@ -39,7 +39,7 @@ static void report(void) {
 static void load(const char *address) {
     const char *what=strncmp(address,"http://test/",12)?"plain":address+12;const char *n=strrchr(what,'/');
     const uint32_t size=n?(uint32_t)atoi(n+1):0;
-    loads++;status=200;flags=0;snprintf(url,sizeof(url),"%s",address);snprintf(title,sizeof(title),"Page %s",what);
+    loads++;status=200;flags=0;snprintf(url,sizeof(url),"%.1900s",address);snprintf(title,sizeof(title),"Page %.600s",what);
     free(text);
     if(!strcmp(what,"hang"))for(;;)pause();
     if(!strcmp(what,"crash"))abort();

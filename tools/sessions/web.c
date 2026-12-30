@@ -100,8 +100,9 @@ static int load(web *w,page *p,aios_session s,const char *address) {
     }
     int rc=engine_load(w->c.engines,p->engine-1,address,&f,&text,&bytes,w->why);
     if(rc==AIOS_OK && (rc=keep_text(w,p,text,bytes))!=AIOS_OK){free(text);(void)snprintf(w->why,sizeof(w->why),"no room in memory for its text now");}
-    /* An engine that says no is as good as before; one that is late or talks nonsense is not. */
-    if(rc!=AIOS_OK){if(fresh || rc!=AIOS_REFUSED)end_engine(w,p);return rc;}
+    /* What it shows now is not known, or is half of another page: the text that is here stays, and
+       it goes. Only one that has nothing new to say about the same page is as good as before. */
+    if(rc!=AIOS_OK){if(fresh || address || rc!=AIOS_REFUSED)end_engine(w,p);return rc;}
     rc=keep_facts(w,s,&f);
     if(rc==AIOS_BUSY) {
         if(!p->news)p->news=malloc(sizeof(*p->news));
@@ -180,6 +181,7 @@ int web_open(web *w,const char *url,aios_session *out,char *why) {
         if((rc=load(w,p,*out,url))!=AIOS_OK)(void)snprintf(why,128,"%s",w->why);
     }
     if(rc!=AIOS_OK){(void)web_close(w,*out);return rc;}
+    (void)aios_session_touched(w->t,*out,AIOS_TOUCH_OPEN);
     remeasure(w,p,*out);
     return AIOS_OK;
 }

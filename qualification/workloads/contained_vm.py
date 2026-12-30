@@ -2,11 +2,11 @@
 """Runs the tests that need a delegated control group (cgroup v2) under a real kernel in a small
 virtual machine, for hosts that have none to give.
 
-    contained_vm.py --kernel VMLINUZ --build DIRECTORY [--qemu PROGRAM] [--log FILE] [PROGRAM[:ARG...]...]
+    contained_vm.py --kernel VMLINUZ --build DIRECTORY [--qemu PROGRAM] [--log FILE] [--memory MIB] [--with FILE=PATH]... [PROGRAM[:ARG...]...]
 
 DIRECTORY holds vm_init, the programs and what they start, *_guest, all statically linked (make
 workload-vm-programs). Without PROGRAM: the tests of managed workloads that need real control
-groups, and those of the Elpis profile, for which nothing of Elpis is there or run. The machine has 2 processors, 1 GB, the files of this list in memory, and nothing else: no disk, no
+groups, and those of the Elpis profile, for which nothing of Elpis is there or run. The machine has 2 processors, 1.5 GB or as told, the files of this list in memory, and nothing else: no disk, no
 network. With KVM if there is one and software emulation otherwise, where the kernel is as real
 and all times are longer: do not read them as measurements of a computer.
 
@@ -33,8 +33,10 @@ def main():
     p.add_argument('--qemu', default='qemu-system-x86_64')
     p.add_argument('--log', type=pathlib.Path)
     p.add_argument('--limit', type=int, default=600, help='seconds until the machine is stopped')
+    p.add_argument('--memory', type=int, default=1536, help='of the machine, in MiB')
+    p.add_argument('--with', dest='extra', action='append', default=[], metavar='FILE=PATH', help='one more program or library, and where it is in the machine')
     p.add_argument('programs', nargs='*', default=['test_process_contained', 'test_process_cycles',
-                                                            'aios-elpis-check', 'test_elpis_transport'])
+                                                            'aios-elpis-check', 'test_elpis_transport', 'test_web_pages'])
     a = p.parse_args()
     runs = [x.split(':') for x in a.programs]
     names = sorted({r[0] for r in runs} | {g.name for g in a.build.glob('*_guest')})
@@ -42,11 +44,16 @@ def main():
     entries += [('init', 0o100755, (a.build / 'vm_init').read_bytes())]
     entries += [('bin/' + n, 0o100755, (a.build / n).read_bytes()) for n in names]
     entries += [('run.list', 0o100644, ''.join('/bin/' + ' '.join(r) + '\n' for r in runs).encode())]
+    for one in a.extra:
+        source, target = one.split('=', 1)
+        parts = target.strip('/').split('/')
+        entries += [(d, 0o040755, b'') for d in ('/'.join(parts[:i]) for i in range(1, len(parts))) if d not in {e[0] for e in entries}]
+        entries += [('/'.join(parts), 0o100755, pathlib.Path(source).read_bytes())]
     kvm = os.access('/dev/kvm', os.R_OK | os.W_OK)
     with tempfile.TemporaryDirectory() as d:
         ram = pathlib.Path(d, 'initramfs')
         ram.write_bytes(cpio(entries))
-        command = [a.qemu, '-machine', 'q35', '-accel', 'kvm' if kvm else 'tcg,thread=multi', '-cpu', 'host' if kvm else 'max', '-smp', '2', '-m', '1024',
+        command = [a.qemu, '-machine', 'q35', '-accel', 'kvm' if kvm else 'tcg,thread=multi', '-cpu', 'host' if kvm else 'max', '-smp', '2', '-m', str(a.memory),
                    '-nodefaults', '-display', 'none', '-no-reboot', '-serial', 'stdio', '-kernel', str(a.kernel), '-initrd', str(ram),
                    '-append', 'console=ttyS0 quiet panic=-1 cgroup_no_v1=all']
         began = time.monotonic()

@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "engine.h"
 #include "aios/process.h"
+#include "programs.h"
 #include "text.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,7 +56,12 @@ int engine_alive(engines *g,uint32_t at,uint64_t *bytes,int64_t *pid) {
     if(bytes)*bytes=0;
     if(pid)*pid=0;
     if(!look(g,at,&s) || s.state!=AIOS_WORKLOAD_RUNNING)return 0;
-    if(bytes)*bytes=s.known&AIOS_WORKLOAD_KNOWS_CURRENT?s.current_bytes:s.resident_bytes;
+    if(bytes) {
+        /* Without a control group nobody adds up its processes. */
+        uint32_t n;int busy;
+        if(s.known&AIOS_WORKLOAD_KNOWS_CURRENT)*bytes=s.current_bytes;
+        else (void)programs_tree(s.pid,bytes,&n,&busy);
+    }
     if(pid)*pid=s.pid;
     return 1;
 }

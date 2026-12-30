@@ -6,6 +6,7 @@
 #include "../ui/telemetry.h"
 #include "desktop.h"
 #include "metro.h"
+#include "reporter.h"
 #include "taskbar.h"
 #include "x11.h"
 #include <QApplication>
@@ -18,6 +19,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QScreen>
+#include <algorithm>
 using namespace aios;
 
 Shell::~Shell() = default;
@@ -26,6 +28,7 @@ Shell::Shell() : server_([this](const QString &line) { return command(line); }) 
     connect(&rest_, &QTimer::timeout, this, &Shell::forget);
     const QStringList p = reload(); if (!p.isEmpty()) showProblems(p, recovered_);
     showNotice();
+    reporter_ = std::make_unique<Reporter>();
 }
 QStringList Shell::reload() {
     Applications::fresh();
@@ -222,6 +225,12 @@ QString Shell::command(const QString &line) {
     else if (what == "show-desktop") X11::get().toggleDesktop();
     else if (what == "terminal") { if (!Applications::launchTerminal({}, &error)) return "error: " + error; }
     else if (what == "launch") { const auto *e = Applications::get().find(rest); if (!e) return "error: not installed"; if (!Applications::launch(*e, &error)) return "error: " + error; }
+    else if (what == "close") {
+        const quint32 id = rest.toUInt(nullptr, 0);
+        const auto &all = X11::get().windows();
+        if (std::none_of(all.begin(), all.end(), [id](const auto &w) { return w.id == id; })) return "error: no such window";
+        X11::get().close(id);
+    }
     else if (what == "help") X11::get().askForHelp(rest.toUInt(nullptr, 0));
     else if (what == "logout") QTimer::singleShot(0, qApp, end);
     else return "error: unknown request";
@@ -244,7 +253,7 @@ QJsonObject Shell::state() const {
         all << QJsonObject{{"name", top->objectName()}, {"title", top->windowTitle()}, {"at", place(top)}, {"parts", parts}};
     }
     QJsonArray windows;
-    for (const auto &w : X11::get().windows()) windows << QJsonObject{{"title", w.title}, {"class", w.name}, {"active", w.active}, {"minimized", w.minimized}};
+    for (const auto &w : X11::get().windows()) windows << QJsonObject{{"title", w.title}, {"class", w.name}, {"id", double(w.id)}, {"pid", double(w.pid)}, {"active", w.active}, {"minimized", w.minimized}};
     const Telemetry &t = Telemetry::get();
     QJsonArray screens;
     for (const QScreen *s : qApp->screens()) { const QRect r = s->geometry(); screens << QJsonObject{{"name", s->name()}, {"at", QJsonArray{r.x(), r.y(), r.width(), r.height()}}, {"primary", s == qApp->primaryScreen()}}; }

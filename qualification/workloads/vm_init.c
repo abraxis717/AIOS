@@ -6,11 +6,14 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <net/if.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/utsname.h>
@@ -47,6 +50,9 @@ int main(void) {
     (void)mount("dev","/dev","devtmpfs",0,NULL);
     need(mount("cgroup2","/sys/fs/cgroup","cgroup2",0,"nsdelegate")==0,"mount cgroup2");
     need(mount("tmp","/tmp","tmpfs",0,"size=16m,mode=1777")==0,"mount tmp");
+    /* The loopback address, for programs that serve themselves; there is no other device. */
+    struct ifreq lo={.ifr_name="lo",.ifr_flags=IFF_UP|IFF_RUNNING};int net=socket(AF_INET,SOCK_DGRAM|SOCK_CLOEXEC,0);
+    if(net>=0){(void)ioctl(net,SIOCSIFFLAGS,&lo);close(net);}
     struct utsname u;uname(&u);
     printf("KERNEL %s %s %s\n",u.sysname,u.release,u.machine);
     printf("CONTROLLERS %s\n",get("/sys/fs/cgroup/cgroup.controllers"));
@@ -75,7 +81,7 @@ int main(void) {
                 need(put(GROUP "/cgroup.subtree_control","+memory +pids +cpu"),"pass the controllers on");
             }
             char *environment[]={"AIOS_GROUP=" GROUP "/workloads","AIOS_GUEST=/bin/workload_guest",
-                "AIOS_ELPIS_GUEST=/bin/elpis_contract_guest","HOME=/","PATH=/bin",NULL};
+                "AIOS_ELPIS_GUEST=/bin/elpis_contract_guest","AIOS_WEB_GUEST=/bin/web_engine_guest","HOME=/","PATH=/bin",NULL};
             execve(word[0],word,environment);
             need(0,word[0]);
         }

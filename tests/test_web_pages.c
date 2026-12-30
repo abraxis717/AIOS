@@ -3,10 +3,9 @@
  * a program of the tests; nothing goes over a network. */
 #define _GNU_SOURCE
 #include "support/aios_test.h"
-#include "../tools/sessions/policy.h"
 #include "../tools/sessions/text.h"
 #include "../tools/sessions/volatile.h"
-#include "../tools/sessions/web.h"
+#include "support/web_rig.h"
 #include <dirent.h>
 #include <string.h>
 #include <time.h>
@@ -15,7 +14,6 @@
 /* The reason is printed where a check depends on what was said. */
 #define CHECK_MSG(x,text) do {const int good_=(x);if(!good_)fprintf(stderr,"%s\nsaid: %s\n",#x,text);CHECK(good_);} while(0)
 
-static aios_platform host;
 static uint32_t entries(const char *directory) {
     DIR *d=opendir(directory);uint32_t n=0;MUST(d);while(readdir(d))n++;
     closedir(d);return n;
@@ -82,44 +80,16 @@ static void test_policy(void) {
 }
 
 /* --- with engines ------------------------------------------------------------------------- */
-static aios_instance *instance;static aios_instance_parts part;static aios_sessions *graph;static engines *eng;static web *w;
-static int impatient;
-static int hurry(void *u){(void)u;return impatient;}
-#define PAGE(call) (user?(call):AIOS_REFUSED)
-static int c_quiesce(void *c,aios_session s,void *user){(void)c;return PAGE(web_quiesce(w,s,user));}
-static int c_resume(void *c,aios_session s,void *user){(void)c;return PAGE(web_resume(w,s,user));}
-static int c_compact(void *c,aios_session s,void *user){(void)c;return PAGE(web_compact(w,s,user));}
-static int c_measure(void *c,aios_session s,void *user,uint64_t *r,uint64_t *b){(void)c;*r=*b=0;return PAGE(web_measure(w,s,user,r,b));}
-static int c_view(void *c,aios_session s,void *user,const void **p,uint64_t *n){(void)c;return PAGE(web_view(w,s,user,p,n));}
-static int c_release(void *c,aios_session s,void *user){(void)c;return PAGE(web_release(w,s,user));}
-static int c_restore(void *c,aios_session s,void *user,const void *p,uint64_t n){(void)c;return PAGE(web_restore(w,s,user,p,n));}
-static const aios_session_contract contract={sizeof(contract),0,NULL,c_quiesce,c_resume,c_compact,c_measure,c_view,c_release,c_restore};
+#define graph rig.graph
+#define eng rig.engines
+#define w rig.web
+static web_rig rig;static const char *program,*group;
 static void open_all(uint32_t count,uint32_t pages) {
-    static const char *const arguments[]={"web-engine",NULL},*const environment[]={"PATH=/usr/bin",NULL};
-    keeper_policy p;aios_setup s;
-    CHECK(aios_setup_defaults(&s,sizeof(s))==AIOS_OK && keeper_policy_for(8000*MIB,0,&p)==AIOS_OK);
-    p.engines=count;p.engine_bytes=64*MIB;p.limit_bytes=count*p.engine_bytes+p.store_bytes+64*MIB;p.sessions=2*pages;
-    keeper_policy_apply(&p,&s);
-    s.profile.diagnostics=0;s.profile.host_reserve_bytes=0;
-    s.sessions.min_residency_ns=1;s.sessions.restore_interval_ns=1;
-    MUST(aios_instance_open_setup(&s,&instance)==AIOS_OK && aios_instance_get(instance,&part)==AIOS_OK);
-    MUST(aios_sessions_create(&host,&s.sessions,&contract,NULL,part.fms,&graph)==AIOS_OK);
-    MUST(engines_create(&(engines_config){.part=&part,.program=AIOS_ENGINE,.arguments=arguments,.environment=environment,.count=count,.tasks=8,.memory_bytes=64*MIB,
-        .text_bytes=p.text_bytes,.start_ns=UINT64_C(10000000000),.load_ns=UINT64_C(700000000),.hurry=hurry},&eng)==AIOS_OK);
-    MUST((w=web_make(&(web_config){.ledger=part.ledger,.platform=&host,.engines=eng,.pages=pages,.text_bytes=p.text_bytes}))!=NULL);
-    web_use(w,graph);
+    web_rig_open(&rig,&(web_rig_config){.program=program,.group=group,.count=count,.pages=pages,.engine_bytes=64*MIB,.load_ns=UINT64_C(700000000)});
 }
-static uint64_t charged(void) {
-    aios_ledger_usage l;uint64_t n=0;MUST(aios_ledger_get_usage(part.ledger,&l)==AIOS_OK);
-    for(int i=0;i<AIOS_MEMORY_CLASSES;i++)n+=l.reserved[i]+l.committed[i];
-    return n;
-}
-static void shut_all(void) {
-    web_destroy(w);engines_destroy(eng);CHECK(aios_sessions_destroy(graph)==AIOS_OK);
-    int rc=AIOS_BUSY;for(int i=0;i<100 && rc==AIOS_BUSY;i++){rc=aios_instance_close(instance,1);if(rc==AIOS_BUSY)rest(20);}
-    CHECK(rc==AIOS_OK);
-}
-static aios_session_view view(aios_session s){aios_session_view v;memset(&v,0,sizeof(v));CHECK(aios_session_get(graph,s,&v,sizeof(v))==AIOS_OK);return v;}
+static void shut_all(void){web_rig_shut(&rig);}
+static uint64_t charged(void){return web_rig_charged(&rig);}
+static aios_session_view view(aios_session s){return web_rig_view(&rig,s);}
 static page_facts facts(aios_session s){page_facts f;memset(&f,0,sizeof(f));CHECK(web_facts(graph,s,&f));return f;}
 static char *read_all(aios_session s,uint32_t *total) {
     const char *t;uint32_t n,at=0;char why[128]="";char *all=calloc(1,400000);MUST(all);
@@ -138,8 +108,9 @@ static void test_life(void) {
     char *t=read_all(s,&total);CHECK(strstr(t,"load 1.") && strstr(t,"\xc3\xa4"));free(t);
     /* Another address in the same session, with the same engine. */
     CHECK_MSG(web_go(w,s,"http://test/moved",why)==AIOS_OK,why);CHECK(!strcmp(facts(s).url,"http://test/plain") && engines_active(eng)==1);
-    CHECK(web_go(w,s,"http://test/refuse",why)==AIOS_REFUSED && !strcmp(why,"the site says ?[31mno") && engines_active(eng)==1);
+    CHECK(web_go(w,s,"http://test/refuse",why)==AIOS_REFUSED && !strcmp(why,"the site says ?[31mno") && engines_active(eng)==0);
     CHECK(!strcmp(facts(s).url,"http://test/plain"));
+    t=read_all(s,&total);CHECK(strstr(t,"Text of moved") && engines_active(eng)==0);free(t);
     CHECK(web_go(w,s,"http://test/big/200000",why)==AIOS_OK && facts(s).status==200);
     /* Down the steps. */
     CHECK(aios_session_shrink(graph,s,AIOS_RESIDENCY_COMPACTED,&r)==AIOS_OK && r==AIOS_RESIDENCY_COMPACTED && engines_active(eng)==0);
@@ -191,26 +162,32 @@ static void test_failures(void) {
         CHECK(web_open(w,bad[i][0],&s,why)!=AIOS_OK);CHECK_MSG(strstr(why,bad[i][1])!=NULL,why);
         CHECK(engines_active(eng)==0 && charged()==before);
     }
-    CHECK(web_open(w,"http://test/plain",&s,why)==AIOS_OK);
+    CHECK(web_open(w,"http://test/plain",&s,why)==AIOS_OK);char *t;
     for(int i=0;i<4;i++) {
         CHECK(web_go(w,s,bad[i][0],why)!=AIOS_OK && !strcmp(facts(s).url,"http://test/plain"));
-        char *t=read_all(s,&total);CHECK(strstr(t,"Text of plain"));free(t);
+        t=read_all(s,&total);CHECK(strstr(t,"Text of plain"));free(t);
         CHECK_MSG(web_wake(w,s,why)==AIOS_OK,why);
     }
     CHECK(web_go(w,s,"http://test/lie",why)==AIOS_OK);
     /* Restoring that fails leaves the descriptor, and works the next time. */
     CHECK(web_go(w,s,"http://test/plain",why)==AIOS_OK && aios_session_shrink(graph,s,AIOS_RESIDENCY_RECONSTRUCTIBLE,NULL)==AIOS_OK);
-    impatient=1;
+    rig.impatient=1;
     CHECK(web_wake(w,s,why)!=AIOS_OK && strstr(why,"memory is short") && view(s).state==AIOS_RESIDENCY_RECONSTRUCTIBLE && !strcmp(facts(s).url,"http://test/plain"));
-    impatient=0;
+    rig.impatient=0;
     CHECK(engines_active(eng)==0 && charged()==before);
     CHECK_MSG(web_wake(w,s,why)==AIOS_OK,why);
+    /* More memory than it may have: the kernel ends it, and only it. */
+    if(group) {
+        CHECK(web_go(w,s,"http://test/eat/100",why)!=AIOS_OK);CHECK_MSG(strstr(why,"more memory")!=NULL,why);
+        t=read_all(s,&total);CHECK(strstr(t,"Text of plain"));free(t);
+        CHECK_MSG(web_wake(w,s,why)==AIOS_OK,why);
+    } else puts("NOT RUN: an engine that takes too much memory (no control group)");
     /* It dies while nobody asks anything of it. */
     const uint32_t lost=web_lost(w);
     CHECK(web_go(w,s,"http://test/later",why)==AIOS_OK);
     for(int i=0;i<200 && web_lost(w)==lost;i++){rest(10);web_step(w);}
     CHECK(web_lost(w)==lost+1 && (facts(s).flags&PAGE_ENGINE_LOST) && view(s).state==AIOS_RESIDENCY_COMPACTED && engines_active(eng)==0);
-    char *t=read_all(s,&total);CHECK(strstr(t,"later"));free(t);
+    t=read_all(s,&total);CHECK(strstr(t,"later"));free(t);
     CHECK(web_close(w,s)==AIOS_OK && charged()==before);
 }
 /* 256 and more that cost nothing but their place. */
@@ -227,8 +204,9 @@ static void test_dormant(uint32_t pages) {
     printf("dormant pages: %u, each %llu bytes of the table and %u of a descriptor's place\n",pages,(unsigned long long)q.bytes_per_session,(unsigned)q.bytes_per_descriptor);
 }
 int main(void) {
-    MUST(aios_host_platform(&host)==AIOS_OK);
     test_facts();test_text();test_policy();
+    group=getenv("AIOS_GROUP");program=getenv("AIOS_WEB_GUEST");
+    if(!program)program=AIOS_ENGINE;
     const uint32_t descriptors=entries("/proc/self/fd");
     open_all(2,16);
     test_life();test_pool();test_failures();
