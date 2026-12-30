@@ -26,11 +26,26 @@ target_link_options(aios_shared PRIVATE "LINKER:--version-script=${CMAKE_CURRENT
 target_link_libraries(aios_shared PRIVATE Threads::Threads m ${CMAKE_DL_LIBS})
 target_link_libraries(aios_static PUBLIC Threads::Threads m ${CMAKE_DL_LIBS})
 
-add_executable(aiosctl tools/aiosctl.c tools/aiosctl_inventory.c tools/aiosctl_reconcile.c tools/sha256.c src/service/json.c)
+add_executable(aiosctl tools/aiosctl.c tools/aiosctl_inventory.c tools/aiosctl_reconcile.c tools/aiosctl_sessions.c tools/sha256.c src/service/json.c)
 target_link_libraries(aiosctl PRIVATE aios_shared m)
 target_compile_options(aiosctl PRIVATE ${AIOS_WARNINGS})
 target_compile_definitions(aiosctl PRIVATE AIOS_DATADIR="${CMAKE_INSTALL_FULL_DATADIR}/aios"
   AIOS_SYSCONFDIR="${CMAKE_INSTALL_FULL_SYSCONFDIR}/aios")
+
+# The session keeper, and what lets an Obscura worker serve it (docs/browser-sessions.md). The
+# worker itself is a program of somebody else and not built here.
+set(AIOS_LIBEXEC ${CMAKE_INSTALL_FULL_LIBDIR}/aios)
+set(keeper_sources tools/sessions/engine.c tools/sessions/page.c tools/sessions/policy.c tools/sessions/programs.c
+  tools/sessions/text.c tools/sessions/volatile.c tools/sessions/web.c)
+add_executable(aios-sessions tools/sessions/keeper.c ${keeper_sources})
+target_link_libraries(aios-sessions PRIVATE aios_shared Threads::Threads)
+target_compile_definitions(aios-sessions PRIVATE AIOS_WEB_ENGINE="${AIOS_LIBEXEC}/aios-obscura")
+add_executable(aios-obscura tools/sessions/obscura.c src/service/json.c)
+target_compile_definitions(aios-obscura PRIVATE AIOS_OBSCURA_WORKER="${AIOS_LIBEXEC}/obscura-worker")
+target_link_libraries(aios-obscura PRIVATE m)
+foreach(target aios-sessions aios-obscura)
+  target_compile_options(${target} PRIVATE ${AIOS_WARNINGS})
+endforeach()
 
 include(CMakePackageConfigHelpers)
 write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/AIOSConfigVersion.cmake COMPATIBILITY SameMajorVersion)
@@ -50,7 +65,8 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/AIOSConfig.cmake ${CMAKE_CURRENT_BINAR
   DESTINATION ${package_dir} COMPONENT devel)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/aios.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig COMPONENT devel)
 install(DIRECTORY include/aios DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT devel FILES_MATCHING PATTERN "*.h")
-install(TARGETS aiosctl DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT tools)
+install(TARGETS aiosctl aios-sessions DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT tools)
+install(TARGETS aios-obscura DESTINATION ${CMAKE_INSTALL_LIBDIR}/aios COMPONENT obscura)
 # The receipt of what a computer is made of (docs/inventory.md).
 add_executable(aios_topology_receipt tools/aios_topology.c tools/topology_observe.c)
 target_link_libraries(aios_topology_receipt PRIVATE aios_shared)
@@ -82,6 +98,21 @@ if(BUILD_TESTING)
   target_link_libraries(test_physical PRIVATE aios_shared Threads::Threads)
   target_compile_options(test_physical PRIVATE ${AIOS_WARNINGS})
   add_test(NAME physical COMMAND test_physical)
+  # The session keeper with a browser engine that does what its address says.
+  add_executable(web_engine tests/fixtures/web_engine.c)
+  target_compile_options(web_engine PRIVATE ${AIOS_WARNINGS})
+  if(CMAKE_C_FLAGS MATCHES "-fsanitize=")      # their runtimes need more than this program may have
+    target_compile_options(web_engine PRIVATE -fno-sanitize=all)
+    target_link_options(web_engine PRIVATE -fno-sanitize=all)
+  endif()
+  add_executable(test_web_pages tests/test_web_pages.c ${keeper_sources})
+  target_include_directories(test_web_pages PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(test_web_pages PRIVATE aios_shared Threads::Threads)
+  target_compile_options(test_web_pages PRIVATE ${AIOS_WARNINGS})
+  target_compile_definitions(test_web_pages PRIVATE AIOS_ENGINE="$<TARGET_FILE:web_engine>")
+  add_dependencies(test_web_pages web_engine)
+  add_test(NAME web_pages COMMAND test_web_pages)
+  set_tests_properties(web_pages PROPERTIES TIMEOUT 300 RUN_SERIAL ON)
   add_executable(test_local_service tests/test_local_service.c tests/support/test_rig.c tests/support/test_platform.c)
   target_include_directories(test_local_service PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/src/service)
   target_link_libraries(test_local_service PRIVATE aios_shared Threads::Threads)
@@ -142,6 +173,9 @@ if(BUILD_TESTING)
     add_library(aios_python_native MODULE tests/python_native.c)
     target_include_directories(aios_python_native PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_compile_options(aios_python_native PRIVATE ${AIOS_WARNINGS})
+    add_test(NAME keeper COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/keeper_check.py
+      $<TARGET_FILE:aios-sessions> $<TARGET_FILE:aiosctl> $<TARGET_FILE:web_engine>)
+    set_tests_properties(keeper PROPERTIES TIMEOUT 300)
     add_test(NAME python COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_python.py
       $<TARGET_FILE:aios_shared> $<TARGET_FILE:aios_python_native> $<TARGET_FILE:aios_spare>)
     # The planner with the collector just built: from a machine to a plan, and back at its start.
