@@ -41,7 +41,7 @@ public:
         summary_ = new QLabel("Asking the session keeper..."); summary_->setObjectName("summary"); summary_->setWordWrap(true); summary_->setTextFormat(Qt::PlainText);
         tree_ = new QTreeWidget; tree_->setObjectName("sessions"); tree_->setColumnCount(Columns); tree_->setUniformRowHeights(true); tree_->setAlternatingRowColors(true);
         tree_->setHeaderLabels({"Name", "State", "Memory", "Can give back", "Last used", "Relevance", "Stays because", "Can be restored"});
-        tree_->header()->setStretchLastSection(false); tree_->header()->setSectionResizeMode(Name, QHeaderView::Stretch);
+        tree_->header()->setStretchLastSection(false); tree_->header()->setSectionResizeMode(Name, QHeaderView::Interactive);
         for (int c = 1; c < Columns; c++) tree_->header()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
         more_ = new QCheckBox("&Processes and engines too"); more_->setObjectName("more");
         auto *row = new QHBoxLayout; row->addWidget(more_); row->addStretch();
@@ -59,6 +59,9 @@ public:
         }
         all->addWidget(summary_); all->addWidget(tree_, 1); all->addLayout(row);
         connect(tree_, &QTreeWidget::itemSelectionChanged, this, &Inspector::enable);
+        connect(tree_->header(), &QHeaderView::sectionResized, this, [this](int c) { if (c != Name) fit(); });
+        // Whatever is clicked in a row, what is typed then is looked for among the names.
+        connect(tree_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *i) { if (i && tree_->currentColumn() != Name) tree_->setCurrentItem(i, Name, QItemSelectionModel::NoUpdate); });
         connect(more_, &QCheckBox::toggled, this, &Inspector::show_);
         timer_.setInterval(2000); connect(&timer_, &QTimer::timeout, this, &Inspector::look);
         enable();
@@ -66,7 +69,14 @@ public:
 protected:
     void showEvent(QShowEvent *) override { look(); timer_.start(); }
     void hideEvent(QHideEvent *) override { timer_.stop(); }
+    void resizeEvent(QResizeEvent *) override { QTimer::singleShot(0, this, &Inspector::fit); }
 private:
+    // The names get what the others leave, and enough to be read in any case; then one can scroll.
+    void fit() {
+        int rest = tree_->viewport()->width();
+        for (int c = 1; c < Columns; c++) rest -= tree_->columnWidth(c);
+        tree_->setColumnWidth(Name, qMax(24 * fontMetrics().averageCharWidth(), rest));
+    }
     void look() {
         if (looking_ || isMinimized()) return;
         looking_ = true; next_.clear();

@@ -1370,7 +1370,7 @@ def sessions():
     state = lambda: next((o for o in all('instance') if o['id'] == behind['id']), {'state': 'gone'})
     choose('Made')
     s.key('alt+k')
-    s.check(s.until(lambda: 'pinned' in state()['protection'], 5), 'kept')
+    s.check(s.until(lambda: 'pinned' in state()['protection'], 5), 'kept: ' + ', '.join(f"{o['name']} {o['protection']}" for o in all('instance')))
     s.check('error' in tell('dormant', behind['id']) and s.window('Made up'), 'what is kept is not put away')
     time.sleep(0.6)
     s.key('alt+k')

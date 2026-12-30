@@ -583,6 +583,16 @@ a virtual machine, with the answers `PORTABLE`, `MATCH`, `DIFFERS` and `DIFFERS`
 machine); the transaction on loop devices with both layouts. The bundles have 461 to 530 MiB free in their system
 partition. The two that ask for hardware say nothing about hardware: **no computer was read, and no stick was written.**
 
+## R10R2: memory, sessions and browser engines
+
+Its arms, measurements and limits have a page of their own: [sessions-qualification.md](sessions-qualification.md). In short: accounts of physical memory
+and breakers in the FMS, a graph of sessions, a store of compressed state in memory, a session keeper with an inspector, and an
+optional browser engine in a process that is bounded by the kernel. All of it was run on virtual machines only, down to a machine of 4 GiB of
+which another program took nearly everything. **No physical computer was involved.**
+
+Two faults were found by that run and not before: users may not enter the directory of the layer below the live system, so
+the keeper could not say that it is in memory; and a page that had just been read could not be reclaimed even in an emergency.
+
 ## Receipts
 
 | File | Contents |
@@ -614,5 +624,7 @@ partition. The two that ask for hardware say nothing about hardware: **no comput
 | `qualification/r10_environment_receipt.json` | The inventory, images and bundles for one machine, what three boots said, and what is not shown |
 | `qualification/r10r_runtime_receipt.json` | The full matrix after the corrections of R10R |
 | `qualification/r10r_environment_receipt.json` | Why CI failed; images, bundles, boots, the transaction on loop devices, digests of all logs |
+| `qualification/r10r2_runtime_receipt.json` | The full matrix with the memory accounts, breakers and sessions of R10R2 |
+| `qualification/r10r2_environment_receipt.json` | Packages, images, wheels, machines of 4 and 8 GiB short of memory, pages, Firefox, the endurance run, digests of all logs |
 | `docs/optimization/s10.json` | S9 and S10 compared, runtime and desktop; what the bookkeeping for devices costs |
 | `docs/optimization/measurements.json` | Every figure of the comparison with S7, and the soaks |
