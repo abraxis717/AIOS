@@ -13,6 +13,7 @@ struct aios_instance {
     aios_thread_ops threads;
     aios_host_sampler *sampler;
     aios_host_notifier *notifier;
+    int physical;uint32_t round;                   /* the host is asked about its memory; how often it was */
     aios_placement *placement;                     /* NULL: the system decides */
     char name[33];
     pthread_mutex_t lock;aios_devices *devices;    /* made when asked for */
@@ -53,6 +54,35 @@ static int dismantle(aios_instance *i,int cancel) {
 fail:
     return rc;
 }
+/* The sample, and before it what the breakers want to know besides. What takes long to find
+   out, or hardly changes, is asked for rarely; in between its last answer holds. */
+#define RARELY 32
+static int observe(void *user,aios_resource_sample *s) {
+    aios_instance *i=user;
+    if(i->physical) {
+        aios_physical p,last;const int all=i->round++%RARELY==0;
+        aios_host_physical_config c={sizeof(c),all?0:AIOS_HOST_PHYSICAL_QUICK,NULL,NULL};
+        if(aios_host_physical(&i->platform,&c,&p)==AIOS_OK) {
+            if(!all && aios_fms_get_physical(i->part.fms,&last)==AIOS_OK) {
+                static const uint8_t slow[]={AIOS_PHYSICAL_INSTALLED,AIOS_PHYSICAL_GPU_SHARED,AIOS_PHYSICAL_GPU_DEDICATED,AIOS_PHYSICAL_GPU_DEDICATED_USED};
+                for(size_t k=0;k<sizeof(slow);k++)p.at[slow[k]]=last.at[slow[k]];
+            }
+            (void)aios_fms_report_physical(i->part.fms,&p);
+        }
+    }
+    return aios_host_source(i->sampler,s);
+}
+static int guard(aios_instance *i,const aios_memory_policy *m) {
+    if(!m || !m->breakers)return AIOS_OK;
+    uint64_t usable=m->usable_bytes,has;aios_physical p;
+    int rc=aios_host_physical(&i->platform,NULL,&p);if(rc!=AIOS_OK)return rc;
+    if(aios_physical_get(&p,AIOS_PHYSICAL_USABLE,&has) && (!usable || usable>has))usable=has;
+    aios_breakers_config c;
+    rc=aios_breakers_defaults(&c,sizeof(c),usable,m->gpu_shared_bytes);if(rc!=AIOS_OK)return rc;
+    c.enforce_swap=m->refuse_disk_swap;c.lanes_kept=m->lanes_kept;
+    i->physical=1;
+    return aios_fms_set_breakers(i->part.fms,&c);
+}
 static void stalling(void *control){(void)aios_control_poke(control);}
 /* Neither part is needed: without them the samples alone govern, as they always
    do. So a host that offers less is no reason not to open. */
@@ -71,7 +101,7 @@ static int tune(aios_instance *i,const aios_profile *c,const aios_tuning *t) {
         else if(rc!=AIOS_REFUSED)return rc;
     }
     TRY(aios_control_create(i->part.threads,&(aios_control_config){.interval_ns=c->sample_interval_ns,
-        .sample=aios_host_source,.source=i->sampler},i->part.fms,&i->part.control));
+        .sample=observe,.source=i},i->part.fms,&i->part.control));
     TRY(aios_control_set_pace(i->part.control,&pace));
     if(t->pressure_events) {
         aios_host_notifier_config n;memset(&n,0,sizeof(n));
@@ -94,10 +124,10 @@ static int place(aios_instance *i,const aios_placement_config *w,uint32_t lanes)
     (void)aios_topology_destroy(t);
     return rc==AIOS_REFUSED?AIOS_OK:rc;
 }
-static int open_with(const aios_profile *,const aios_tuning *,const aios_placement_config *,aios_instance **);
-int aios_instance_open(const aios_profile *c,aios_instance **out){return open_with(c,NULL,NULL,out);}
-int aios_instance_open_tuned(const aios_profile *c,const aios_tuning *t,aios_instance **out){return open_with(c,t,NULL,out);}
-static int open_with(const aios_profile *c,const aios_tuning *t,const aios_placement_config *w,aios_instance **out) {
+static int open_with(const aios_profile *,const aios_tuning *,const aios_placement_config *,const aios_memory_policy *,aios_instance **);
+int aios_instance_open(const aios_profile *c,aios_instance **out){return open_with(c,NULL,NULL,NULL,out);}
+int aios_instance_open_tuned(const aios_profile *c,const aios_tuning *t,aios_instance **out){return open_with(c,t,NULL,NULL,out);}
+static int open_with(const aios_profile *c,const aios_tuning *t,const aios_placement_config *w,const aios_memory_policy *m,aios_instance **out) {
     if(out)*out=NULL;
     if(!c || !out || !memchr(c->name,0,sizeof(c->name)) || (t && t->size!=sizeof(*t)))return AIOS_INVALID;
     aios_tuning usual;
@@ -129,6 +159,7 @@ static int open_with(const aios_profile *c,const aios_tuning *t,const aios_place
     f.warning_available_bytes=c->warning_available_bytes;f.critical_available_bytes=c->critical_available_bytes;
     TRY(aios_fms_create(&f,p->authority,&p->fms));
     TRY(aios_fms_set_graduated(p->fms,&(aios_fms_graduated){c->sample_interval_ns*2,1,0}));
+    TRY(guard(i,m));
     aios_pool_config size={.workers=c->lanes,.queue_capacity=c->queue_capacity,
         .deferrable_capacity=c->deferrable_capacity,.scratch_bytes=(size_t)c->scratch_bytes};
     TRY(aios_pool_create(&placed,&size,p->authority,&p->pool));
@@ -155,12 +186,13 @@ fail:
 /* The instance of the process, how many have opened it, and whether its end has begun:
    from the first attempt on it is closed for new work, so nobody may join. */
 static struct {pthread_mutex_t lock;aios_instance *instance;uint32_t users;int ending;} shared={PTHREAD_MUTEX_INITIALIZER,NULL,0,0};
-static int join(const aios_profile *,const aios_tuning *,const aios_placement_config *,aios_instance **);
-int aios_instance_open_shared(const aios_profile *c,const aios_tuning *t,aios_instance **out){return join(c,t,NULL,out);}
+static int join(const aios_profile *,const aios_tuning *,const aios_placement_config *,const aios_memory_policy *,aios_instance **);
+int aios_instance_open_shared(const aios_profile *c,const aios_tuning *t,aios_instance **out){return join(c,t,NULL,NULL,out);}
 int aios_instance_open_setup(const aios_setup *s,aios_instance **out) {
     if(out)*out=NULL;
-    if(!s || s->size!=sizeof(*s) || s->shared>1)return AIOS_INVALID;
-    return s->shared?join(&s->profile,&s->tuning,&s->placement,out):open_with(&s->profile,&s->tuning,&s->placement,out);
+    if(!s || (s->size!=sizeof(*s) && s->size!=AIOS_SETUP_FIRST) || s->shared>1)return AIOS_INVALID;
+    const aios_memory_policy *m=s->size==sizeof(*s)?&s->memory:NULL;
+    return s->shared?join(&s->profile,&s->tuning,&s->placement,m,out):open_with(&s->profile,&s->tuning,&s->placement,m,out);
 }
 int aios_instance_get_placement(aios_instance *i,aios_placement_info *out) {
     if(out)memset(out,0,sizeof(*out));
@@ -168,13 +200,13 @@ int aios_instance_get_placement(aios_instance *i,aios_placement_info *out) {
     if(i->placement)return aios_placement_describe(i->placement,out);
     out->node=AIOS_TOPOLOGY_NONE;return AIOS_OK;
 }
-static int join(const aios_profile *c,const aios_tuning *t,const aios_placement_config *w,aios_instance **out) {
+static int join(const aios_profile *c,const aios_tuning *t,const aios_placement_config *w,const aios_memory_policy *m,aios_instance **out) {
     if(out)*out=NULL;
     if(!out || (t && t->size!=sizeof(*t)))return AIOS_INVALID;
     int rc=AIOS_OK;
     if(pthread_mutex_lock(&shared.lock)!=0)return AIOS_INTERNAL;
     if(shared.ending)rc=AIOS_BUSY;
-    else if(!shared.instance)rc=c?open_with(c,t,w,&shared.instance):AIOS_REFUSED;
+    else if(!shared.instance)rc=c?open_with(c,t,w,m,&shared.instance):AIOS_REFUSED;
     if(rc==AIOS_OK){shared.users++;*out=shared.instance;}
     (void)pthread_mutex_unlock(&shared.lock);
     return rc;

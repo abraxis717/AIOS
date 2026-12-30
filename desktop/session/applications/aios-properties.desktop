@@ -6,3 +6,5 @@ Exec=aios-properties
 Icon=aios-properties
 Categories=System;Monitor;
 Keywords=hardware;memory;runtime;about;
+StartupWMClass=aios-properties
+X-AIOS-Restorable=true

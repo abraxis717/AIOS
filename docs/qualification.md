@@ -583,6 +583,28 @@ a virtual machine, with the answers `PORTABLE`, `MATCH`, `DIFFERS` and `DIFFERS`
 machine); the transaction on loop devices with both layouts. The bundles have 461 to 530 MiB free in their system
 partition. The two that ask for hardware say nothing about hardware: **no computer was read, and no stick was written.**
 
+## R10R2: memory, sessions and browser engines
+
+Its arms, measurements and limits have a page of their own: [sessions-qualification.md](sessions-qualification.md). In short: accounts of physical memory
+and breakers in the FMS, a graph of sessions, a store of compressed state in memory, a session keeper with an inspector, and an
+optional browser engine in a process that is bounded by the kernel. All of it was run on virtual machines only, down to a machine of 4 GiB of
+which another program took nearly everything. **No physical computer was involved.**
+
+Faults that only the whole run found, all corrected:
+
+- A program of R10R that supervises processes crashed with the new library: `aios_processes_adapter` fills in a structure of
+  the caller's, and wrote the 16 bytes by which it had grown beyond the room the program had. It writes the first size again;
+  `aios_processes_adapter_sized` gives the rest. No test of the new sources could show this, only the old programs.
+- Users may not enter the directory of the layer below the live system, so the keeper could not say that it is in memory.
+- A page that had just been read could not be reclaimed even in an emergency.
+- In the inspector the names had no room left when the other columns were wide, and typing did not find a program then.
+- A program that had just been put away sometimes came back at once. When the desktop reported anything of a window while that
+  program was still closing, the keeper took it for a program that its user had started again. `tests/test_programs.c` reports
+  at exactly that moment.
+- A test of the governor read contexts that were still being made, when the computer was short of memory right at its start. Only
+  the test was wrong.
+- The endurance run took `MemAvailable` for all that is free. It is not: see [memory-authority.md](memory-authority.md).
+
 ## Receipts
 
 | File | Contents |
@@ -614,5 +636,7 @@ partition. The two that ask for hardware say nothing about hardware: **no comput
 | `qualification/r10_environment_receipt.json` | The inventory, images and bundles for one machine, what three boots said, and what is not shown |
 | `qualification/r10r_runtime_receipt.json` | The full matrix after the corrections of R10R |
 | `qualification/r10r_environment_receipt.json` | Why CI failed; images, bundles, boots, the transaction on loop devices, digests of all logs |
+| `qualification/r10r2_runtime_receipt.json` | The full matrix with the memory accounts, breakers and sessions of R10R2 |
+| `qualification/r10r2_environment_receipt.json` | Packages, images, wheels, machines of 4 and 8 GiB short of memory, pages, Firefox, the endurance run, digests of all logs |
 | `docs/optimization/s10.json` | S9 and S10 compared, runtime and desktop; what the bookkeeping for devices costs |
 | `docs/optimization/measurements.json` | Every figure of the comparison with S7, and the soaks |

@@ -307,10 +307,10 @@ elseif(NOT CMAKE_HOST_APPLE)
       if(test_name MATCHES "timing$" OR test_name MATCHES "\\.")
         continue()
       endif()
-      # They need a descriptor of each process that they create. Valgrind refuses CLONE_PIDFD, and
-      # has no clone3.
-      if(test_name MATCHES "^test_(process|process_cycles|process_contained|elpis_transport)$")
-        list(APPEND na_arms "valgrind ${test_name} (Valgrind has no CLONE_PIDFD)")
+      # They start processes with limits of their own. Valgrind keeps RLIMIT_NOFILE to itself and
+      # refuses to lower it, and without its limits a new process does not go on, as it should.
+      if(test_name MATCHES "^test_(process|process_cycles|process_contained|elpis_transport|web_pages)$")
+        list(APPEND na_arms "valgrind ${test_name} (Valgrind does not let a new process limit its descriptors)")
         continue()
       endif()
       math(EXPR count "${count} + 1")

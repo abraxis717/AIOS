@@ -31,6 +31,11 @@ set(AIOS_CORE_SOURCES
   src/core/simulated.c
   src/core/link.c
   src/core/workload.c
+  src/core/physical.c
+  src/core/breaker.c
+  src/core/codec.c
+  src/core/relevance.c
+  src/core/session.c
 )
 add_library(aios_core STATIC ${AIOS_CORE_SOURCES})
 target_include_directories(aios_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -68,7 +73,7 @@ target_compile_options(aios_host_normalize PRIVATE ${AIOS_WARNINGS})
 set(AIOS_HOST_SOURCE)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(AIOS_HOST_SOURCE src/platform/linux/linux_host.c src/platform/linux/linux_notify.c
-    src/platform/linux/linux_topology.c src/platform/linux/linux_process.c
+    src/platform/linux/linux_topology.c src/platform/linux/linux_process.c src/platform/linux/linux_physical.c
     src/platform/linux/linux_inventory.c src/platform/linux/linux_graphics.c src/platform/linux/linux_drm.c)
   # The queries of the Intel graphics drivers need the kernel's headers for programs, and no
   # library. AUTO: if they are there. Without them the queries answer "not built".
@@ -111,7 +116,7 @@ if(BUILD_TESTING)
   add_library(aios_core_faultinject STATIC ${AIOS_CORE_SOURCES})
   target_include_directories(aios_core_faultinject PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_compile_definitions(aios_core_faultinject PRIVATE
-    AIOS_CALLOC=aios_test_calloc AIOS_FREE=aios_test_free
+    AIOS_CALLOC=aios_test_calloc AIOS_FREE=aios_test_free AIOS_TEST_ALLOCATOR=1
     AIOS_REGISTRY_GENERATION_LIMIT=4u AIOS_RESOURCE_GENERATION_LIMIT=4u
     AIOS_EXCHANGE_GENERATION_LIMIT=4u AIOS_EXCHANGE_SEQUENCE_LIMIT=20u AIOS_LANE_GENERATION_LIMIT=1000u
     AIOS_DEVICE_GENERATION_LIMIT=6u
@@ -164,9 +169,11 @@ if(BUILD_TESTING)
     aios_add_test(${suite} aios_posix tests/support/test_rig.c tests/support/device_rig.c)
   endforeach()
   aios_add_test(link aios_core)
-  foreach(suite workload workload_stress)
+  aios_add_test(codec aios_core)
+  foreach(suite workload workload_stress breaker)
     aios_add_test(${suite} aios_posix tests/support/test_rig.c tests/support/workload_rig.c)
   endforeach()
+  aios_add_test(session aios_posix tests/support/test_rig.c tests/support/session_rig.c)
   aios_add_test(abi aios_posix)
   aios_add_test(timing aios_posix)
   aios_add_test(runtime_timing aios_posix)
@@ -290,6 +297,16 @@ if(BUILD_TESTING)
       aios_vm_program(aios-elpis-check src/integration/elpis/elpis_check.c ${profile})
       aios_vm_program(test_elpis_transport tests/test_elpis_transport.c ${profile} tests/support/test_rig.c tests/support/process_rig.c)
     endif()
+    if(AIOS_PACKAGE)
+      aios_vm_program(web_engine_guest tests/fixtures/web_engine.c)
+      aios_vm_program(aios-web-check qualification/sessions/web_check.c tests/support/web_rig.c ${keeper_sources})
+      aios_vm_program(aios-obscura tools/sessions/obscura.c src/service/json.c)
+      aios_vm_program(test_web_pages tests/test_web_pages.c tests/support/web_rig.c ${keeper_sources})
+      target_compile_definitions(vm_test_web_pages PRIVATE AIOS_ENGINE="/bin/web_engine_guest")
+      foreach(name aios-web-check test_web_pages)
+        target_link_libraries(vm_${name} PRIVATE aios_static)
+      endforeach()
+    endif()
     # The measuring programs (docs/optimization). Only the soak is a test, and short here.
     foreach(program bench devices fragmentation governance placement scale soak)
       add_executable(aios_${program} benchmarks/${program}.c)
@@ -303,6 +320,12 @@ if(BUILD_TESTING)
       target_link_libraries(aios_workloads PRIVATE aios_host Threads::Threads)
       target_compile_options(aios_workloads PRIVATE ${AIOS_WARNINGS})
       aios_vm_program(aios_workloads benchmarks/workloads.c)
+      add_executable(aios_sessions_bench benchmarks/sessions.c)
+      target_link_libraries(aios_sessions_bench PRIVATE aios_host Threads::Threads ${CMAKE_DL_LIBS})
+      target_compile_options(aios_sessions_bench PRIVATE ${AIOS_WARNINGS})
+      add_executable(aios_codecs benchmarks/codecs.c)
+      target_link_libraries(aios_codecs PRIVATE aios_core ${CMAKE_DL_LIBS})
+      target_compile_options(aios_codecs PRIVATE ${AIOS_WARNINGS})
     endif()
     add_test(NAME soak COMMAND aios_soak seconds 8 contexts 48)
     set_tests_properties(soak PROPERTIES TIMEOUT 120)
@@ -314,6 +337,9 @@ if(BUILD_TESTING)
       tests/support/fault_alloc.c src/platform/posix/platform_posix.c
       src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c)
   endforeach()
+  aios_add_test(session_faults aios_core_faultinject tests/support/test_rig.c tests/support/session_rig.c
+    tests/support/fault_alloc.c src/platform/posix/platform_posix.c
+    src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c)
   aios_add_test(workload_faults aios_core_faultinject tests/support/test_rig.c tests/support/workload_rig.c
     tests/support/fault_alloc.c src/platform/posix/platform_posix.c
     src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c)
@@ -321,7 +347,7 @@ if(BUILD_TESTING)
   # Every public header compiles on its own as strict C11, and as C++ when a
   # C++ compiler is available.
   set(header_sources)
-  foreach(header api async backend client context control device diagnostics exchange fms host instance inventory ledger link memory pool process resource service simulated topology version workload backends/cuda backends/metal backends/vulkan)
+  foreach(header api async backend breaker client codec context control device diagnostics exchange fms host instance inventory ledger link memory physical pool process resource service session simulated topology version workload backends/cuda backends/metal backends/vulkan)
     string(REPLACE "/" "_" name ${header})
     set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/${name}.c)
     file(WRITE ${source}.in "#include \"aios/${header}.h\"\nint aios_header_${name};\n")
@@ -337,7 +363,7 @@ if(BUILD_TESTING)
     enable_language(CXX)
     set(source ${CMAKE_CURRENT_BINARY_DIR}/header_checks/all.cpp)
     file(WRITE ${source}.in
-      "#include \"aios/api.h\"\n#include \"aios/async.h\"\n#include \"aios/context.h\"\n#include \"aios/exchange.h\"\n#include \"aios/control.h\"\n#include \"aios/device.h\"\n#include \"aios/memory.h\"\n#include \"aios/resource.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\n#include \"aios/ledger.h\"\n#include \"aios/pool.h\"\n#include \"aios/process.h\"\n#include \"aios/instance.h\"\n#include \"aios/inventory.h\"\n#include \"aios/service.h\"\n#include \"aios/simulated.h\"\n#include \"aios/topology.h\"\n#include \"aios/version.h\"\n#include \"aios/workload.h\"\n#include \"aios/backends/cuda.h\"\n#include \"aios/backends/metal.h\"\n#include \"aios/backends/vulkan.h\"\nint aios_headers_cxx;\n")
+      "#include \"aios/api.h\"\n#include \"aios/async.h\"\n#include \"aios/context.h\"\n#include \"aios/exchange.h\"\n#include \"aios/control.h\"\n#include \"aios/device.h\"\n#include \"aios/memory.h\"\n#include \"aios/resource.h\"\n#include \"aios/fms.h\"\n#include \"aios/host.h\"\n#include \"aios/breaker.h\"\n#include \"aios/codec.h\"\n#include \"aios/physical.h\"\n#include \"aios/session.h\"\n#include \"aios/ledger.h\"\n#include \"aios/pool.h\"\n#include \"aios/process.h\"\n#include \"aios/instance.h\"\n#include \"aios/inventory.h\"\n#include \"aios/service.h\"\n#include \"aios/simulated.h\"\n#include \"aios/topology.h\"\n#include \"aios/version.h\"\n#include \"aios/workload.h\"\n#include \"aios/backends/cuda.h\"\n#include \"aios/backends/metal.h\"\n#include \"aios/backends/vulkan.h\"\nint aios_headers_cxx;\n")
     configure_file(${source}.in ${source} COPYONLY)
     add_library(aios_header_check_cxx OBJECT ${source})
     target_include_directories(aios_header_check_cxx PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)

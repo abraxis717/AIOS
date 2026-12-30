@@ -13,6 +13,7 @@ suffix := $(if $(filter-out desktop,$(PROFILE)),-$(PROFILE))
 ifneq ($(if $(PLAN),$(shell grep -s '^  "mode": "target"' "$(PLAN)")),)
 suffix := -target-$(shell sed -n 's/^  "digest": "\([0-9a-f]\{12\}\).*/\1/p' "$(PLAN)")
 endif
+suffix := $(suffix)$(if $(BROWSER),-browser)
 
 .PHONY: help builder snapshot packages packages-check packages-check-only target-plan desktop-check desktop-soak soak live-image live-image-check qemu-test qualify clean-build
 help:
@@ -25,6 +26,7 @@ help:
 	@echo "make soak              the runtime alone; TIME=short|extended|8h|24h (no builder needed)"
 	@echo "make live-image        bootable image from the packages (8 GB more)"
 	@echo "                       PROFILE=core|desktop|extended, here and in the next two"
+	@echo "                       BROWSER=1, here and in the next two: with the optional browser engine"
 	@echo "make target-plan       what TARGET=host or TARGET=inventory.json needs; PLAN=new.json keeps it"
 	@echo "                       PLAN=file.json, here and in the next ones, uses it"
 	@echo "make live-image-check  examine the image without starting it"
@@ -54,7 +56,7 @@ desktop-soak:
 soak:
 	benchmarks/soak.sh $(TIME)
 live-image:
-	$(scripts)/live_image.sh $(if $(PLAN),--target-plan "$(PLAN)",--profile $(PROFILE))
+	$(scripts)/live_image.sh $(if $(PLAN),--target-plan "$(PLAN)",--profile $(PROFILE)) $(if $(BROWSER),--with-browser)
 target-plan:
 	$(or $(PYTHON),python3) -B distribution/deployment/target_plan.py plan $(if $(filter host,$(or $(TARGET),host)),--target-host,--target-snapshot "$(TARGET)") --profile $(PROFILE) $(if $(PLAN),--output "$(PLAN)",--dry-run)
 live-image-check:

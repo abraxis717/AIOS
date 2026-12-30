@@ -105,8 +105,20 @@ static int clear(void *context,void *process) {
     atomic_flag_clear(&r->guard);
     return AIOS_OK;
 }
+static int usage(void *c,void *process,aios_workload_usage *u) {
+    (void)c;scripted *p=process;hold(p);
+    u->known=AIOS_USAGE_KNOWS_CPU|AIOS_USAGE_KNOWS_SOFT;u->soft_limit_bytes=p->soft?p->soft:UINT64_MAX;
+    u->cpu_ns=atomic_load(&rig_clock)/1000*p->is.cpu_milli;
+    return let(p,AIOS_OK);
+}
+static int soft_limit(void *c,void *process,uint64_t bytes) {
+    (void)c;scripted *p=process;hold(p);
+    if(p->is.no_soft_limit)return let(p,AIOS_REFUSED);
+    p->soft=bytes;
+    return let(p,AIOS_OK);
+}
 void rig_adapter(workloads_rig *r) {
-    r->adapter=(aios_workload_adapter){sizeof(r->adapter),r,start,observe,ask,reading,writing,clear};
+    r->adapter=(aios_workload_adapter){sizeof(r->adapter),r,start,observe,ask,reading,writing,clear,usage,soft_limit};
 }
 void rig_workloads_open(workloads_rig *r,const workloads_rig_config *c) {
     memset(r,0,sizeof(*r));atomic_flag_clear(&r->guard);

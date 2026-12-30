@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Inside the builder, as root: image_build.sh VERSION PROFILE [PLAN]. See live_image.sh.
-# PLAN is the name of a file in /out/target.
+# Inside the builder, as root: image_build.sh VERSION PROFILE [PLAN [PACKAGE]]. See live_image.sh.
+# PLAN is the name of a file in /out/target. PACKAGE: an optional one of ours, in addition.
 set -euo pipefail
-version=$1 kind=$2 plan=${3:+/out/target/$3} work=/build/image scripts=/aios/distribution/arch/scripts
+version=$1 kind=$2 plan=${3:+/out/target/$3} optional=${4:-} work=/build/image scripts=/aios/distribution/arch/scripts
 suffix=; [ "$kind" = desktop ] || suffix=-$kind
 out=/out/image$suffix target=(python3 -B /aios/distribution/deployment/target_plan.py)
 declare -A source; while read -r k v; do source[$k]=$v; done </out/source/revision
@@ -17,6 +17,10 @@ done
 if [ -n "$plan" ]; then
     out=/out/image-target-${plan:(-17):12}; mkdir -p "$out"
     cp "$(find /out/packages -maxdepth 1 -name "aios-vulkan-[0-9]*.pkg.tar.zst")" "$work/repo/"
+fi
+if [ -n "$optional" ]; then
+    out+=-browser; mkdir -p "$out"
+    cp "$(find /out/packages -maxdepth 1 -name "$optional-[0-9]*.pkg.tar.zst")" "$work/repo/"
 fi
 (cd /out/packages && sha256sum --quiet --ignore-missing -c SHA256SUMS)
 repo-add -q "$work/repo/aios.db.tar.zst" "$work"/repo/*.pkg.tar.zst
@@ -36,6 +40,7 @@ case "$kind" in
     *) echo "no profile $kind" >&2; exit 1;;
 esac
 entries "${lists[@]}" >packages.x86_64
+[ -z "$optional" ] || echo "$optional" >>packages.x86_64
 delta=
 if [ -n "$plan" ]; then
     # What the plan adds follows from its devices and from the policy of this source.
@@ -77,7 +82,7 @@ if ! PATH=$work/bin:$PATH mkarchiso -v -w "$work/work" -o "$out" "$work/profile"
 fi
 [ -f "$iso" ] || { echo "no image: $iso" >&2; exit 1; }
 root=$work/work/x86_64/airootfs
-python3 "$scripts/image_manifest.py" "$root" "$out" "$iso" "$work/profile.source" "$((SECONDS - began))" "$kind" ${plan:+"$plan" "$(echo $delta)"}
+AIOS_OPTIONAL=$optional python3 "$scripts/image_manifest.py" "$root" "$out" "$iso" "$work/profile.source" "$((SECONDS - began))" "$kind" ${plan:+"$plan" "$(echo $delta)"}
 (cd "$out" && sha256sum -- * >SHA256SUMS)
 rm -rf --one-file-system -- "${work:?}"
 ls -l "$out"

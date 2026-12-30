@@ -11,9 +11,11 @@
 #include "aios/memory.h"
 #include "aios/pool.h"
 #include "aios/resource.h"
+#include "aios/session.h"
 #include "aios/workload.h"
 #include <stddef.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* Allocation boundary. The qualification build redirects these to a
    fault-injecting allocator to exercise every failure path. */
@@ -67,10 +69,16 @@ struct aios_authority {
     uint32_t visitors;            /* using devices at this moment */
     aios_workloads *workloads;    /* NULL unless there are any */
     uint32_t onlookers;           /* using workloads at this moment */
+    aios_sessions *sessions;      /* NULL unless there are any */
+    uint32_t spectators;          /* using sessions at this moment */
+    atomic_uint lane_milli;       /* processors a lane stands for, in thousandths; set by the FMS */
+    /* Told by the table of workloads, read by the FMS. Processor time of workloads that hold
+       a lane, in thousandths of a processor; what all of them use of memory; when. */
+    atomic_uint_fast64_t managed_milli,managed_bytes,managed_at;
     aios_lane_slot lanes[];
 };
 
-/* Lock order: async, workloads, devices, exchange, port, directory, authority, registry,
+/* Lock order: sessions, async, workloads, devices, exchange, port, directory, authority, registry,
    memory, ledger, pool. That of the control service comes after the authority's and is, like the
    pool's, a leaf: nothing else is ever locked, allocated or called back while
    holding it. No lock is held across an application callback
@@ -114,6 +122,10 @@ uint32_t aios_table_exhausted(const aios_table *);
 /* The workloads of an authority, or NULL. What is returned stays until it is left. */
 aios_workloads *aios_workloads_visit(aios_authority *);
 void aios_workloads_leave(aios_authority *);
+
+/* The same for its sessions. */
+aios_sessions *aios_sessions_visit(aios_authority *);
+void aios_sessions_leave(aios_authority *);
 
 /* The authority an FMS governs. */
 aios_authority *aios_fms_authority(const aios_fms *);
@@ -176,6 +188,8 @@ int aios_ledger_reserve_clocked(aios_ledger *,uint32_t memory_class,const aios_d
    in partial use can be neither committed nor rolled back. */
 int aios_ledger_draw(aios_ledger *,const aios_reservation *,uint64_t bytes);
 int aios_ledger_undraw(aios_ledger *,const aios_reservation *,uint64_t bytes);
+/* A committed reservation keeps only so many bytes; *r says so afterwards. */
+int aios_ledger_shrink(aios_ledger *,aios_reservation *r,uint64_t bytes);
 /* Usage by class and in total, and the bytes still held that were committed
    since the latest settled publication: the sample behind the next one may
    predate them. */
@@ -247,6 +261,13 @@ int AIOS_PUBLISH_FAULT(void);
 #define AIOS_PUBLISH_FAULT() 0
 #endif
 
+/* Not memcmp: of a comparison with 0 some compilers make a call of bcmp, which not every C library has. */
+static inline int aios_same_bytes(const void *a,const void *b,uint64_t n) {
+    const unsigned char *p=a,*q=b;uint64_t v,w;
+    for(;n>=8;n-=8,p+=8,q+=8){memcpy(&v,p,8);memcpy(&w,q,8);if(v!=w)return 0;}
+    while(n--)if(*p++!=*q++)return 0;
+    return 1;
+}
 static inline int aios_valid_platform(const aios_platform *p) {
     return p && p->mutex_create && p->mutex_lock && p->mutex_unlock && p->mutex_destroy;
 }

@@ -17,7 +17,7 @@ void rig_processes_open(process_rig *r,const char *group,uint32_t capacity,uint3
     rig_open(&r->g,&c);
     aios_processes_config p={capacity,group?AIOS_CONTAIN_REQUIRED:AIOS_CONTAIN_NONE,group,0,geteuid()==0?AIOS_PROCESSES_AS_ROOT:0,{0,0}};
     CHECK(aios_processes_create(&p,&r->p)==AIOS_OK);
-    aios_workload_adapter a;CHECK(aios_processes_adapter(r->p,&a)==AIOS_OK);
+    aios_workload_adapter a;CHECK(aios_processes_adapter_sized(r->p,&a,sizeof(a))==AIOS_OK);
     aios_workloads_config t;aios_workloads_defaults(&t);
     t.capacity=capacity;t.output_bytes=16384;t.measure_ns=20000000;
     CHECK(aios_workloads_create(&r->g.platform,&t,&a,r->g.authority,&r->t)==AIOS_OK);

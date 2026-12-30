@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Session Inspector
+Comment=What is open, what it needs of the memory, and what can be put away
+Exec=aios-inspector
+Icon=aios-tools
+Categories=System;Monitor;
+Keywords=memory;sessions;pages;windows;
+StartupWMClass=aios-inspector
+TryExec=aiosctl
+X-AIOS-Restorable=true

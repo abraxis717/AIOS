@@ -1,6 +1,6 @@
 # The programs of the desktop.
 target_sources(ui PRIVATE ui/calendar.cpp ui/calendar.h ui/telemetry.cpp ui/telemetry.h ui/compute.cpp ui/compute.h ui/grid.h ui/apps.cpp)
-program(aios-shell shell/main.cpp shell/shell.cpp shell/x11.cpp shell/desktop.cpp shell/taskbar.cpp shell/widgets.cpp shell/tiles.cpp shell/tiles.h shell/metro.cpp)
+program(aios-shell shell/main.cpp shell/shell.cpp shell/x11.cpp shell/reporter.cpp shell/desktop.cpp shell/taskbar.cpp shell/widgets.cpp shell/tiles.cpp shell/tiles.h shell/metro.cpp)
 target_link_libraries(aios-shell PRIVATE ui PkgConfig::XCB)
 
 # Chat: the adapter needs no window, so the command line tool runs anywhere. The
@@ -29,6 +29,8 @@ target_link_libraries(aios-network PRIVATE ui)
 
 program(aios-properties apps/properties.cpp apps/facts.cpp)
 target_link_libraries(aios-properties PRIVATE ui)
+program(aios-inspector apps/inspector.cpp)
+target_link_libraries(aios-inspector PRIVATE ui)
 program(aios-settings apps/settings.cpp apps/devices.cpp apps/facts.cpp shell/widgets.cpp)
 target_link_libraries(aios-settings PRIVATE ui)
 

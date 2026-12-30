@@ -27,7 +27,9 @@ for desc in sorted((root / 'var/lib/pacman/local').glob('*/desc')):
                          licenses=get('LICENSE'), depends=p.get('DEPENDS', []), arch=get('ARCH')[0]))
 packages.sort(key=lambda p: p['name'])
 own = [p for p in packages if p['name'].startswith('aios-')]
-assert len(own) == {'core': 3, 'desktop': 6, 'extended': 8}[sys.argv[6]] + (len(plan['own_packages']) if plan else 0), own
+optional = os.environ.get('AIOS_OPTIONAL', '').split()
+assert set(optional) <= {p['name'] for p in own}, 'the optional package is missing'
+assert len(own) == {'core': 3, 'desktop': 6, 'extended': 8}[sys.argv[6]] + (len(plan['own_packages']) if plan else 0) + len(optional), own
 # What is on the medium, which is less than the packages say: some files are left out.
 seen, files_bytes = set(), 0
 for d, _, names in os.walk(root):
@@ -74,6 +76,6 @@ build = dict(
     source_date_epoch=int(os.environ['SOURCE_DATE_EPOCH']),
     packages=len(packages), installed_bytes=sum(p['size'] for p in packages), files_bytes=files_bytes,
     own_packages={p['name']: dict(version=p['version'], installed_bytes=p['size']) for p in own},
-    build_seconds=seconds, target_modules=modules, target_note_sha256=digest(root / 'usr/share/aios/target/image.json'), **({'target': target} if target else {}),
+    optional_packages=optional, build_seconds=seconds, target_modules=modules, target_note_sha256=digest(root / 'usr/share/aios/target/image.json'), **({'target': target} if target else {}),
     persistence='off unless chosen at boot', PRODUCTION_QUALIFIED=False)
 (out / 'build.json').write_text(json.dumps(build, indent=2) + '\n')

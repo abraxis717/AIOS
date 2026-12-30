@@ -5,7 +5,9 @@
 struct DesktopEntry {
     QString id, name, comment, exec, icon, directory;
     QStringList categories, keywords;
+    QString group;                           // class of its windows, if it says
     bool terminal = false, hidden = false;
+    bool restorable = false;                 // it asks for nothing when it is closed, and is the same when started again
 };
 class Applications {
 public:
@@ -13,6 +15,8 @@ public:
     static Applications &fresh();            // reads them now
     void rescan();
     const DesktopEntry *find(const QString &id) const;
+    // Whose windows have this class; nullptr if none or more than one could be meant.
+    const DesktopEntry *ofWindow(const QString &group) const;
     QList<const DesktopEntry *> visible() const;                      // by name
     QList<const DesktopEntry *> search(const QString &words) const;   // best first
     // Categories a person would look in, each with its entries.

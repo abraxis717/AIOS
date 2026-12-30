@@ -97,13 +97,13 @@ AT(aios_devices_stats,outstanding,232);AT(aios_simulated_device,operation_ns,328
 SIZE(aios_topology_config,24);SIZE(aios_topology_info,120);AT(aios_topology_info,known,64);
 AT(aios_topology_info,quota_cores,104);SIZE(aios_processor,24);SIZE(aios_topology_node,32);
 SIZE(aios_processor_class,28);SIZE(aios_placement_config,16);SIZE(aios_placement_info,32);
-SIZE(aios_setup,232);AT(aios_setup,profile,8);AT(aios_setup,tuning,176);AT(aios_setup,placement,216);
+SIZE(aios_memory_policy,32);SIZE(aios_sessions_config,96);SIZE(aios_setup,360);_Static_assert(AIOS_SETUP_FIRST==232,"it had this size first");AT(aios_setup,profile,8);AT(aios_setup,tuning,176);AT(aios_setup,placement,216);
 SIZE(aios_inventory_limits,40);SIZE(aios_inventory_config,64);AT(aios_inventory_config,after,48);SIZE(aios_inventory_info,80);
 AT(aios_inventory_info,fingerprint,72);SIZE(aios_unit,64);AT(aios_unit,key,32);SIZE(aios_relation,16);SIZE(aios_fact,56);AT(aios_fact,state,48);
 SIZE(aios_graphics_candidate,32);AT(aios_graphics_candidate,reason,24);SIZE(aios_graphics_choice,40);
 SIZE(aios_link_io,24);SIZE(aios_link_config,16);SIZE(aios_link_status,72);AT(aios_link_status,sent,16);
 SIZE(aios_workload,16);SIZE(aios_workloads_config,24);SIZE(aios_workload_spec,136);AT(aios_workload_spec,link,40);
-AT(aios_workload_spec,ready_line,112);SIZE(aios_workload_adapter,64);AT(aios_workload_adapter,clear,56);
+AT(aios_workload_spec,ready_line,112);SIZE(aios_workload_adapter,80);_Static_assert(AIOS_WORKLOAD_ADAPTER_FIRST==64,"it had this size first");AT(aios_workload_adapter,clear,56);
 SIZE(aios_workload_start_info,32);SIZE(aios_workload_observation,72);AT(aios_workload_observation,memory_kills,68);
 SIZE(aios_workload_link_status,48);SIZE(aios_workload_snapshot,480);AT(aios_workload_snapshot,known,84);
 AT(aios_workload_snapshot,reserved_bytes,112);AT(aios_workload_snapshot,charge,184);AT(aios_workload_snapshot,link,216);

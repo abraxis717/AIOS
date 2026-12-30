@@ -1,0 +1,62 @@
+# A browser engine for "aiosctl web", optional: Obscura, unchanged, at one release, and the
+# program that puts it to work under the session keeper's rules (docs/browser-sessions.md).
+# Only its worker: no server, no debugging port, no pictures, no imitation of other browsers.
+#
+# Everything is fetched before the build and checked here: the source at its commit, the crates
+# of its Cargo.lock with the digests that stand there (crates.list, by update.sh), and V8 as the
+# rusty_v8 project has compiled it. The build itself needs no network.
+pkgname=aios-obscura
+pkgver=0.3.0
+pkgrel=1
+_commit=3714d27a5fd620052bc95f129dd0ce218a858291      # v0.3.0
+_v8=150.4.0
+_aios=0.10.0
+pkgdesc='Optional browser engine for the AIOS session keeper: web pages as text, with scripts'
+arch=(x86_64)
+url='https://github.com/h4ckf0r0day/obscura'
+license=('Apache-2.0' 'LicenseRef-AIOS-none')          # Obscura; the program in front of it
+depends=(glibc libgcc)
+makedepends=(rust)
+optdepends=('aios-tools: the session keeper, without which nobody uses it')
+options=(!lto !debug)
+source=("aios-$_aios.tar.gz"
+        "https://github.com/h4ckf0r0day/obscura/archive/$_commit.tar.gz"
+        "https://github.com/denoland/rusty_v8/releases/download/v$_v8/librusty_v8_simdutf_release_x86_64-unknown-linux-gnu.a.gz")
+sha256sums=('SKIP'
+            '7e1c3af29391313ab6238c4d88fe5bcf3ab9543a58e00a26ac7584b62f84a46f'
+            'f48762ca10d1f1fc605a441c5ae430ec8ce1e9e80f14d78fbc42cb878c30b476')
+noextract=("${source[2]##*/}")
+while read -r _name _version _digest; do
+    source+=("https://static.crates.io/crates/$_name/$_name-$_version.crate")
+    noextract+=("$_name-$_version.crate"); sha256sums+=("$_digest")
+done <"$(dirname "${BASH_SOURCE[0]}")/crates.list"
+
+prepare() {
+    mkdir -p vendor
+    local name version digest
+    while read -r name version digest; do
+        tar -xzf "$name-$version.crate" -C vendor
+        printf '{"files":{},"package":"%s"}' "$digest" >"vendor/$name-$version/.cargo-checksum.json"
+    done <"$startdir/crates.list"
+    mkdir -p cargo
+    printf '[source.crates-io]\nreplace-with = "here"\n[source.here]\ndirectory = "%s"\n[net]\noffline = true\n' "$srcdir/vendor" >cargo/config.toml
+}
+build() {
+    export CARGO_HOME=$srcdir/cargo CARGO_TARGET_DIR=$srcdir/target RUSTY_V8_ARCHIVE=$srcdir/${noextract[0]}
+    (cd "obscura-$_commit" && cargo build --locked --release -p obscura-cli --bin obscura-worker --no-default-features)
+    cc $CPPFLAGS $CFLAGS -std=c11 -Wall -Wextra -Werror $LDFLAGS -o aios-obscura \
+        "aios-$_aios"/{tools/sessions/obscura.c,src/service/json.c} -lm
+}
+check() {
+    # Without a page: it is there, answers in the way that is expected, and ends with its input.
+    ./aios-obscura "$srcdir/target/release/obscura-worker" 3</dev/null 4>/dev/null | grep -qx READY
+}
+package() {
+    install -Dm755 -t "$pkgdir/usr/lib/aios" aios-obscura target/release/obscura-worker
+    install -Dm644 "obscura-$_commit/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.obscura"
+    install -Dm644 "aios-$_aios/distribution/arch/packages/LICENSE-NOTICE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    # Whose work is in it.
+    local d; for d in vendor/*/; do
+        printf '%s: %s\n' "$(basename "$d")" "$(sed -n 's/^license = //p' "$d/Cargo.toml" | head -1)"
+    done >"$pkgdir/usr/share/licenses/$pkgname/crates"
+}

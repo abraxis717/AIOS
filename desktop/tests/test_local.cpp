@@ -43,6 +43,15 @@ int main(int argc, char **argv) {
         CHECK(localProbe(t.path() + "/none", 500, &here, [&](bool l) { ok = l; called++; })); CHECK(within(500, [&] { return called == 7; }) && !ok);
         qDeleteAll(kept);
     }
+    { // A question and its answer.
+        QByteArray heard; int called = 0; bool ok = false; QByteArray got; QByteArray say = "one\ntwo\n.\n";
+        QLocalServer s; QObject::connect(&s, &QLocalServer::newConnection, [&] { auto *c = s.nextPendingConnection(); QObject::connect(c, &QLocalSocket::readyRead, c, [&, c] { heard += c->readAll(); if (heard.endsWith('\n')) { c->write(say); if (!say.endsWith(".\n")) c->disconnectFromServer(); } }); });
+        CHECK(s.listen(t.path() + "/q")); auto note = [&](bool o, const QByteArray &a) { called++; ok = o; got = a; };
+        localAsk(t.path() + "/q", "what \u00e4", 2000, &here, note); CHECK(!called); CHECK(within(3000, [&] { return called == 1; })); CHECK(ok && got == "one\ntwo" && heard == "what \xc3\xa4\n");
+        say = "half"; heard.clear(); localAsk(t.path() + "/q", "x", 2000, &here, note); CHECK(within(3000, [&] { return called == 2; }) && !ok);
+        localAsk(t.path() + "/none", "x", 2000, &here, note); CHECK(within(1000, [&] { return called == 3; }) && !ok);
+        CHECK(keeperPath() == t.path() + "/aios-sessions.sock");
+    }
     { // TCP, by number or as localhost, on either family.
         QTcpServer four, six; CHECK(four.listen(QHostAddress::LocalHost)); const bool has6 = six.listen(QHostAddress::LocalHostIPv6);
         int called = 0; bool ok = false; auto note = [&](bool l) { called++; ok = l; };

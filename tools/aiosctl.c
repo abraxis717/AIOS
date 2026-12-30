@@ -7,6 +7,7 @@
 #include "aios/service.h"
 #include "aios/version.h"
 #include "aiosctl_inventory.h"
+#include "aiosctl_sessions.h"
 #include "../src/service/json.h"
 #include <dirent.h>
 #include <errno.h>
@@ -52,6 +53,13 @@ static int usage(FILE *f) {
           "  services                     which there are, and how they are\n"
           "  service NAME                 connects, and says what it is, what it allows, how it is\n"
           "  call NAME OPERATION [TEXT]   one call; OPERATION is a number; the answer goes to the output\n"
+          "Applications, windows and web pages, if aios-sessions keeps track of them\n"
+          "  sessions [status]            which there are, what is in memory, why it stays\n"
+          "  session pin | unpin | compact | dormant | restore | close ID\n"
+          "  web open URL                 a page as text, in a browser engine that AIOS bounds\n"
+          "  web list | read ID [OFFSET] | go ID URL\n"
+          "  web focus | pin | unpin | compact | dormant | restore | close ID\n"
+          "                               compact: text only, no engine; dormant: address and title only\n"
           "Profiles\n"
           "  config list\n"
           "  config show [PROFILE]        effective values\n"
@@ -622,6 +630,10 @@ int main(int n,char **a) {
     if(!strcmp(c,"config"))return config(n-2,a+2);
     if(!strcmp(c,"demo"))return demo(n-2,a+2);
     if(!strcmp(c,"call"))return call(n-2,a+2);
+    if(!strcmp(c,"sessions") || !strcmp(c,"session") || !strcmp(c,"web")) {
+        const int rc=(c[0]=='w'?ctl_web:c[7]?ctl_sessions:ctl_session)(n-2,a+2);
+        return rc==USAGE?usage(stderr):rc;
+    }
     if(!strcmp(c,"inventory") || !strcmp(c,"reconcile")) {
         const int rc=(c[0]=='i'?ctl_inventory:ctl_reconcile)(n-2,a+2);
         return rc==USAGE?usage(stderr):rc;

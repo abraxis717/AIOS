@@ -4,11 +4,14 @@
  * belongs to the process that opened it. */
 #ifndef AIOS_INSTANCE_H
 #define AIOS_INSTANCE_H
+#include "aios/breaker.h"
 #include "aios/context.h"
 #include "aios/device.h"
 #include "aios/diagnostics.h"
 #include "aios/host.h"
+#include "aios/session.h"
 #include "aios/topology.h"
+#include <stddef.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -56,6 +59,17 @@ int aios_profile_parse_tuned(const char *text,size_t length,aios_profile *,aios_
                              char *error,size_t error_size);
 int aios_profile_load_tuned(const char *path,aios_profile *,aios_tuning *,char *error,size_t error_size);
 
+/* What the breakers of aios/breaker.h are to know. Without them, which is the default,
+ * nothing of it is used, and the host is not asked for more than before. */
+typedef struct {
+    uint32_t breakers;                 /* 1: with the limits for this machine, as measured */
+    uint32_t refuse_disk_swap;         /* 1: no admission while a swap area on a device exists */
+    uint64_t gpu_shared_bytes;         /* of the usable memory, what graphics may take */
+    uint64_t usable_bytes;             /* act as if the machine had only this; 0: what it has */
+    uint32_t lanes_kept;               /* as in aios_breakers_config; not in the file */
+    uint32_t reserved;
+} aios_memory_policy;
+
 /* Everything that a file can say, and the only one of these that grows: at its end, and
  * size says how much of it there is. */
 typedef struct {
@@ -64,8 +78,12 @@ typedef struct {
     aios_profile profile;
     aios_tuning tuning;
     aios_placement_config placement;   /* of the lanes, and of the arena */
+    aios_memory_policy memory;
+    aios_sessions_config sessions;     /* for aios_sessions_create, which the application calls:
+                                          only it has the contract. The instance has none. */
 } aios_setup;
-/* size: sizeof(aios_setup). AIOS_INVALID: the library is older than the header, and nothing is set. */
+#define AIOS_SETUP_FIRST offsetof(aios_setup,memory)   /* the size it had up to 0.10.0 */
+/* size: sizeof(aios_setup), or an earlier one of these. AIOS_INVALID: the library is older than the header, and nothing is set. */
 int aios_setup_defaults(aios_setup *,uint32_t size);
 int aios_setup_parse(const char *text,size_t length,aios_setup *,char *error,size_t error_size);
 int aios_setup_load(const char *path,aios_setup *,char *error,size_t error_size);

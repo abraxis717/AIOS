@@ -115,6 +115,20 @@ parts exist only while they are used:
 
 [optimization/desktop.md](optimization/desktop.md) has the measurements and how to repeat them.
 
+## Sessions
+
+The Session Inspector lists the programs, windows and web pages that the session keeper knows
+([sessions.md](sessions.md)): state, memory, what could be given back, last use, relevance, why one
+stays, and whether it can be brought back. Its buttons keep one in memory, make it smaller, put it
+away, restore it or close it. What would be refused is not offered, and nothing is chosen for you.
+
+The shell reports windows to the keeper, which of them has the keyboard, and every ten seconds at
+most that mouse or keyboard have been used at all (the X server's own idle time; no key is read).
+Without a keeper it looks for one every 15 seconds. Losing the focus closes nothing.
+
+A program of yours can take part with two lines in its desktop entry: `StartupWMClass=`, the class of
+its windows, and `X-AIOS-Restorable=true`, if closing it asks nothing and loses nothing.
+
 ## When something is wrong
 
 A file with a mistake is never used in part. The last version that worked stays in force, and a

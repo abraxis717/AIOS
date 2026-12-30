@@ -21,10 +21,13 @@ typedef struct {
     uint64_t ceiling;                   /* reported instead of the one asked for */
     int echo;                           /* answers every frame with itself */
     int cannot_freeze;
+    uint32_t cpu_milli;                 /* uses so many thousandths of a processor, by the clock of the rig */
+    int no_soft_limit;
 } script;
 typedef struct {
     atomic_flag at;                     /* streams coincide with the rest, as the interface says */
     script is;
+    uint64_t soft;
     int used,over,killed,frozen,input_over,stop_seen,said;
     uint32_t observed,cleared,ended_at;
     aios_workload_start_info info;

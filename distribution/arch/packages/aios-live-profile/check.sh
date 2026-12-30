@@ -11,6 +11,7 @@ run() {   # kernel command line -> what the generator made, in $t/run
     AIOS_LIVE_MARK=${2-$t/live} AIOS_LIVE_DESKTOP=${3-$files/usr/lib/systemd/system/aios-desktop@.service} AIOS_CMDLINE=$t/cmdline sh "$generator" "$t/run/normal" "$t/run/early" "$t/run/late"
 }
 bash -n "$files/usr/lib/aios/live-session"; sh -n "$generator"; ok "scripts parse"
+python3 -c 'import json, sys; p = json.load(open(sys.argv[1]))["policies"]["Preferences"]; assert p["browser.cache.disk.enable"]["Value"] is False' "$files/etc/firefox/policies/policies.json"; ok "the browser writes no cache to a disk unless it is told to"
 run "quiet" "$t/absent"; [ -z "$(find "$t/run" -type l -o -type f)" ] || no "active outside a live system"; ok "inactive on an installed system"
 run "quiet"
 [ "$(readlink "$t/run/early/default.target")" = /usr/lib/systemd/system/graphical.target ] || no target

@@ -7,7 +7,7 @@
 #include <string.h>
 
 typedef enum {U32,U64,REAL,FLAG,WORD} kind;
-typedef struct {aios_profile p;aios_tuning t;aios_placement_config l;} settings;
+typedef struct {aios_profile p;aios_tuning t;aios_placement_config l;aios_memory_policy m;aios_sessions_config s;} settings;
 /* In the order of aios_placement_policy. */
 static const char *const placements[]={"system","processors","cores","node"};
 static const struct field {
@@ -16,6 +16,8 @@ static const struct field {
 #define F(path,member,kind,low,high,unit) {path,offsetof(settings,p.member),kind,low,high,unit}
 #define T(path,member,kind,low,high,unit) {path,offsetof(settings,t.member),kind,low,high,unit}
 #define L(path,member,kind,low,high,unit) {path,offsetof(settings,l.member),kind,low,high,unit}
+#define M(path,member,kind,low,high,unit) {path,offsetof(settings,m.member),kind,low,high,unit}
+#define S(path,member,kind,low,high,unit) {path,offsetof(settings,s.member),kind,low,high,unit}
     F("lanes",lanes,U32,1,64,1),
     F("contexts",contexts,U32,1,65536,1),
     F("queue.ready",queue_capacity,U32,1,1048576,1),
@@ -44,9 +46,25 @@ static const struct field {
     T("memory.trim_after_ms",trim_after_ns,U64,0,3600000,1e6),
     L("cpu.placement",policy,WORD,0,0,1),
     L("cpu.reserved_processors",reserved_processors,U32,0,4095,1),
+    M("memory.breakers",breakers,FLAG,0,1,1),
+    M("memory.refuse_disk_swap",refuse_disk_swap,FLAG,0,1,1),
+    M("memory.gpu_shared_mib",gpu_shared_bytes,U64,0,65536,1048576),
+    M("memory.usable_mib",usable_bytes,U64,0,16777216,1048576),
+    S("sessions.capacity",sessions,U32,1,65536,1),
+    S("sessions.links",links,U32,0,262144,1),
+    S("sessions.descriptors",descriptors,U32,0,65536,1),
+    S("sessions.descriptor_bytes",descriptor_bytes,U32,64,65536,1),
+    S("sessions.store_mib",store_bytes,U64,0,65536,1048576),
+    S("sessions.object_mib",object_bytes,U64,1,2047,1048576),
+    S("sessions.saving_permille",saving_permille,U32,0,999,1),
+    S("sessions.half_life_s",half_life_ns,U64,1,2592000,1e9),
+    S("sessions.min_residency_s",min_residency_ns,U64,0,86400,1e9),
+    S("sessions.restore_interval_ms",restore_interval_ns,U64,0,3600000,1e6),
 #undef F
 #undef T
 #undef L
+#undef M
+#undef S
 };
 #define FIELDS (sizeof(fields)/sizeof(fields[0]))
 
@@ -150,6 +168,12 @@ static int read_all(const char *text,size_t length,settings *out,char *error,siz
         rc=complain(error,size,0,"sampling.idle_interval_ms","must be 0, or from interval_ms to half of validity_ms");
     if(rc==AIOS_OK && s.l.reserved_processors && s.l.policy==AIOS_PLACE_SYSTEM)
         rc=complain(error,size,0,"cpu.reserved_processors","has no effect without cpu.placement");
+    if(rc==AIOS_OK && s.m.refuse_disk_swap && !s.m.breakers)
+        rc=complain(error,size,0,"memory.refuse_disk_swap","has no effect without memory.breakers");
+    if(rc==AIOS_OK && s.m.usable_bytes && (s.m.usable_bytes>>30<1 || s.m.gpu_shared_bytes>s.m.usable_bytes/2))
+        rc=complain(error,size,0,"memory.usable_mib","must be 0, or at least 1024 and twice gpu_shared_mib");
+    if(rc==AIOS_OK && s.s.descriptors>s.s.sessions)
+        rc=complain(error,size,0,"sessions.descriptors","is above capacity");
     aios_json_free(j);
     if(rc==AIOS_OK)*out=s;
     return rc;
@@ -169,7 +193,7 @@ int aios_profile_parse_tuned(const char *text,size_t length,aios_profile *out,ai
     if(error && size)*error=0;
     if(!text || !out || (tuning && tuning->size!=sizeof(*tuning)))return AIOS_INVALID;
     settings s;memset(&s,0,sizeof(s));
-    s.p=*out;aios_placement_defaults(&s.l);
+    s.p=*out;aios_placement_defaults(&s.l);(void)aios_sessions_defaults(&s.s,sizeof(s.s));
     if(tuning)s.t=*tuning;else aios_tuning_defaults(&s.t);
     const int rc=read_all(text,length,&s,error,size);
     if(rc!=AIOS_OK)return rc;
@@ -185,18 +209,22 @@ int aios_profile_load_tuned(const char *path,aios_profile *out,aios_tuning *tuni
     FROM_FILE(path,aios_profile_parse_tuned(text,n,out,tuning,error,size));
 }
 int aios_setup_defaults(aios_setup *s,uint32_t size) {
-    if(!s || size!=sizeof(*s))return AIOS_INVALID;   /* a later version fills in as much as there is */
-    memset(s,0,sizeof(*s));
+    if(!s || (size!=sizeof(*s) && size!=AIOS_SETUP_FIRST))return AIOS_INVALID;
+    memset(s,0,size);
     s->size=size;
     aios_profile_defaults(&s->profile);aios_tuning_defaults(&s->tuning);aios_placement_defaults(&s->placement);
+    if(size==sizeof(*s))(void)aios_sessions_defaults(&s->sessions,sizeof(s->sessions));
     return AIOS_OK;
 }
 int aios_setup_parse(const char *text,size_t length,aios_setup *out,char *error,size_t size) {
     if(error && size)*error=0;
-    if(!text || !out || out->size!=sizeof(*out) || out->tuning.size!=sizeof(out->tuning))return AIOS_INVALID;
-    settings s={out->profile,out->tuning,out->placement};
+    if(!text || !out || (out->size!=sizeof(*out) && out->size!=AIOS_SETUP_FIRST) || out->tuning.size!=sizeof(out->tuning))return AIOS_INVALID;
+    const int all=out->size==sizeof(*out);     /* otherwise the rest is checked and dropped */
+    settings s;memset(&s,0,sizeof(s));
+    s.p=out->profile;s.t=out->tuning;s.l=out->placement;(void)aios_sessions_defaults(&s.s,sizeof(s.s));
+    if(all){s.m=out->memory;s.s=out->sessions;}
     const int rc=read_all(text,length,&s,error,size);
-    if(rc==AIOS_OK){out->profile=s.p;out->tuning=s.t;out->placement=s.l;}
+    if(rc==AIOS_OK){out->profile=s.p;out->tuning=s.t;out->placement=s.l;if(all){out->memory=s.m;out->sessions=s.s;}}
     return rc;
 }
 int aios_setup_load(const char *path,aios_setup *out,char *error,size_t size) {

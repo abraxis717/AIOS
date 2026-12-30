@@ -6,6 +6,7 @@
 #ifndef AIOS_HOST_H
 #define AIOS_HOST_H
 #include "aios/api.h"
+#include "aios/physical.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -52,6 +53,26 @@ int aios_host_sampler_sample(aios_host_sampler *,aios_resource_sample *out,
 /* aios_sample_source for a control service; source is the sampler. */
 int aios_host_source(void *source,aios_resource_sample *);
 int aios_host_sampler_destroy(aios_host_sampler *);
+
+/* --- physical memory (aios/physical.h) ----------------------------------------
+ * What a sample leaves out: who occupies memory, swap areas and whether they write to a
+ * device, compressed memory, stalls, graphics memory. Reads files; keeps nothing open. */
+#define AIOS_HOST_PHYSICAL_QUICK 1u    /* only what changes and is cheap: for every sample */
+typedef struct {
+    uint32_t size;                     /* sizeof(aios_host_physical_config) */
+    uint32_t flags;
+    const char *signal_root;           /* NULL: /proc */
+    const char *system_root;           /* NULL: /sys */
+} aios_host_physical_config;
+/* NULL: everything, of this host. AIOS_REFUSED: this host's collector cannot. */
+int aios_host_physical(const aios_platform *,const aios_host_physical_config *,aios_physical *);
+/* When a process was started, in units of the system: together with its number, one process
+ * and no other for as long as the system runs. AIOS_STALE: there is none. */
+int aios_host_process_started(int64_t pid,uint64_t *started);
+/* Memory of one process: what it alone holds, and its share of what it has in common with
+ * others, each page divided by the number that map it. Walks its pages: not for every second.
+ * AIOS_REFUSED: not permitted, or not offered. */
+int aios_host_process_memory(int64_t pid,uint64_t *proportional,uint64_t *private_bytes);
 
 /* --- between samples --------------------------------------------------------
  * CPU use needs an interval to be measured in; available memory does not. A

@@ -260,9 +260,9 @@ static void adoption(void) {
     bad=s;bad.bytes=SIZE_MAX;CHECK(aios_resource_adopt(d,&bad,&e,&r,NULL)==AIOS_INVALID);
     bad=s;bad.flags=AIOS_RESOURCE_TRANSIENT;CHECK(aios_resource_adopt(d,&bad,&e,&r,&x)==AIOS_INVALID);
     /* Without entitlement, without a charge, usable at once. */
-    uint64_t committed=rig_class(&g,AIOS_MEMORY_CLASS_COUNT-1).committed+shared(&g);
+    uint64_t committed=rig_class(&g,AIOS_MEMORY_DEVICE).committed+shared(&g);
     CHECK(aios_resource_adopt(d,&s,&e,&r,NULL)==AIOS_OK);l.id=r;
-    CHECK(rig_class(&g,AIOS_MEMORY_CLASS_COUNT-1).committed+shared(&g)==committed && !rig_directory(&g).resource_bytes);
+    CHECK(rig_class(&g,AIOS_MEMORY_DEVICE).committed+shared(&g)==committed && !rig_directory(&g).resource_bytes);
     CHECK(external(&g).bytes==size && external(&g).adopted==1);
     for(int i=0;i<3;i++)CHECK(aios_resource_acquire(d,r,&c[i],R,&f[i])==AIOS_OK);
     CHECK(aios_reference_data(d,f[0],&p,&n)==AIOS_OK && p==page && n==size);

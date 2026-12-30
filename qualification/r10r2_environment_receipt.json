@@ -1,0 +1,783 @@
+{
+ "format": 1,
+ "phase": "AIOS_R10R2",
+ "status": "PARTIAL",
+ "why_partial": "no physical computer: every start and every shortage of memory was in a virtual machine or on this virtual host; no GPU, no swap device, no stick was written; the browser engine never saw the web",
+ "source_head": "a4fccbd2ef1f998145694b0d8a14c058a5840ce0",
+ "source_tree": "45f8887e31ec2125dc4e53c5128023e939d7e62e",
+ "base": "fc08a0e4bb78715bdbd2c1b2411df8e88f5d0f76",
+ "runtime": {
+  "receipt": "qualification/r10r2_runtime_receipt.json",
+  "arms": {
+   "gcc-release": "RESULT=PASS TESTS=107/108 SKIPPED=[\"process_contained\"] ASSERTIONS=1727355",
+   "gcc-debug": "RESULT=PASS TESTS=107/108 SKIPPED=[\"process_contained\"] ASSERTIONS=1727355",
+   "gcc-asan-ubsan": "RESULT=PASS TESTS=107/108 SKIPPED=[\"process_contained\"] ASSERTIONS=1727353",
+   "gcc-tsan": "RESULT=PASS TESTS=107/108 SKIPPED=[\"process_contained\"] ASSERTIONS=1727352",
+   "clang-release": "RESULT=PASS TESTS=107/108 SKIPPED=[\"process_contained\"] ASSERTIONS=1727397",
+   "clang-debug": "RESULT=PASS TESTS=107/108 SKIPPED=[\"process_contained\"] ASSERTIONS=1727355",
+   "valgrind-memcheck": "RESULT=PASS BINARIES=63 SLOWEST=test_metal_qualify:35s LIMIT=600s",
+   "clang-asan-ubsan": "RESULT=BLOCKED",
+   "clang-tsan": "RESULT=BLOCKED"
+  },
+  "clang_in_a_fresh_arch_root": {
+   "clang-release": {
+    "exit": 0
+   },
+   "clang-asan-ubsan": {
+    "exit": 0
+   },
+   "clang-tsan": {
+    "exit": 0
+   },
+   "tests": [
+    "100% tests passed out of 108",
+    "100% tests passed out of 108",
+    "100% tests passed out of 108"
+   ]
+  }
+ },
+ "ci": "not run: it starts with a pull request, and none was asked for",
+ "abi": {
+  "compared_with": "the base",
+  "added": 58,
+  "removed": [],
+  "tests_of_the_base_with_this_library": "100% tests passed, 0 tests failed out of 27",
+  "failed": []
+ },
+ "packages": {
+  "built": {
+   "aios-cuda-0.10.0-1-x86_64.pkg.tar.zst": {
+    "bytes": 23066,
+    "sha256": "0cee90e89c5ee5727232936410c27ef4a082123a2b2fe2cc6c6ae2f181bc917b"
+   },
+   "aios-desktop-0.10.0-1-x86_64.pkg.tar.zst": {
+    "bytes": 1136223,
+    "sha256": "d61ad94d1ec9275972313faa6d33b23907acad1b63010034154ce3de3c807a59"
+   },
+   "aios-fvwm3-1.1.6-1-x86_64.pkg.tar.zst": {
+    "bytes": 2346860,
+    "sha256": "d2c1161668959fb8517f49e9795a7b1ba08925a5d0279bc0e174dde6806c0a6d"
+   },
+   "aios-live-desktop-0.10.0-1-any.pkg.tar.zst": {
+    "bytes": 5395,
+    "sha256": "3f5b7284670212db83d8e7d9749f0210ee7bfbf25a42d4a27064f71c898683da"
+   },
+   "aios-live-profile-0.10.0-1-any.pkg.tar.zst": {
+    "bytes": 4966,
+    "sha256": "0a4fff8f4c4563634ada037075348f6059da45a3293edc5b63554bc22c79ea35"
+   },
+   "aios-obscura-0.3.0-1-x86_64.pkg.tar.zst": {
+    "bytes": 22201242,
+    "sha256": "8353535170cca075f1e91be4a0af8b7d38b0b2b3fc8eb789cd0d0647d5203f2f"
+   },
+   "aios-python-0.10.0-1-any.pkg.tar.zst": {
+    "bytes": 62502,
+    "sha256": "16fb80a9e8688a50d8398caba109ad20d5511a77f737451e59eda86c17aff355"
+   },
+   "aios-runtime-0.10.0-1-x86_64.pkg.tar.zst": {
+    "bytes": 275275,
+    "sha256": "0fbcb706ac8feceafb4c50921ce4c240e20a14fe9f7142419e39224dc8b2ba44"
+   },
+   "aios-runtime-devel-0.10.0-1-x86_64.pkg.tar.zst": {
+    "bytes": 479618,
+    "sha256": "7ffcade4b1c98f719386ce2a46fc9944f13c1b9ac27318bc1e1d2cbc95376138"
+   },
+   "aios-tools-0.10.0-1-x86_64.pkg.tar.zst": {
+    "bytes": 151019,
+    "sha256": "7cba67842473a795e1e35a3701bbd121b11c4d452337bd522e70890c1206ff80"
+   },
+   "aios-vulkan-0.10.0-1-x86_64.pkg.tar.zst": {
+    "bytes": 24191,
+    "sha256": "b6c90dae66c116bb2319e3788fc838ff936c289b116b4c534d51793fff2a0073"
+   }
+  },
+  "tests_while_built": [
+   "built: aios-runtime",
+   "100% tests passed out of 109",
+   "built: aios-desktop",
+   "100% tests passed out of 7",
+   "built: aios-live-profile",
+   "built: aios-fvwm3"
+  ],
+  "check": {
+   "exit": 0,
+   "suites": {
+    "external_resources": "ASSERTIONS=2101 RESULT=PASS",
+    "external_contexts": "ASSERTIONS=116 RESULT=PASS",
+    "external_dependencies": "ASSERTIONS=93131 RESULT=PASS",
+    "external_governance": "ASSERTIONS=102 RESULT=PASS",
+    "external_service": "ASSERTIONS=345 RESULT=PASS",
+    "external_matrix": "ASSERTIONS=8096 RESULT=PASS",
+    "external_devices": "ASSERTIONS=30 RESULT=PASS",
+    "external_device_matrix": "ASSERTIONS=280 RESULT=PASS",
+    "example_local_service": "ASSERTIONS=8 RESULT=PASS",
+    "packages": "ASSERTIONS=63 RESULT=PASS"
+   }
+  }
+ },
+ "desktop": {
+  "exit": 0,
+  "suites": {
+   "shell": "ASSERTIONS=67 RESULT=PASS",
+   "metro": "ASSERTIONS=73 RESULT=PASS",
+   "start": "ASSERTIONS=41 RESULT=PASS",
+   "displays": "ASSERTIONS=180 RESULT=PASS",
+   "two_displays": "ASSERTIONS=21 RESULT=PASS",
+   "devices": "ASSERTIONS=20 RESULT=PASS",
+   "recovery": "ASSERTIONS=39 RESULT=PASS",
+   "keyboard": "ASSERTIONS=14 RESULT=PASS",
+   "chat": "ASSERTIONS=9 RESULT=PASS",
+   "service": "ASSERTIONS=36 RESULT=PASS",
+   "sessions": "ASSERTIONS=26 RESULT=PASS",
+   "scales": "ASSERTIONS=70 RESULT=PASS",
+   "idle": "ASSERTIONS=5 RESULT=PASS",
+   "desktop_session": "ASSERTIONS=601 RESULT=PASS"
+  }
+ },
+ "qemu": {
+  "acceleration": "none, everything emulated",
+  "portable": {
+   "desktop_uefi": "ASSERTIONS=41 RESULT=PASS",
+   "desktop_bios": "ASSERTIONS=31 RESULT=PASS",
+   "console_bios": "ASSERTIONS=21 RESULT=PASS",
+   "persist_uefi": "ASSERTIONS=24 RESULT=PASS",
+   "persist_missing": "ASSERTIONS=9 RESULT=PASS",
+   "safe_uefi": "ASSERTIONS=9 RESULT=PASS",
+   "safe_bios": "ASSERTIONS=8 RESULT=PASS",
+   "desktop_memory": "ASSERTIONS=17 RESULT=PASS",
+   "desktop_pressure": "ASSERTIONS=16 RESULT=PASS",
+   "desktop_sessions": "ASSERTIONS=22 RESULT=PASS",
+   "qemu_portable": "ASSERTIONS=198 RESULT=PASS"
+  },
+  "virtio": {
+   "desktop_bios": "ASSERTIONS=31 RESULT=PASS",
+   "qemu_virtio": "ASSERTIONS=31 RESULT=PASS"
+  },
+  "browser_4096": {
+   "desktop_sessions": "ASSERTIONS=35 RESULT=PASS",
+   "qemu_browser_4096": "ASSERTIONS=35 RESULT=PASS"
+  },
+  "browser_8192": {
+   "desktop_sessions": "ASSERTIONS=35 RESULT=PASS",
+   "qemu_browser_8192": "ASSERTIONS=35 RESULT=PASS"
+  },
+  "sessions_measured": {
+   "qemu-browser-4096": {
+    "firmware_to_menu_ms": 2207,
+    "power_on_to_answer_ms": 41501,
+    "kernel_to_desktop_ms_at_most": 57480,
+    "kernel_to_desktop_ms": 51700,
+    "policy": {
+     "Usable memory": "3.8 GiB",
+     "Never given to anybody": "243.7 MiB",
+     "At once, at most": "1, each 256.0 MiB"
+    },
+    "program_restored_ms": 1543,
+    "page_opened_ms": 1521,
+    "engines_charged_bytes": 52101120,
+    "page_restored_ms": 916,
+    "shortage": {
+     "available_before_mib": 3394,
+     "available_mib": 343,
+     "shell_ms": [
+      63,
+      64,
+      65,
+      65,
+      65,
+      65,
+      65,
+      65,
+      65,
+      65,
+      66,
+      66,
+      66,
+      67,
+      67,
+      68,
+      69,
+      69,
+      69,
+      69
+     ],
+     "shell_short_of_memory_ms": [
+      68,
+      69,
+      69,
+      69,
+      69,
+      69,
+      70,
+      70,
+      70,
+      70,
+      70,
+      70,
+      71,
+      72,
+      73,
+      73,
+      73,
+      75,
+      77,
+      427
+     ]
+    },
+    "shutdown_ms": 5692
+   },
+   "qemu-browser-8192": {
+    "firmware_to_menu_ms": 2106,
+    "power_on_to_answer_ms": 41436,
+    "kernel_to_desktop_ms_at_most": 58950,
+    "kernel_to_desktop_ms": 51990,
+    "policy": {
+     "Usable memory": "7.7 GiB",
+     "Never given to anybody": "495.3 MiB",
+     "At once, at most": "2, each 495.0 MiB"
+    },
+    "program_restored_ms": 1835,
+    "page_opened_ms": 1824,
+    "engines_charged_bytes": 76390400,
+    "page_restored_ms": 918,
+    "shortage": {
+     "available_before_mib": 7424,
+     "available_mib": 692,
+     "shell_ms": [
+      70,
+      71,
+      71,
+      71,
+      71,
+      71,
+      71,
+      71,
+      71,
+      72,
+      72,
+      72,
+      72,
+      73,
+      73,
+      73,
+      73,
+      74,
+      74,
+      76
+     ],
+     "shell_short_of_memory_ms": [
+      75,
+      75,
+      75,
+      76,
+      76,
+      76,
+      76,
+      77,
+      78,
+      78,
+      79,
+      79,
+      80,
+      82,
+      84,
+      85,
+      85,
+      87,
+      182,
+      189
+     ]
+    },
+    "shutdown_ms": 5897
+   },
+   "qemu-portable": {
+    "firmware_to_menu_ms": 2206,
+    "power_on_to_answer_ms": 41593,
+    "kernel_to_desktop_ms_at_most": 58920,
+    "kernel_to_desktop_ms": 52400,
+    "policy": {
+     "Usable memory": "2.8 GiB",
+     "Never given to anybody": "192.0 MiB",
+     "At once, at most": "1, each 256.0 MiB"
+    },
+    "program_restored_ms": 1842,
+    "shortage": {
+     "available_before_mib": 2470,
+     "available_mib": 259,
+     "shell_ms": [
+      74,
+      74,
+      75,
+      75,
+      76,
+      77,
+      78,
+      78,
+      79,
+      79,
+      79,
+      80,
+      80,
+      80,
+      80,
+      81,
+      83,
+      84,
+      85,
+      89
+     ],
+     "shell_short_of_memory_ms": [
+      72,
+      74,
+      75,
+      75,
+      77,
+      77,
+      78,
+      78,
+      79,
+      79,
+      80,
+      82,
+      82,
+      82,
+      82,
+      83,
+      89,
+      122,
+      126,
+      457
+     ]
+    },
+    "shutdown_ms": 6045
+   }
+  }
+ },
+ "images": {
+  "portable": {
+   "iso_sha256": "bbc4a1de655fc58dd61207c45d91316193e89225e9b7b8736f1d7ef1ba50301a",
+   "packages": 485,
+   "added": [],
+   "removed": [],
+   "checks": "59",
+   "target_note_sha256": "6ac3d00108ee175ae9a8403a37495848c03f542fa85f8d3bcfe3cc0a04c911db",
+   "plan": null
+  },
+  "browser": {
+   "iso_sha256": "3b4449e0df817f748890ab968f4d4151ee84f141621791a8e40c98396b0fdaba",
+   "packages": 486,
+   "added": [
+    "aios-obscura"
+   ],
+   "removed": [],
+   "checks": "59",
+   "target_note_sha256": "6ac3d00108ee175ae9a8403a37495848c03f542fa85f8d3bcfe3cc0a04c911db",
+   "plan": null
+  },
+  "virtio": {
+   "iso_sha256": "0e606c9569b349992c1498731d775c38d3db30c7beab7ab6c9e06b4a54a83a7f",
+   "packages": 489,
+   "added": [
+    "aios-vulkan",
+    "libdisplay-info",
+    "vulkan-mesa-implicit-layers",
+    "vulkan-virtio"
+   ],
+   "removed": [],
+   "checks": "60",
+   "target_note_sha256": "9376940bf4411a009b120e6cc14df90e8c8950e169b340a40f4da8cd760d1128",
+   "plan": "57afee1528e68d3dbe1bf305eb0f9e41c2e6e316d7e4c1f4269cf4632bf039e6"
+  },
+  "intel": {
+   "iso_sha256": "16e049419fa891fc1bb975c335738c31b9797c9db8899a5d2e37a9cf16d41a65",
+   "packages": 489,
+   "added": [
+    "aios-vulkan",
+    "libdisplay-info",
+    "vulkan-intel",
+    "vulkan-mesa-implicit-layers"
+   ],
+   "removed": [],
+   "checks": "60",
+   "target_note_sha256": "7ff29822b340075dcb2d91874b59c2aadedaf62c33897a790fb8e9cc29c1e649",
+   "plan": "6bfe0d44c6b13ff6e68022f2f46b9fc03589e225bbd2637ed93e58f1ae7eab25"
+  },
+  "amd": {
+   "iso_sha256": "90376e4115d8d1df507de9f2516929a632633aa55a7ff2a6e91a388284834fa1",
+   "packages": 490,
+   "added": [
+    "aios-vulkan",
+    "libdisplay-info",
+    "linux-firmware-mellanox",
+    "vulkan-mesa-implicit-layers",
+    "vulkan-radeon"
+   ],
+   "removed": [],
+   "checks": "60",
+   "target_note_sha256": "897d267de0eb44d54df25a1d4223bdac5c8b076f30bb5ccc24d7d8d46fa7c967",
+   "plan": "901c673fd553333fb5424175460a6c964c2c2e96442f5909e5261458351d50b8"
+  }
+ },
+ "wheels": {
+  "portable": {
+   "schema": 2,
+   "system_partition_bytes": 1610612736,
+   "payload_bytes": 1015918735,
+   "free_bytes": 555569152,
+   "efi_sha256": "5386a0807b4f6cb9aaa7e2d2af319fee74b2cf1a49c6d2ceacf9d8e840307d26",
+   "system_sha256": "809dae163c4ae2a240a8b81df0008c639f6c0094fb88cda04fb3fcb6b52d65a8",
+   "manifest_sha256": "4496be2d4d57b171e302b15b3d9246f3fff73a7244c32e48d766c70556e407ee",
+   "boot": {
+    "PLAN_DIGEST": "none",
+    "IMAGE_PLAN_DIGEST": "none",
+    "PLAN_INTEGRITY": "image-note",
+    "RECONCILE": "PORTABLE"
+   },
+   "desktop": true,
+   "boot_failures": []
+  },
+  "browser": {
+   "schema": 2,
+   "system_partition_bytes": 1610612736,
+   "payload_bytes": 1035321487,
+   "free_bytes": 536166400,
+   "efi_sha256": "1af0a216cde039310bcd5cb636bbc3a29abd7c0a4126a2aa5e95766a10055935",
+   "system_sha256": "4a2c48b8d8aa71464022d558159a58459f6f1c2a95cdac53e3bf92d326842981",
+   "manifest_sha256": "d24c087759e3cd432cd8f43c38f509f8305a67126515d511c5f3af6b9a201b97",
+   "boot": {
+    "PLAN_DIGEST": "none",
+    "IMAGE_PLAN_DIGEST": "none",
+    "PLAN_INTEGRITY": "image-note",
+    "RECONCILE": "PORTABLE"
+   },
+   "desktop": true,
+   "boot_failures": []
+  },
+  "virtio": {
+   "schema": 2,
+   "system_partition_bytes": 1610612736,
+   "payload_bytes": 1016742031,
+   "free_bytes": 554745856,
+   "efi_sha256": "143fa4ac78c6e958156e471325469850ede8c8c37f8f30a7cad17c9e5751fa8a",
+   "system_sha256": "746cd6b93b2582dd1267d2ea3f7801abb98bed2a29191cdd3b1ff01a2446b88d",
+   "manifest_sha256": "675e09ce12690adcab6a80cab8978b0826452f6ab7ee74487eff05e694d3efc2",
+   "boot": {
+    "PLAN_DIGEST": "57afee1528e68d3dbe1bf305eb0f9e41c2e6e316d7e4c1f4269cf4632bf039e6",
+    "IMAGE_PLAN_DIGEST": "57afee1528e68d3dbe1bf305eb0f9e41c2e6e316d7e4c1f4269cf4632bf039e6",
+    "PLAN_INTEGRITY": "image-note",
+    "RECONCILE": "MATCH"
+   },
+   "desktop": true,
+   "boot_failures": []
+  },
+  "intel": {
+   "schema": 2,
+   "system_partition_bytes": 1610612736,
+   "payload_bytes": 1024471183,
+   "free_bytes": 547016704,
+   "efi_sha256": "2974da60b58c0f57b23a808a560811b4629ddd55556afe440fab64a10930bc33",
+   "system_sha256": "1efdfc6011d219d0f54856c3f1954d224482498638292ebbd49a0a049740bee4",
+   "manifest_sha256": "179fe31b9f5f71e931fd82254dd9ddd05f7ea6b7ae1e02811424c4c99fa6a3b3",
+   "boot": {
+    "PLAN_DIGEST": "6bfe0d44c6b13ff6e68022f2f46b9fc03589e225bbd2637ed93e58f1ae7eab25",
+    "IMAGE_PLAN_DIGEST": "6bfe0d44c6b13ff6e68022f2f46b9fc03589e225bbd2637ed93e58f1ae7eab25",
+    "PLAN_INTEGRITY": "image-note",
+    "RECONCILE": "DIFFERS"
+   },
+   "desktop": true,
+   "boot_failures": []
+  },
+  "amd": {
+   "schema": 2,
+   "system_partition_bytes": 1610612736,
+   "payload_bytes": 1088426127,
+   "free_bytes": 483061760,
+   "efi_sha256": "bcd4dfacd8677c2da1d3423ddb5eb779765e2053e8b0773629b3b976267d52f0",
+   "system_sha256": "1efc2b52c3065f37bfd2c72753a135e6e6e68a5d568d449d4b880998a713b6b4",
+   "manifest_sha256": "f993d30138ecf1554f39f2535ac1d2d52060eb53d7e238219986e0e16fa11b5a",
+   "boot": {
+    "PLAN_DIGEST": "901c673fd553333fb5424175460a6c964c2c2e96442f5909e5261458351d50b8",
+    "IMAGE_PLAN_DIGEST": "901c673fd553333fb5424175460a6c964c2c2e96442f5909e5261458351d50b8",
+    "PLAN_INTEGRITY": "image-note",
+    "RECONCILE": "DIFFERS"
+   },
+   "desktop": true,
+   "boot_failures": []
+  }
+ },
+ "wheel_growth_bytes_since_r10r": {
+  "portable": 294912,
+  "virtio": 294912,
+  "intel": 294912,
+  "amd": 294912
+ },
+ "legacy_wheel": {
+  "schema": 1,
+  "exit": 0,
+  "verified": true,
+  "desktop": true
+ },
+ "loop_transaction": "not repeated: distribution/deployment is that of the base, byte by byte; result in r10r_environment_receipt.json",
+ "sessions_bench": {
+  "add": {
+   "p50_ns": 66.0,
+   "p95_ns": 98.0,
+   "p99_ns": 216.0,
+   "max_ns": 1702.0
+  },
+  "table": {
+   "fixed_bytes": 1534696.0,
+   "node_bytes": 308.0,
+   "edge_bytes": 40.0,
+   "descriptor_bytes": 2060.0,
+   "nodes": 1024.0,
+   "edges": 4096.0,
+   "resident_bytes": 1077248.0
+  },
+  "clock": {
+   "p50_ns": 21.0,
+   "p95_ns": 22.0,
+   "p99_ns": 22.0,
+   "max_ns": 13732.0
+  },
+  "find": {
+   "p50_ns": 33.0,
+   "p95_ns": 45.0,
+   "p99_ns": 62.0,
+   "max_ns": 67497.0
+  },
+  "get": {
+   "p50_ns": 130.0,
+   "p95_ns": 141.0,
+   "p99_ns": 144.0,
+   "max_ns": 34614.0
+  },
+  "reach_64": {
+   "p50_ns": 500.0,
+   "p95_ns": 624.0,
+   "p99_ns": 784.0,
+   "max_ns": 35305.0
+  },
+  "relevance": {
+   "one_ns": 6.753
+  },
+  "touched": {
+   "p50_ns": 112.0,
+   "p95_ns": 145.0,
+   "p99_ns": 163.0,
+   "max_ns": 17348.0
+  },
+  "rank_1024": {
+   "p50_ns": 25125.0,
+   "p95_ns": 27000.0,
+   "p99_ns": 40011.0,
+   "max_ns": 55920.0
+  },
+  "admission": {
+   "p50_ns": 72.0,
+   "p95_ns": 74.0,
+   "p99_ns": 89.0,
+   "max_ns": 14070.0,
+   "cycles": 10000.0,
+   "refused": 625.0
+  },
+  "compress_64k": {
+   "p50_ns": 276268.0,
+   "p95_ns": 294936.0,
+   "p99_ns": 302992.0,
+   "max_ns": 401967.0,
+   "ratio": 2.253,
+   "peak_bytes": 73728.0
+  },
+  "restore_64k": {
+   "p50_ns": 88851.0,
+   "p95_ns": 104212.0,
+   "p99_ns": 109876.0,
+   "max_ns": 120773.0,
+   "peak_bytes": 65536.0,
+   "rounds": 1000.0
+  },
+  "compress_1m": {
+   "p50_ns": 4682928.0,
+   "p95_ns": 4735339.0,
+   "p99_ns": 4800356.0,
+   "max_ns": 5023340.0,
+   "ratio": 2.265,
+   "peak_bytes": 933888.0
+  },
+  "restore_1m": {
+   "p50_ns": 1575380.0,
+   "p95_ns": 1624095.0,
+   "p99_ns": 1689889.0,
+   "max_ns": 1754463.0,
+   "peak_bytes": 1048576.0,
+   "rounds": 200.0
+  },
+  "pressure": {
+   "waves": 335.0,
+   "breaker_transitions": 920.0,
+   "admissions_refused": 12754.0,
+   "emergency_trips": 13.0,
+   "least_available_above_emergency_mib": -88.695,
+   "least_free_above_emergency_mib": 224.121,
+   "most_listed_mib": 855.055,
+   "reclaimed_told_mib": 27582.61,
+   "reclaimed_resident_mib": 27647.508,
+   "resident_high_mib": 391.719,
+   "resident_low_mib": 175.0,
+   "compressed_at_once": 192.0,
+   "woken": 125285.0,
+   "transitions": 147645.0,
+   "compressions": 24649.0,
+   "restorations": 24649.0,
+   "storage_written_bytes": 0.0
+  },
+  "person": {
+   "p50_ns": 1210.0,
+   "p95_ns": 3041.0,
+   "p99_ns": 4375.0,
+   "max_ns": 3270445.0
+  }
+ },
+ "firefox": {
+  "version": "Mozilla Firefox 162.0.2",
+  "cold_start_ms": 1136,
+  "no_page_bytes": 419690496,
+  "no_page_processes": 6,
+  "static_load_ms": 52.0,
+  "static_bytes": 448753664,
+  "static_more_bytes": 29063168,
+  "heavy_load_ms": 98.2,
+  "heavy_more_bytes": 36510720,
+  "tabs_of_one_site": 6,
+  "content_processes": [
+   "Isolated Web Co",
+   "Isolated Web Co",
+   "Isolated Web Co",
+   "Isolated Web Co",
+   "Web Content"
+  ],
+  "discarded": 6,
+  "given_back_bytes": 45841408,
+  "after_unloading_bytes": 458187776,
+  "restored_ms": 148.5,
+  "written_to_storage_bytes": 196608
+ },
+ "pages": {
+  "this_host": {
+   "first_open_ms": 912.63,
+   "active_static_mib": 42.832,
+   "same_engine_load_ms_p50": 23.181,
+   "same_engine_load_ms_p95": 24.47,
+   "same_engine_load_ms_p99": 38.173,
+   "active_after_rounds_mib": 45.09,
+   "engine_storage_written_bytes": 0.0,
+   "heavy_load_ms": 77.837,
+   "active_heavy_mib": 106.2,
+   "compacted_bytes": 75689.0,
+   "compressed_bytes": 6096.0,
+   "compression_ratio": 12.416,
+   "dormant_bytes": 2368.0,
+   "restore_ms_p50": 32.851,
+   "restore_ms_p95": 35.512,
+   "restore_ms_p99": 36.87,
+   "failure_loop_ms": 8001.957,
+   "failure_silent_ms": 8001.805,
+   "failure_endless_ms": 50.953,
+   "dormant_pages": 256.0,
+   "requests": 318.0,
+   "requests_not_get": 0.0,
+   "contained": false
+  },
+  "contained_and_emulated": {
+   "first_open_ms": 2251.964,
+   "active_static_mib": 19.67,
+   "same_engine_load_ms_p50": 630.135,
+   "same_engine_load_ms_p95": 694.084,
+   "same_engine_load_ms_p99": 717.558,
+   "active_after_rounds_mib": 21.248,
+   "engine_storage_written_bytes": 0.0,
+   "heavy_load_ms": 1615.887,
+   "active_heavy_mib": 113.416,
+   "compacted_bytes": 75689.0,
+   "compressed_bytes": 6096.0,
+   "compression_ratio": 12.416,
+   "dormant_bytes": 2368.0,
+   "restore_ms_p50": 846.682,
+   "restore_ms_p95": 895.977,
+   "restore_ms_p99": 897.516,
+   "failure_loop_ms": 20026.344,
+   "failure_silent_ms": 20022.972,
+   "failure_endless_ms": 690.383,
+   "failure_hog_ms": 2819.281,
+   "dormant_pages": 256.0,
+   "requests": 321.0,
+   "requests_not_get": 0.0
+  }
+ },
+ "control_groups_in_a_virtual_machine": {
+  "process_contained": "ASSERTIONS=85 RESULT=PASS",
+  "process_cycles": "ASSERTIONS=16 RESULT=PASS",
+  "elpis_transport": "ASSERTIONS=189 RESULT=PASS",
+  "web_pages": "ASSERTIONS=462 RESULT=PASS"
+ },
+ "valgrind_with_one_call_replaced": {
+  "source": "6ffd7f85f7f2f65de78480241c913c8f5fcfc4ec",
+  "why": "Valgrind refuses to let a program lower its limit of open files",
+  "suites": {
+   "process_cycles": {
+    "result": "ASSERTIONS=16 RESULT=PASS",
+    "errors": "0"
+   },
+   "web_pages": {
+    "result": "ASSERTIONS=458 RESULT=PASS",
+    "errors": "0"
+   }
+  },
+  "not_run": [
+   "process",
+   "elpis_transport"
+  ]
+ },
+ "physical_media_writes": 0,
+ "production_qualified": false,
+ "logs_sha256": {
+  "bench.log": "e93a6cc64c2d4732ad8a05d613a6dc598dce839bae04505587e7989274ecdbc5",
+  "boot-wheel-amd.log": "2ed1f598d76566ca2295f03633dbb6ac2c12a8dd3eb3790e0784f61e42877a2d",
+  "boot-wheel-browser.log": "f9ed8aa2e12b31bc467b58128b26d3e45910aa5c0dabc6ff27337761dbcb9e10",
+  "boot-wheel-intel.log": "fb42345a6ff4df1b61cc2bcd385ed503c991402704a9d7ae85f42b313c1b3c22",
+  "boot-wheel-portable.log": "9667df37a523676738531440d215d2c30ad534eacd79945b18ce4d16d085c9b1",
+  "boot-wheel-virtio.log": "3d22d218b6d11f17cb8b2adf9a51b1a1e90d39397d0f00e31d9bd9f6fde46663",
+  "check-amd.log": "55faf5f9e6831aca7ddfe177bfefc5ff7d2ac75eb51d35595ec5af1a09033dfb",
+  "check-browser.log": "126915127f8d7866769f0847808c73d56f7702605d61272ad1a34a6b20a75255",
+  "check-intel.log": "55d4fd73ac95ae7c7b06b4f6598dfdff2f78bbfdbe14a77a9f6270867a6bdb2f",
+  "check-portable.log": "03f765b71a58d901ddda776421bc0bc9ce79ffd72a451397dee9e15316e1902a",
+  "check-virtio.log": "1b034c71535a9fa5f20fcbb42a2d1523599cf90c765a073a903018ca8fa31f8d",
+  "clang.log": "2e98047b25fd13f04a55daf79bfa749936d54ad4cc5a285f943bc4f9faf262d8",
+  "desktop-check.log": "7a921c46036307b697b6a876ff4c5b8d301bcee75393eeaad07cc5da55fba229",
+  "firefox.log": "ac5da87bb790ca195ac8142ec4386908ad137dd698a0f9c0c37c3401272eaea0",
+  "image-amd.log": "b94fe7b0143cf1f4f2998032d71337e7bbb9d7a9f4b67f00f31f89ac1b56400c",
+  "image-browser.log": "3704fb54a19f615a3c9d0c5858c986ac0cdd1a680a0ab625a0c67f4a659e3ebb",
+  "image-intel.log": "ab956f761f247912d1e845a36e9d38c545245b9f721ebef0cb8b156946cf4e8e",
+  "image-portable.log": "ab36cb6b26356913f80e33e245ba4e4b3f6fb1fe0ea43fdd48c8d9b39c7f4ca4",
+  "image-virtio.log": "a9431af427012c5928c22e2b13b60325f8e83bd6239a58b4bfd757718d43af33",
+  "legacy-wheel.log": "e8efa89c23ce15d4fd83b3f4a1a607bd3f75e07ddd064c1a9f79c9996dfe80f3",
+  "old-programs.log": "a4aed281fbe20fd20df21a168dcaaa8fe7a8c54cb0426744fbe3425017f1d4c9",
+  "packages-check.log": "dc68511e17f749ebc647a969636bd817a08f504ecfef5907787eb044ef2e36b0",
+  "packages.log": "65b52257cb4215a28382925109e6750031cbe01438aab664c46fa9289f5a5578",
+  "qemu-browser-4096.log": "6f34e1f49ac10d6ef6c417b08ddd275f54a881a02ace942cc3ac9922a73f625b",
+  "qemu-browser-8192.log": "768eb32ee2392e01d0c2b6930fbd0000a1b83fd182e27564d4634ee9e9a426ce",
+  "qemu-portable.log": "0e53d098bedfb1a5d0a049c98fefccac4ca33ef77f612512ed465d9320745605",
+  "qemu-virtio.log": "3a530c7fb6d180b4d17bb2818b923e2c9a05e2e1f68b18bbca7187afb1c47ecd",
+  "qualify.log": "213b7b83d473eccc8aaad21b8b3146585611fbcfd579965d2ede90ff0f15b90c",
+  "wheel-amd.log": "095e8eb41f86310c57f8517a03da50f191f2e87e278d697e5cf1821c840afa4a",
+  "wheel-browser.log": "51585193899fd721156fd469c14ab34c1568ff22776c97e13550a2bf759bd5b1",
+  "wheel-intel.log": "4367655e4c51d8be6b755819034ba78209d25f76580233c3a24230fa46d949a1",
+  "wheel-portable.log": "a1a72970f1f7433bd862a57bbc521e7e0e1fbd73b81bb3de5038b13aae32ce2f",
+  "wheel-virtio.log": "22ebed839adcec8c95177869321ec54b1eb77710eebc707bbe452050755fab36",
+  "codecs.txt": "25b48a93fe03f3290d0553143c2561db18a1b213685bb260318b69c81be898b9",
+  "web.json": "b3047119ae017ae777e9d4288435fb19fa4e6faff8babd895f56605fffe73682",
+  "vmweb.txt": "483fe71167d8c8d884637d45426569315805d7b0b69d30cbc3667e885c8d8744",
+  "vm.txt": "c67ec0294c9c43d3876ce46204749d80141902743d505d8aa92ae2c583486991"
+ }
+}

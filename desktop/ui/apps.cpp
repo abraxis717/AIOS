@@ -36,6 +36,7 @@ bool read(const QString &file, DesktopEntry *e) {
     e->name = local("Name"); e->comment = local("Comment"); e->exec = unescape(v.value("Exec")); e->icon = unescape(v.value("Icon"));
     e->directory = unescape(v.value("Path")); e->terminal = v.value("Terminal") == "true";
     e->categories = v.value("Categories").split(';', Qt::SkipEmptyParts); e->keywords = local("Keywords").split(';', Qt::SkipEmptyParts);
+    e->group = v.value("StartupWMClass"); e->restorable = v.value("X-AIOS-Restorable") == "true";
     const QStringList only = v.value("OnlyShowIn").split(';', Qt::SkipEmptyParts), never = v.value("NotShowIn").split(';', Qt::SkipEmptyParts);
     const QStringList me = qEnvironmentVariable("XDG_CURRENT_DESKTOP", "AIOS").split(':');
     auto mine = [&](const QStringList &l) { return std::any_of(me.begin(), me.end(), [&](const QString &d) { return l.contains(d); }); };
@@ -63,6 +64,17 @@ void Applications::rescan() {
     all_.removeIf([](const auto &i) { return i.value().exec.isEmpty(); });
 }
 const DesktopEntry *Applications::find(const QString &id) const { const auto i = all_.constFind(id); return i == all_.cend() ? nullptr : &*i; }
+const DesktopEntry *Applications::ofWindow(const QString &group) const {
+    if (group.isEmpty()) return nullptr;
+    const DesktopEntry *found = nullptr;
+    for (const auto &e : all_) {
+        const bool same = !e.group.isEmpty() ? !e.group.compare(group, Qt::CaseInsensitive) : !e.terminal && !e.id.chopped(8).section('.', -1).compare(group, Qt::CaseInsensitive);
+        if (!same) continue;
+        if (found) return nullptr;
+        found = &e;
+    }
+    return found;
+}
 QList<const DesktopEntry *> Applications::visible() const {
     QList<const DesktopEntry *> r;
     for (const auto &e : all_) if (!e.hidden) r << &e;

@@ -80,8 +80,12 @@ typedef struct aios_processes aios_processes;
  * kernel older than 5.14). Enables these controllers for the groups below that one, and
  * changes nothing else there or anywhere. */
 int aios_processes_create(const aios_processes_config *,aios_processes **);
-/* The adapter for aios_workloads_create. */
+/* The adapter for aios_workloads_create, as it was first: usage and soft_limit are not in it, and
+ * nothing beyond AIOS_WORKLOAD_ADAPTER_FIRST is written. Programs exist that have no more room. */
 int aios_processes_adapter(aios_processes *,aios_workload_adapter *);
+/* With all that the caller has room for. size: sizeof(aios_workload_adapter), or
+ * AIOS_WORKLOAD_ADAPTER_FIRST. AIOS_INVALID: neither, and nothing is written. */
+int aios_processes_adapter_sized(aios_processes *,aios_workload_adapter *,uint32_t size);
 /* Until something new has happened to any of them (output, an answer, room to write, an end)
  * or the time is over. AIOS_BUSY: nothing has. For the time that aios_workloads_step gives. */
 int aios_processes_wait(aios_processes *,uint64_t timeout_ns);

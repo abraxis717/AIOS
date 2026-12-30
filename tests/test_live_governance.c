@@ -99,7 +99,7 @@ static _Atomic uint64_t sampled_at,first_run,service_cpu,service_calls;static at
 static _Atomic uint64_t available;static _Atomic double external,cores;static atomic_int pressure;
 static atomic_int short_seen;            /* some sample did show a shortage */
 static uint64_t warning_floor,critical_floor;
-static atomic_uint signals_seen,asked,given;
+static atomic_uint signals_seen,asked,given;static atomic_int ready;
 
 static uint64_t now(void){uint64_t t;MUST(platform.monotonic_ns(platform.context,&t)==0);return t;}
 static int source(void *argument,aios_resource_sample *s) {
@@ -116,9 +116,11 @@ static int source(void *argument,aios_resource_sample *s) {
     }
     return rc;
 }
-/* The application's answer: each request gets two contexts' caches. */
+/* The application's answer: each request gets two contexts' caches. A machine that is short of
+   memory at once asks before there are any, while the contexts are still being made. */
 static void reclaim(void *user,const aios_reclaim_request *q) {
     (void)user;(void)q;atomic_fetch_add(&asked,1);
+    if(!atomic_load(&ready))return;
     for(int k=0;k<2;k++) {
         unsigned i=atomic_load(&given);
         if(i==CONTEXTS)return;
@@ -240,6 +242,7 @@ static int scenario(uint32_t cpus) {
         while(aios_memory_allocate(m,context[n],CACHE,0,&cache[n],&q)!=AIOS_OK)nap(5*MS);
         memset(q,1,CACHE);n++;
     }
+    atomic_store(&ready,1);
     int shown=n==CONTEXTS;
     for(uint32_t i=0;i<n;i++) {
         aios_task t;memset(&t,0,sizeof(t));

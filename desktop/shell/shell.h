@@ -40,5 +40,6 @@ private:
     QPointer<QMenu> menu_;
     aios::LocalServer server_;
     QTimer rest_;
+    std::unique_ptr<class Reporter> reporter_;
     bool recovered_ = false;
 };

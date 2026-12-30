@@ -13,6 +13,8 @@
 struct OtherWindow {
     xcb_window_t id;
     QString title, name;                     // name: the program's class
+    QString group;                           // the more general of the two names it has
+    qint64 pid;                              // as it says itself, on this computer; 0: it does not
     bool active, minimized, urgent;
     bool operator==(const OtherWindow &) const = default;
 };
@@ -25,6 +27,8 @@ public:
     void activate(xcb_window_t);
     void minimize(xcb_window_t);
     void close(xcb_window_t);
+    // Milliseconds since a key, button or the pointer was used, whatever for; -1: unknown.
+    qint64 idle();
     void askForHelp(xcb_window_t);           // "What's this?" of the window
     void toggleDesktop();
     // A menu needs the keyboard. After a shortcut the window manager still has it until
@@ -62,6 +66,7 @@ private:
     QHash<xcb_window_t, QIcon> icons_;
     QList<xcb_window_t> hidden_;
     QTimer settle_;
+    int canIdle_ = -1;
     class Tray *tray_ = nullptr;
 };
 // Holds the icons of programs that use the X11 system tray protocol.

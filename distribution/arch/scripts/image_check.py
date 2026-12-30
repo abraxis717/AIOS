@@ -96,6 +96,10 @@ for f in ('/usr/lib/libaios.so.1', '/usr/bin/aiosctl', '/usr/bin/aios-run', '/us
 for f in ('/usr/bin/aios-session', '/usr/bin/aios-shell', '/usr/lib/qt6/plugins/styles/aiosstyle.so', '/usr/lib/qt6/plugins/aios/aioshttp.so', '/usr/lib/qt6/plugins/aios/aiosservice.so', '/usr/share/aios/desktop/start-logo.png',
           '/usr/lib/systemd/system/aios-desktop@.service', '/usr/bin/fvwm3', '/usr/bin/Xorg', '/usr/bin/xterm', '/usr/lib/xorg/modules/drivers/modesetting_drv.so'):
     check((f in files) == graphical, f if graphical else 'not in this image: ' + f)
+for f in ('/usr/bin/aios-sessions', '/usr/bin/aios-inspector', '/etc/firefox/policies/policies.json'):
+    check((f in files) == (graphical or f == '/usr/bin/aios-sessions'), f if f in files else 'not in this image: ' + f)
+wanted_engine = 'aios-obscura' in build.get('optional_packages', [])
+check(all((f in files) == wanted_engine for f in ('/usr/lib/aios/aios-obscura', '/usr/lib/aios/obscura-worker')), 'the optional browser engine is ' + ('there' if wanted_engine else 'not in it'))
 # The kernel has modules of its own that are called nvidia-something; these are not among them.
 own = set(build.get('target', {}).get('own_packages', []))
 foreign = [f for f in files if not ('aios-vulkan' in own and re.search(r'/libaios-vulkan\.so', f)) and re.search(r'/libaios-\w+\.so|/lib(cuda|nvidia-ml)\.so|/nvidia(-(uvm|drm|modeset|peermem))?\.ko', f)]

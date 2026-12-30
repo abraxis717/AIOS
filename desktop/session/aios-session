@@ -29,7 +29,15 @@ fi
 if manager_config=$(aios-theme fvwm "$directory/fvwm"); then
     fvwm3 -f "$manager_config" 2>"$directory/fvwm.log" & manager=$!
 else say "no configuration for the window manager; using its own"; fvwm3 2>"$directory/fvwm.log" & manager=$!; fi
-trap 'kill "$manager" 2>/dev/null' EXIT
+# Who keeps track of applications and pages, if it is installed (AIOS_SESSIONS=0: not). In a
+# control group of its own if there is a user manager to give one: only that way are browser
+# engines started. It ends with this session, and what it knows is gone then.
+keeper=
+if [ "${AIOS_SESSIONS:-1}" != 0 ] && command -v aios-sessions >/dev/null; then
+    ( if command -v aios-run >/dev/null && aios-run --delegate -- true 2>/dev/null; then exec aios-run --delegate -- aios-sessions; fi
+      exec aios-sessions ) 2>"$directory/sessions.log" & keeper=$!
+fi
+trap 'kill "$manager" $keeper 2>/dev/null' EXIT
 trap 'exit 0' TERM INT HUP
 restarts=0
 
