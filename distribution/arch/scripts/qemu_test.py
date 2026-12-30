@@ -632,12 +632,13 @@ def desktop_bios():
 
 
 PAGES = r"""
-while IFS= read -r l && [ "$l" != $'\r' ]; do case "$l" in GET*) set -- $l; at=$2;; esac; done
-case "$at" in
-    /heavy) b='<title>Heavy</title><p id=p>no script<script>const a=[];for(let i=0;i<2e5;i++)a.push({i,s:"row "+i});document.getElementById("p").textContent="made "+a.length+" rows"</script>';;
-    *) b="<title>Page $at</title><h1>Page $at</h1><p>$(printf 'some words of a page %.0s' $(seq 400))<a href=/heavy>next</a>";;
-esac
-printf 'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' ${#b} "$b"
+import http.server
+HEAVY = '<title>Heavy</title><p id=p>no script<script>const a=[];for(let i=0;i<2e5;i++)a.push({i,s:"row "+i});document.getElementById("p").textContent="made "+a.length+" rows"</script>'
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        b = (HEAVY if self.path == '/heavy' else f'<title>Page {self.path}</title><h1>Page {self.path}</h1><p>' + 'some words of a page ' * 400 + '<a href=/heavy>next</a>').encode()
+        self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+http.server.ThreadingHTTPServer(('127.0.0.1', 8931), Page).serve_forever()
 """
 
 
@@ -699,14 +700,16 @@ def desktop_sessions():
     time.sleep(8)
     m.picture('inspector')
     said = u(f'aiosctl session dormant {one}')
-    m.check('reconstructible' in said and not m.window('System Properties') and m.sh('pgrep -x aios-properties; true') == '', 'one is put away, without a process: ' + said)
+    m.check('reconstructible' in said and m.sh('pgrep -x aios-properties; true') == '', 'one is put away, without a process: ' + said)
+    m.check(bool(m.until(lambda: not m.window('System Properties'), 10)), 'nor a window')
     began = time.monotonic()
     said = u(f'aiosctl session restore {one}')
     m.check('active' in said and bool(m.window('System Properties')), f'and comes back: {said}')
     m.numbers['program_restored_ms'] = round(1000 * (time.monotonic() - began))
     if engine:
         m.sh(f"cat >/tmp/page <<'P'\n{PAGES}\nP\nchmod 755 /tmp/page")
-        u('systemd-run --user --quiet --unit pages --socket-property=ListenStream=127.0.0.1:8931 --socket-property=Accept=yes -p StandardInput=socket -p StandardOutput=socket bash /tmp/page')
+        u('systemd-run --user --quiet --unit pages python3 -I /tmp/page')
+        m.check(bool(m.until(lambda: ':8931' in m.sh('ss -tlnH'), 30)), 'pages of its own')
         said = u('aiosctl web open http://127.0.0.1:8931/a; true')
         m.check('active' not in said, 'a page of this computer itself is not opened: ' + said)
         u('pkill -x aios-sessions; sleep 2; (setsid aios-run --delegate -- env AIOS_WEB_LOCAL=1 aios-sessions >/tmp/keeper 2>&1 &); true')
