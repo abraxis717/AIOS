@@ -121,6 +121,7 @@ try:
     check(subprocess.run([KEEPER], env=env, capture_output=True).returncode == 1, "a second one does not start")
     status = ask("status")
     check(status["engine"]["program"] == ENGINE and not status["engine"]["contained"], "the engine", status)
+    check(status["temporary"]["path"] == "/tmp" and status["home"] == {"path": "", "kind": "unknown", "volatile": False}, "where files go", status)
     check(status["policy"]["emergency_bytes"] > 0 and status["sessions"] == 0, "status", status)
     check("not contained" in ctl("sessions", "status"), "aiosctl sessions status")
     check("No sessions" in ctl("sessions"), "nothing yet")

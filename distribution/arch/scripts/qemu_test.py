@@ -2,14 +2,14 @@
 """Boots the live image in QEMU and uses it: menus of both kinds of firmware, console,
 desktop by mouse and keyboard, the runtime, network, persistence, shutdown.
 
-    qemu_test.py [--image DIRECTORY] [--only NAME,...] [--jobs N] [--out DIRECTORY]
+    qemu_test.py [--image DIRECTORY] [--only NAME,...] [--jobs N] [--out DIRECTORY] [--memory MIB]
 
 DIRECTORY is where live_image.sh left the image: /out/image, /out/image-core or
 /out/image-extended. Which scenarios there are depends on what is in it.
 
 Runs inside the builder (make qemu-test). Uses KVM if the builder has it and software
 emulation otherwise, where a scenario takes some minutes. Every machine has 2 processors
-and 3 GB, is stopped after its time limit, and has a disk of its own that stands for the
+and 3 GB (--memory), is stopped after its time limit, and has a disk of its own that stands for the
 computer's: it must be the same, byte by byte, when the machine is off. This says nothing
 about real computers or USB sticks.
 """
@@ -71,7 +71,7 @@ class Machine:
         make_computer_disk(self.disk)
         self.before = digest(self.disk)
         d = self.dir
-        c = ['qemu-system-x86_64', '-name', name, '-machine', 'q35', '-smp', '2', '-m', '3072', '-display', 'none', '-no-reboot' if not persist else '-no-shutdown',
+        c = ['qemu-system-x86_64', '-name', name, '-machine', 'q35', '-smp', '2', '-m', str(memory), '-display', 'none', '-no-reboot' if not persist else '-no-shutdown',
              '-accel', 'kvm' if kvm else 'tcg,thread=multi', '-cpu', 'host' if kvm else 'max',
              '-qmp', f'unix:{d}/qmp,server=on,wait=off', '-serial', f'unix:{d}/serial,server=on,wait=off',
              '-device', 'virtio-serial-pci', '-chardev', f'socket,path={d}/agent,server=on,wait=off,id=agent', '-device', 'virtserialport,chardev=agent,name=org.qemu.guest_agent.0',
@@ -631,6 +631,82 @@ def desktop_bios():
     return m
 
 
+PAGES = r"""
+while IFS= read -r l && [ "$l" != $'\r' ]; do case "$l" in GET*) set -- $l; at=$2;; esac; done
+case "$at" in
+    /heavy) b='<title>Heavy</title><p id=p>no script<script>const a=[];for(let i=0;i<2e5;i++)a.push({i,s:"row "+i});document.getElementById("p").textContent="made "+a.length+" rows"</script>';;
+    *) b="<title>Page $at</title><h1>Page $at</h1><p>$(printf 'some words of a page %.0s' $(seq 400))<a href=/heavy>next</a>";;
+esac
+printf 'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' ${#b} "$b"
+"""
+
+
+def desktop_sessions():
+    """Applications and pages as sessions: what the policy makes of this machine, where state is
+    kept, a program that is put away and comes back, and with the optional engine web pages."""
+    m = Machine('desktop-sessions')
+    m.menu('AIOS with persistence', 'ret')
+    m.up()
+    m.check(m.sh('systemctl is-system-running --wait', 240) in ('running', 'degraded'), 'the start is complete')
+    if not m.desktop():
+        m.end()
+        return m
+    u = lambda c, seconds=90: m.sh(c, seconds, user=True)
+    said = m.until(lambda: (lambda t: t if 'Usable memory' in t else None)(u('aiosctl sessions status; true')), 60) or ''
+    (out / f'{m.name}-status.txt').write_text(said)
+    engine = 'aios-obscura' in build.get('optional_packages', [])
+    m.check('Usable memory' in said, 'the desktop has started the session keeper')
+    m.check(len(re.findall('memory only', said)) == 3, 'its state, temporary files and browser profiles are in memory only:\n' + '\n'.join(l for l in said.splitlines() if 'memory only' in l or 'disk' in l))
+    m.check(('contained by a control group' in said) == engine, 'browser engines: ' + (re.findall('Browser engines +(.*)', said) or ['?'])[0])
+    m.check(not re.search('^  .*(open|recovering)$', said, re.M), 'no breaker is open')
+    m.numbers['policy'] = {k.strip(): v.strip() for k, v in re.findall(r'^(Usable memory|Never given to anybody|At once, at most) +(.*)$', said, re.M)}
+    m.sh('aios-shellctl launch aios-properties.desktop; sleep 1; aios-shellctl launch aios-inspector.desktop', user=True)
+    m.check(bool(m.until(lambda: m.window('Session Inspector') and m.window('System Properties'), 90)), 'two programs')
+    number = lambda kind, name: next((l.split()[0] for l in u('aiosctl sessions').splitlines() if f' {kind} ' in l and name in l), None)
+    one = m.until(lambda: number('instance', 'System Properties') or number('instance', 'aios-properties'), 30)
+    m.check(bool(one), 'known to the keeper: ' + u('aiosctl sessions'))
+    time.sleep(8)
+    m.picture('inspector')
+    said = u(f'aiosctl session dormant {one}')
+    m.check('reconstructible' in said and not m.window('System Properties') and m.sh('pgrep -x aios-properties; true') == '', 'one is put away, without a process: ' + said)
+    began = time.monotonic()
+    said = u(f'aiosctl session restore {one}')
+    m.check('active' in said and bool(m.window('System Properties')), f'and comes back: {said}')
+    m.numbers['program_restored_ms'] = round(1000 * (time.monotonic() - began))
+    if engine:
+        m.sh(f"cat >/tmp/page <<'P'\n{PAGES}\nP\nchmod 755 /tmp/page")
+        u('systemd-run --user --quiet --unit pages --socket-property=ListenStream=127.0.0.1:8931 --socket-property=Accept=yes -p StandardInput=socket -p StandardOutput=socket bash /tmp/page')
+        said = u('aiosctl web open http://127.0.0.1:8931/a; true')
+        m.check('active' not in said, 'a page of this computer itself is not opened: ' + said)
+        u('pkill -x aios-sessions; sleep 2; (setsid aios-run --delegate -- env AIOS_WEB_LOCAL=1 aios-sessions >/tmp/keeper 2>&1 &); true')
+        m.check(bool(m.until(lambda: 'contained by' in u('aiosctl sessions status; true'), 30)), 'a keeper that may: ' + m.sh('cat /tmp/keeper'))
+        began = time.monotonic()
+        said = u('aiosctl web open http://127.0.0.1:8931/a')
+        m.numbers['page_opened_ms'] = round(1000 * (time.monotonic() - began))
+        m.check('active' in said and 'Page /a' in said, 'a page: ' + said)
+        said = u('aiosctl web open http://127.0.0.1:8931/heavy', 120)
+        page = next((l.split()[0] for l in said.splitlines() if 'Heavy' in l), '0')
+        m.check('made 200000 rows' in u(f'aiosctl web read {page}'), 'one that its script writes: ' + said)
+        # What the kernel charges the engines with, not what they say of themselves.
+        charged = lambda: sum(int(x) for x in m.sh("for p in $(pgrep -x obscura-worker); do cat /sys/fs/cgroup$(sed -n 's/^0:://p' /proc/$p/cgroup)/memory.current; done").split())
+        m.numbers['engines_charged_bytes'] = charged()
+        limits = m.sh("for p in $(pgrep -x obscura-worker | head -1); do cd /sys/fs/cgroup$(sed -n 's/^0:://p' /proc/$p/cgroup); cat memory.max memory.swap.max; done").split()
+        m.check(len(limits) == 2 and limits[0].isdigit() and limits[1] == '0', f'each engine has a limit and no swap: {limits}')
+        m.check(m.sh("ss -tlnpH | grep -v 8931; true") == '', 'no engine listens')
+        for _ in range(2):
+            u('for i in $(aiosctl web list | awk \'$1 ~ /^[0-9]+$/{print $1}\'); do aiosctl web dormant $i; done')
+        m.check(m.sh('pgrep -x obscura-worker; pgrep -x aios-obscura; true') == '' and u('aiosctl web list').count('reconstructible') == 2, 'dormant pages have no process: ' + u('aiosctl web list'))
+        began = time.monotonic()
+        said = u(f'aiosctl web restore {page}', 120)
+        m.numbers['page_restored_ms'] = round(1000 * (time.monotonic() - began))
+        m.check('active' in said and 'made 200000 rows' in u(f'aiosctl web read {page}'), 'restored: ' + said)
+        m.picture('inspector-with-pages')
+        u('pkill -x aios-sessions; sleep 3')
+        m.check(m.sh('pgrep -x obscura-worker; pgrep -x aios-obscura; true') == '', 'without the keeper no engine is left')
+    m.off(lambda: m.leave('poweroff'))
+    return m
+
+
 def console_bios():
     """BIOS, from a USB stick: the entry without a desktop."""
     m = Machine('console-bios', uefi=False)
@@ -723,7 +799,7 @@ def persist_uefi():
     return m
 
 
-of_desktop, of_core = (desktop_uefi, desktop_bios, console_bios, persist_uefi, persist_missing, safe_uefi, safe_bios, desktop_memory, desktop_pressure), (core_uefi, core_bios, core_pressure)
+of_desktop, of_core = (desktop_uefi, desktop_bios, console_bios, persist_uefi, persist_missing, safe_uefi, safe_bios, desktop_memory, desktop_pressure, desktop_sessions), (core_uefi, core_bios, core_pressure)
 
 
 def run(name):
@@ -740,7 +816,9 @@ if __name__ == '__main__':
     a.add_argument('--only', default='')
     a.add_argument('--jobs', type=int, default=2)
     a.add_argument('--out', type=pathlib.Path)
+    a.add_argument('--memory', type=int, default=3072)
     a = a.parse_args()
+    memory = a.memory
     if not (a.image / 'build.json').exists():
         sys.exit(f'no image in {a.image}; build it first (make live-image)')
     build = json.loads((a.image / 'build.json').read_text())

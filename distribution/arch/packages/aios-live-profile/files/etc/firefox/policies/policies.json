@@ -1,0 +1,8 @@
+{
+  "policies": {
+    "Preferences": {
+      "browser.cache.disk.enable": {"Value": false, "Status": "default"},
+      "browser.tabs.unloadOnLowMemory": {"Value": true, "Status": "default"}
+    }
+  }
+}

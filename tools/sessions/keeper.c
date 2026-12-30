@@ -138,6 +138,14 @@ static void status(text *t) {
     int disk=aios_fms_get_physical(K.part.fms,&p)==AIOS_OK && p.swap_known?(int)p.disk_swaps:-1;
     storage v=storage_of(getenv("XDG_RUNTIME_DIR"),disk);
     text_add(t,"{\"version\":\"%s\",\"storage\":{\"kind\":\"%s\",\"in_memory\":%s,\"volatile\":%s},\"disk_swaps\":%d",AIOS_VERSION_STRING,v.kind,v.memory?"true":"false",storage_volatile(v)?"true":"false",disk);
+    /* What programs write there is their affair; whether a disk gets it is worth knowing. */
+    const char *tmp=getenv("TMPDIR"),*home=getenv("HOME");
+    const struct {const char *name,*path;} places[]={{"temporary",tmp && *tmp?tmp:"/tmp"},{"home",home?home:""}};
+    for(int i=0;i<2;i++) {
+        v=storage_of(places[i].path,disk);
+        text_add(t,",\"%s\":{",places[i].name);text_quote(t,"path",places[i].path,strlen(places[i].path));
+        text_add(t,",\"kind\":\"%s\",\"volatile\":%s}",v.kind,storage_volatile(v)?"true":"false");
+    }
     text_add(t,",\"policy\":{\"usable_bytes\":%llu,\"graphics_bytes\":%llu,\"engines\":%u,\"engine_bytes\":%llu,\"store_bytes\":%llu,\"emergency_bytes\":%llu,\"limit_bytes\":%llu}",
         (unsigned long long)K.policy.usable_bytes,(unsigned long long)K.policy.graphics_bytes,K.policy.engines,(unsigned long long)K.policy.engine_bytes,
         (unsigned long long)K.policy.store_bytes,(unsigned long long)K.policy.emergency_bytes,(unsigned long long)K.policy.limit_bytes);

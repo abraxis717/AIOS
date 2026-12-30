@@ -88,6 +88,8 @@ static int status(void) {
     printf("Browser engines            %s\n",!str(j,"engine.program")[0]?"none can be started here":yes(j,"engine.contained")?"contained by a control group":"not contained");
     printf("At once, at most           %.0f, each",num(j,"policy.engines"));printf(" %s\n",size(num(j,"policy.engine_bytes"),a));
     printf("State is kept in           %s: %s\n",str(j,"storage.kind"),yes(j,"storage.volatile")?"memory only, gone at the end":yes(j,"storage.in_memory")?"memory, but it may be swapped to a disk":"not known to be memory");
+    printf("Temporary files            %s: %s\n",str(j,"temporary.kind"),yes(j,"temporary.volatile")?"memory only":"may reach a disk");
+    printf("Home, with browser profile %s: %s\n",str(j,"home.kind"),yes(j,"home.volatile")?"memory only":"may reach a disk");
     if(num(j,"disk_swaps")>0)printf("Swap                       %.0f on a disk: the rule \"no swap on disks\" is not kept\n",num(j,"disk_swaps"));
     puts("Breakers");
     const json *b=aios_json_get(j,"breakers");

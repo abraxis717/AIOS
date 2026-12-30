@@ -32,7 +32,7 @@ package_aios-live-desktop() {
     pkgdesc='The desktop of the AIOS live system, started by itself'
     depends=("aios-live-profile=$pkgver-$pkgrel" "aios-desktop>=$pkgver" pam)
     optdepends=('pcmanfm-qt: files' 'qterminal: terminal')
-    backup=(etc/xdg/pcmanfm-qt/default/settings.conf etc/xdg/qterminal.org/qterminal.ini etc/pam.d/aios-desktop)
-    files etc/xdg/pcmanfm-qt/default/settings.conf etc/xdg/qterminal.org/qterminal.ini etc/pam.d/aios-desktop \
+    backup=(etc/xdg/pcmanfm-qt/default/settings.conf etc/xdg/qterminal.org/qterminal.ini etc/pam.d/aios-desktop etc/firefox/policies/policies.json)
+    files etc/xdg/pcmanfm-qt/default/settings.conf etc/xdg/qterminal.org/qterminal.ini etc/pam.d/aios-desktop etc/firefox/policies/policies.json \
         usr/lib/aios/live-session usr/lib/systemd/system/aios-desktop{,-fallback}@.service
 }
