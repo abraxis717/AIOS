@@ -18,6 +18,12 @@ static void test_relevance(void) {
     CHECK(aios_relevance_after(one,16*h,h)==1 && !aios_relevance_after(one,17*h,h) && !aios_relevance_after(one,UINT64_MAX,h));
     CHECK(aios_relevance_after(one,1,0)==0 && !aios_relevance_after(0,1,h) && aios_relevance_after(one*5,0,h)==one);
     CHECK(aios_relevance_after(one,h/2,h)==46340);              /* 65536/sqrt(2) = 46340.95 */
+    /* 65536*2^(-t/h), rounded down, for hundredths of a half life: hardly off. */
+    static const struct {uint32_t t,r;} exact[]={{1,65083},{5,63303},{13,59888},{25,55108},{33,52136},{66,41476},{75,38967},{99,32995},{150,23170},{333,6517},{800,256},{1210,14}};
+    for(size_t i=0;i<sizeof(exact)/sizeof(exact[0]);i++) {
+        const uint32_t now=aios_relevance_after(one,h/100*exact[i].t,h);
+        CHECK(now<=exact[i].r+4 && now+4>=exact[i].r);
+    }
     /* Never rises, whatever the half life, and the same every time. */
     static const uint64_t lives[]={1,2,3,7,1000,SECOND,h,UINT64_C(86400)*SECOND,UINT64_MAX/3,UINT64_MAX};
     for(size_t i=0;i<sizeof(lives)/sizeof(lives[0]);i++) {
