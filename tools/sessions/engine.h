@@ -33,7 +33,7 @@ typedef struct {
     uint32_t tasks;
     uint64_t memory_bytes;             /* of each */
     uint64_t text_bytes;               /* most of one page */
-    uint64_t start_ns,load_ns;         /* longest time for each */
+    uint64_t admit_ns,start_ns,load_ns; /* longest time for each */
     /* Asked while waiting: 1 to give up, because memory is wanted for something else. */
     int (*hurry)(void *);void *user;
 } engines_config;
@@ -43,6 +43,9 @@ void engines_destroy(engines *);
 /* A free place, admitted, started and ready. AIOS_REFUSED: no memory now, or all are in use. why
  * (128 bytes) says more. */
 int engine_start(engines *,uint32_t *at,char *why);
+/* Whoever was refused memory may ask again after this, until it answers 0 and has said why.
+ * *until is 0 at first. */
+int engine_patient(engines *,uint64_t *until,char *why);
 /* Loads address, or with NULL looks again at what is there. The facts and the text are the
  * page's afterwards; *text is allocated, and the caller's. */
 int engine_load(engines *,uint32_t at,const char *address,page_facts *,char **text,uint32_t *bytes,char *why);

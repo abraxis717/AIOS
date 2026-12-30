@@ -25,7 +25,7 @@ void web_rig_open(web_rig *r,const web_rig_config *q) {
     MUST(aios_instance_open_setup(&s,&r->instance)==AIOS_OK && aios_instance_get(r->instance,&r->part)==AIOS_OK);
     MUST(aios_sessions_create(&r->host,&s.sessions,&contract,NULL,r->part.fms,&r->graph)==AIOS_OK);
     MUST(engines_create(&(engines_config){.part=&r->part,.program=q->program,.arguments=arguments,.environment=q->environment?q->environment:plain,.group=q->group,
-        .count=q->count,.tasks=64,.memory_bytes=q->engine_bytes,.text_bytes=p.text_bytes,.start_ns=UINT64_C(20000000000),.load_ns=q->load_ns,.hurry=hurry,.user=r},&r->engines)==AIOS_OK);
+        .count=q->count,.tasks=64,.memory_bytes=q->engine_bytes,.text_bytes=p.text_bytes,.admit_ns=UINT64_C(3000000000),.start_ns=UINT64_C(20000000000),.load_ns=q->load_ns,.hurry=hurry,.user=r},&r->engines)==AIOS_OK);
     MUST((r->web=web_make(&(web_config){.ledger=r->part.ledger,.platform=&r->host,.engines=r->engines,.pages=q->pages,.text_bytes=p.text_bytes}))!=NULL);
     web_use(r->web,r->graph);
 }

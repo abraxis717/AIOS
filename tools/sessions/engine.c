@@ -87,6 +87,15 @@ static int patient(engines *g,uint64_t until,char *why) {
     if(now_ns()>=until){(void)snprintf(why,128,"it took too long");return 0;}
     return 1;
 }
+/* Between two attempts to get memory. The kernel tells of stalls for some seconds after a large
+   program was started or built, however much is free; then nothing is admitted for so long. */
+int engine_patient(engines *g,uint64_t *until,char *why) {
+    if(!*until)*until=now_ns()+g->c.admit_ns;
+    if(!patient(g,UINT64_MAX,why))return 0;
+    if(now_ns()>=*until){(void)snprintf(why,128,"no room in memory for a page now");return 0;}
+    (void)aios_processes_wait(g->processes,SECOND/20);
+    return 1;
+}
 int engine_start(engines *g,uint32_t *at,char *why) {
     uint32_t i=0;
     while(i<g->c.count && g->at[i].used)i++;
@@ -99,12 +108,9 @@ int engine_start(engines *g,uint32_t *at,char *why) {
     g->at[i].used=1;
     /* A moment may help: just after the start nothing has been measured yet, and what has just
        ended may not have been counted. */
-    const uint64_t enough=now_ns()+3*SECOND;
-    while((rc=aios_workload_admit(g->table,g->at[i].w))==AIOS_REFUSED && now_ns()<enough) {
-        if(!patient(g,enough,why)){engine_stop(g,i);return AIOS_REFUSED;}
-        (void)aios_processes_wait(g->processes,SECOND/20);
-    }
-    if(rc!=AIOS_OK){(void)snprintf(why,128,"no room in memory for a browser engine now");engine_stop(g,i);return AIOS_REFUSED;}
+    uint64_t enough=0;
+    while((rc=aios_workload_admit(g->table,g->at[i].w))==AIOS_REFUSED && engine_patient(g,&enough,why));
+    if(rc!=AIOS_OK){if(rc!=AIOS_REFUSED)(void)snprintf(why,128,"the browser engine is not admitted (%d)",rc);engine_stop(g,i);return AIOS_REFUSED;}
     aios_launch l;memset(&l,0,sizeof(l));
     l.program=g->c.program;l.arguments=g->c.arguments;l.environment=g->c.environment;l.links=1;l.link[0].input=3;l.link[0].output=4;
     l.descriptors=1024;                                         /* file_bytes 0: it can write no file at all */

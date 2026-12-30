@@ -1,10 +1,8 @@
-#define _POSIX_C_SOURCE 200809L
 #include "web.h"
 #include "text.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #define PIECE 32768u
 typedef struct {
     int kind,used;
@@ -54,20 +52,32 @@ static void forget_text(web *w,page *p) {
     free(p->text);p->text=NULL;p->bytes=0;
     (void)aios_ledger_release(w->c.ledger,&p->held);
 }
-static int keep_text(web *w,page *p,char *text,uint32_t bytes) {
+static int reserve(web *w,uint64_t bytes,aios_reservation *r) {
+    int rc;uint64_t now;
+    /* Stale: another thread has shown the ledger a later time since. That is no refusal. */
+    do {
+        rc=w->c.platform->monotonic_ns(w->c.platform->context,&now);
+        if(rc==AIOS_OK)rc=aios_ledger_reserve(w->c.ledger,AIOS_MEMORY_RUNTIME_METADATA,NULL,bytes,now,r);
+    } while(rc==AIOS_STALE);
+    return rc;
+}
+/* Room for as much text as there may be, before anything is asked for: what has been loaded is
+   not thrown away for want of it. */
+static int room_for_text(web *w,aios_reservation *r) {
+    uint64_t until=0;int rc;
+    while((rc=reserve(w,w->c.text_bytes+1,r))==AIOS_REFUSED && engine_patient(w->c.engines,&until,w->why));
+    if(rc!=AIOS_OK && rc!=AIOS_REFUSED)(void)snprintf(w->why,sizeof(w->why),"no room in memory for its text (%d)",rc);
+    return rc;
+}
+/* most: what room_for_text gave, or NULL. */
+static int keep_text(web *w,page *p,char *text,uint32_t bytes,aios_reservation *most) {
     aios_reservation r;
-    uint64_t now,until=0;int rc;
-    for(;;) {
-        rc=w->c.platform->monotonic_ns(w->c.platform->context,&now);if(rc!=AIOS_OK)return rc;
-        if(!until)until=now+UINT64_C(2000000000);
-        rc=aios_ledger_reserve(w->c.ledger,AIOS_MEMORY_RUNTIME_METADATA,NULL,(uint64_t)bytes+1,now,&r);
-        /* Stale: another thread has shown the ledger a later time since. That is no refusal.
-           And a refusal may be over with the next measurement. */
-        if((rc!=AIOS_STALE && rc!=AIOS_REFUSED) || now>=until)break;
-        if(rc==AIOS_REFUSED)(void)nanosleep(&(struct timespec){0,20000000},NULL);
-    }
-    if(rc!=AIOS_OK)return rc;
-    rc=aios_ledger_commit(w->c.ledger,&r);if(rc!=AIOS_OK)return rc;
+    /* Usually less is enough. If not even that is given now, it stays with what it has. */
+    int rc=reserve(w,(uint64_t)bytes+1,&r);
+    if(rc!=AIOS_OK && !most)return rc;
+    if(rc!=AIOS_OK)r=*most;else if(most)(void)aios_ledger_rollback(w->c.ledger,most);
+    rc=aios_ledger_commit(w->c.ledger,&r);
+    if(rc!=AIOS_OK){(void)aios_ledger_rollback(w->c.ledger,&r);return rc;}
     forget_text(w,p);
     p->text=text;p->bytes=bytes;p->held=r;
     return AIOS_OK;
@@ -108,8 +118,13 @@ static int load(web *w,page *p,aios_session s,const char *address) {
         int rc=engine_start(w->c.engines,&at,w->why);if(rc!=AIOS_OK)return rc;
         p->engine=at+1;fresh=1;show_process(w,p,s);
     }
-    int rc=engine_load(w->c.engines,p->engine-1,address,&f,&text,&bytes,w->why);
-    if(rc==AIOS_OK && (rc=keep_text(w,p,text,bytes))!=AIOS_OK){free(text);(void)snprintf(w->why,sizeof(w->why),"no room in memory for its text now (%d)",rc);}
+    aios_reservation most;
+    int rc=room_for_text(w,&most);
+    if(rc==AIOS_OK) {
+        rc=engine_load(w->c.engines,p->engine-1,address,&f,&text,&bytes,w->why);
+        if(rc!=AIOS_OK)(void)aios_ledger_rollback(w->c.ledger,&most);
+        else if((rc=keep_text(w,p,text,bytes,&most))!=AIOS_OK)free(text);
+    }
     /* What it shows now is not known, or is half of another page: the text that is here stays, and
        it goes. Only one that has nothing new to say about the same page is as good as before. */
     if(rc!=AIOS_OK){if(fresh || address || rc!=AIOS_REFUSED)end_engine(w,p);return rc;}
@@ -153,7 +168,7 @@ int web_restore(web *w,aios_session s,void *user,const void *state,uint64_t byte
     if(v.state==AIOS_RESIDENCY_RECONSTRUCTIBLE)return page_read(state,(uint32_t)bytes,&f)?load(w,p,s,f.url):AIOS_INTERNAL;
     char *text=malloc((size_t)bytes+1);if(!text)return AIOS_NOMEM;
     memcpy(text,state,(size_t)bytes);text[bytes]=0;
-    int rc=keep_text(w,p,text,(uint32_t)bytes);
+    int rc=keep_text(w,p,text,(uint32_t)bytes,NULL);
     if(rc!=AIOS_OK){free(text);return rc;}
     if(w->live && web_facts(w->t,s,&f))rc=load(w,p,s,f.url);
     if(rc!=AIOS_OK)forget_text(w,p);
@@ -202,7 +217,8 @@ static int wake(web *w,aios_session s,int live,char *why) {
     if(v.state==AIOS_RESIDENCY_RECONSTRUCTIBLE)live=1;
     if(live)make_room(w,p);
     w->live=live;w->why[0]=0;
-    int rc=aios_session_wake(w->t,s);
+    int rc;uint64_t until=0;
+    while((rc=aios_session_wake(w->t,s))==AIOS_REFUSED && !w->why[0] && w->c.engines && engine_patient(w->c.engines,&until,w->why));
     /* Active, but with the text alone: it was only read. */
     if(rc==AIOS_OK && live && !p->engine){page_facts f;rc=web_facts(w->t,s,&f)?load(w,p,s,f.url):AIOS_INTERNAL;}
     w->live=0;

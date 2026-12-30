@@ -228,7 +228,7 @@ static void *hands(void *unused) {
         if(proxy && snprintf(p,sizeof(p),"OBSCURA_PROXY=%s",proxy)<(int)sizeof(p))environment[n++]=p;
         if(local && !strcmp(local,"1"))environment[n++]="OBSCURA_ALLOW_PRIVATE_NETWORK=1";
         rc=engines_create(&(engines_config){.part=&K.part,.program=K.engine,.arguments=arguments,.environment=environment,.group=K.group,.count=K.policy.engines,
-            .tasks=64,.memory_bytes=K.policy.engine_bytes,.text_bytes=K.policy.text_bytes,.start_ns=20*SECOND,.load_ns=45*SECOND,.hurry=hurry},&K.engines);
+            .tasks=64,.memory_bytes=K.policy.engine_bytes,.text_bytes=K.policy.text_bytes,.admit_ns=15*SECOND,.start_ns=20*SECOND,.load_ns=45*SECOND,.hurry=hurry},&K.engines);
         if(rc!=AIOS_OK)fprintf(stderr,"aios-sessions: no browser engines: this control group cannot contain them (%d)\n",rc);
     }
     K.web=web_make(&(web_config){.ledger=K.part.ledger,.platform=&K.platform,.engines=K.engines,.pages=K.policy.sessions/2,.text_bytes=K.policy.text_bytes});
