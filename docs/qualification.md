@@ -590,8 +590,14 @@ and breakers in the FMS, a graph of sessions, a store of compressed state in mem
 optional browser engine in a process that is bounded by the kernel. All of it was run on virtual machines only, down to a machine of 4 GiB of
 which another program took nearly everything. **No physical computer was involved.**
 
-Two faults were found by that run and not before: users may not enter the directory of the layer below the live system, so
-the keeper could not say that it is in memory; and a page that had just been read could not be reclaimed even in an emergency.
+Faults that only the whole run found, all corrected:
+
+- A program of R10R that supervises processes crashed with the new library: `aios_processes_adapter` fills in a structure of
+  the caller's, and wrote the 16 bytes by which it had grown beyond the room the program had. It writes the first size again;
+  `aios_processes_adapter_sized` gives the rest. No test of the new sources could show this, only the old programs.
+- Users may not enter the directory of the layer below the live system, so the keeper could not say that it is in memory.
+- A page that had just been read could not be reclaimed even in an emergency.
+- In the inspector the names had no room left when the other columns were wide, and typing did not find a program then.
 
 ## Receipts
 
