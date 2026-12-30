@@ -18,6 +18,7 @@
 #define AIOS_WORKLOAD_H
 #include "aios/api.h"
 #include "aios/link.h"
+#include <stddef.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -98,7 +99,8 @@ typedef struct {
     uint64_t ceiling_bytes;
     uint64_t current_bytes,peak_bytes; /* of all its processes, as the system charges them */
     uint64_t cached_bytes;             /* of current_bytes: file pages the system can take back */
-    uint64_t resident_bytes;           /* of its first process alone */
+    uint64_t resident_bytes;           /* of its first process alone; where that is all there is to
+                                          account by, without the pages it shares */
     uint32_t tasks,memory_kills;
 } aios_workload_observation;
 typedef struct {
@@ -108,6 +110,26 @@ typedef struct {
     uint32_t links;
     const void *launch;                /* as given to aios_workload_start */
 } aios_workload_start_info;
+/* More of what the system counts for all its processes together. */
+#define AIOS_USAGE_KNOWS_CPU        1u
+#define AIOS_USAGE_KNOWS_PARTS      2u   /* anonymous_bytes, shared_bytes, file_bytes, kernel_bytes */
+#define AIOS_USAGE_KNOWS_EVENTS     4u
+#define AIOS_USAGE_KNOWS_SWAP       8u
+#define AIOS_USAGE_KNOWS_STALL     16u
+#define AIOS_USAGE_KNOWS_SOFT      32u
+typedef struct {
+    uint32_t known;
+    uint32_t stall_some_x100,stall_full_x100;   /* waiting for memory in the last ten seconds */
+    uint32_t reserved;
+    uint64_t cpu_ns;
+    uint64_t anonymous_bytes,shared_bytes,file_bytes,kernel_bytes;
+    uint64_t swap_bytes;
+    uint64_t soft_limit_bytes;         /* UINT64_MAX: none */
+    uint64_t soft_events,hard_events,oom_events;   /* how often a limit was reached, or not enough */
+    uint32_t busy_milli;               /* processors in use between the last two measurements, in
+                                          thousandths; filled in by the table */
+    uint32_t reserved2;
+} aios_workload_usage;
 /* Streams: the links from 0, the outputs from AIOS_WORKLOAD_OUTPUT. */
 #define AIOS_WORKLOAD_OUTPUT 16u
 typedef struct {
@@ -125,7 +147,14 @@ typedef struct {
     /* AIOS_OK: no process, stream or limit of it is left, and process is no longer valid.
      * AIOS_BUSY: not yet; ask again. */
     int (*clear)(void *context,void *process);
+    /* Added after 0.10.0, both optional; an adapter with the size it had before has neither.
+     * usage is asked with each measurement. soft_limit: beyond so many bytes the system slows
+     * the processes down and takes back what it can, but ends nothing; UINT64_MAX: none. */
+    int (*usage)(void *context,void *process,aios_workload_usage *);
+    int (*soft_limit)(void *context,void *process,uint64_t bytes);
 } aios_workload_adapter;
+/* The size without those two. */
+#define AIOS_WORKLOAD_ADAPTER_FIRST offsetof(aios_workload_adapter,usage)
 
 /* --- the table ------------------------------------------------------------------ */
 typedef struct {
@@ -262,6 +291,11 @@ typedef struct {
     uint64_t measured_ns;              /* 0: never */
 } aios_workload_snapshot;
 int aios_workload_get_snapshot(aios_workloads *,aios_workload,aios_workload_snapshot *);
+/* As of its latest measurement; known 0: never, or the adapter does not tell. */
+int aios_workload_get_usage(aios_workloads *,aios_workload,aios_workload_usage *);
+/* From STARTING to DRAINING. Not below what cannot be taken back, or its processes are slowed
+ * down for nothing. AIOS_REFUSED: the adapter cannot. */
+int aios_workload_set_soft_limit(aios_workloads *,aios_workload,uint64_t bytes);
 /* The registered ones by place. *count: how many there are, which may be more than capacity. */
 int aios_workloads_list(aios_workloads *,aios_workload *,uint32_t capacity,uint32_t *count);
 typedef struct {

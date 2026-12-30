@@ -68,6 +68,10 @@ memory of others, devices, and the use from Rust and Python.
 | `link.h` | Frames over a pair of streams | `aios_link_` create, send, receive, service, close, get_status, destroy |
 | `workload.h` | Programs in processes of their own, whose memory and requests AIOS accounts for; what an adapter implements | `aios_workloads_` defaults, create, list, step, get_stats, destroy; `aios_workload_` register, admit, start, declare_ready, send, receive, step, drain, terminate, freeze, retire, get_snapshot, output |
 | `process.h` | The adapter for that on Linux (libaios) | `aios_processes_` create, adapter, wait, descriptor, get_stats, destroy |
+| `physical.h` | Figures of physical memory, each with its source and uncertainty | `aios_physical_` init, set, get, derive, check, name; `aios_figure_source_name` |
+| `breaker.h` | When the FMS says no for lack of memory, and room for one operation | `aios_breakers_` defaults, init, observe; `aios_breaker_` refuses, name, state_name; `aios_fms_` set_breakers, get_breakers, report_physical, get_physical, claim |
+| `session.h` | Applications, windows, documents and pages: what is resident, relevant, protected | `aios_sessions_` defaults, create, list, rank, reclaim, age, get_stats, destroy; `aios_session_` add, retire, find, relate, unrelate, neighbours, reach, set_flags, set_process, is_process, by_process, set_memory, set_user, rename, describe, descriptor, touched, focus, shrink, wake, get; names |
+| `codec.h` | Compression for that | `aios_codec_builtin` |
 | `version.h` | The loaded library (libaios) | `aios_version`, `aios_abi_version` |
 | Adapters | POSIX | `aios_posix_platform`, `aios_posix_threads`, `aios_posix_lock_briefly`, `aios_posix_memory` |
 
@@ -82,7 +86,7 @@ use once there is an arena, instead of those of the registry.
 signature, so sources and objects written for S2 keep working. Checked by compiling
 13 suites and the example of S2 against the S2 headers and linking them with the
 S6 libraries: all pass but `ledger`, which expects memory class 4 not to exist; it
-is now `AIOS_MEMORY_COMMUNICATION`, and class 5 is `AIOS_MEMORY_DEVICE` since 0.10. Status
+is now `AIOS_MEMORY_COMMUNICATION`, class 5 is `AIOS_MEMORY_DEVICE` since 0.10, and class 6 `AIOS_MEMORY_COMPRESSED`, so `AIOS_MEMORY_CLASS_COUNT` is 7. Status
 values, reasons, classes and task results may be added in later versions; a program treats one
 that it does not know as a failure. A change to an existing layout or meaning would
 raise `AIOS_ABI_VERSION`.
@@ -96,7 +100,7 @@ when it starts, and every other program runs with either. `AIOS_1.2` does the sa
 24 calls added in 0.9: `aios_context_set_state` and `get_state`, `aios_async_end_context` and `set_spin`,
 `aios_control_listen` and `unlisten`, `aios_instance_open_shared`, and all of `service.h` and `client.h`.
 `AIOS_1.3` has what 0.10 added: `device.h`, `simulated.h`, `topology.h`, the `aios_setup` calls, the `aios_backend` calls, `aios_instance_devices` and `load_backend`, `aios_pool_finish` and
-`aios_pool_get_external_stats`. `AIOS_1.4` has the 32 calls of `link.h`, `workload.h` and `process.h`. They were added after 0.10.0 and without a new number: until the next release `aios_version` does not tell the two apart. The same holds for `AIOS_1.5`, the 16 calls of `inventory.h`. Programs that embed the sources can still take the separate static libraries
+`aios_pool_get_external_stats`. `AIOS_1.4` has the 32 calls of `link.h`, `workload.h` and `process.h`. They were added after 0.10.0 and without a new number: until the next release `aios_version` does not tell the two apart. The same holds for `AIOS_1.5`, the 16 calls of `inventory.h`, and for `AIOS_1.6`: `physical.h`, `breaker.h`, `codec.h`, `session.h`, `aios_host_physical` and `aios_host_process_` started and memory, `aios_workload_get_usage` and `set_soft_limit`. Two structures that carry their size have grown at the end with it, `aios_workload_adapter` and `aios_setup`; both are still accepted in the size they had (`AIOS_WORKLOAD_ADAPTER_FIRST`, `AIOS_SETUP_FIRST`). Programs that embed the sources can still take the separate static libraries
 `aios_core`, `aios_posix` and `aios_host`, and `-DAIOS_PACKAGE=OFF` leaves the
 combined ones out. [arch-packages.md](arch-packages.md) covers installation,
 [runtime-configuration.md](runtime-configuration.md) profiles and diagnostics.

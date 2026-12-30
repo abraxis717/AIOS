@@ -62,6 +62,7 @@ disks of the computer alone. It has run in QEMU only, not on physical hardware.
 | [docs/device-adapters.md](docs/device-adapters.md), [docs/cuda.md](docs/cuda.md), [docs/vulkan.md](docs/vulkan.md), [docs/metal.md](docs/metal.md) | adapters: write one, and the three that exist |
 | [docs/device-qualification.md](docs/device-qualification.md), [docs/physical-devices.md](docs/physical-devices.md) | what has been shown about devices and what not; testing yours |
 | [docs/managed-workloads.md](docs/managed-workloads.md), [docs/workload-accounting.md](docs/workload-accounting.md), [docs/workload-links.md](docs/workload-links.md) | programs in processes of their own: life, memory, frames |
+| [docs/memory-authority.md](docs/memory-authority.md), [docs/sessions.md](docs/sessions.md) | physical memory and its breakers; sessions, relevance, compression |
 | [docs/elpis-compatibility.md](docs/elpis-compatibility.md) | what the published Elpis host asks of a supervisor, and what of it has been shown |
 | [docs/profiles.md](docs/profiles.md), [docs/runtime-configuration.md](docs/runtime-configuration.md) | which settings for what; profiles, `aiosctl`, limits by the kernel |
 | [docs/desktop.md](docs/desktop.md) | the desktop: settings, logo, recovery |
@@ -83,6 +84,8 @@ disks of the computer alone. It has run in QEMU only, not on physical hardware.
 | Exchange | `aios/exchange.h` | Channels and versioned publications ([more](docs/communication.md)) |
 | Devices | `aios/device.h`, `aios/backend.h` | Memory domains, queues, operations, fences and entitlements of accelerators ([more](docs/devices.md)) |
 | Managed workloads | `aios/workload.h`, `aios/link.h`, `aios/process.h` | Programs in processes of their own: admission, memory, frames, their end ([more](docs/managed-workloads.md)); processes: Linux |
+| Memory authority | `aios/physical.h`, `aios/breaker.h` | Who occupies physical memory, counted once; breakers in the FMS; room for the peak of an operation ([more](docs/memory-authority.md)) |
+| Sessions | `aios/session.h`, `aios/codec.h` | Which applications, windows and pages there are, what is resident, and how it becomes smaller and comes back ([more](docs/sessions.md)) |
 | Topology | `aios/topology.h` | Processors, nodes, classes; optional placement ([more](docs/topology.md)); Linux |
 | Inventory | `aios/inventory.h` | What the machine is made of, connected and addressable; it only describes ([more](docs/inventory.md)); Linux, macOS not yet run |
 | Host collectors | `aios/host.h` | Linux and Darwin measurements ([differences](docs/platforms.md)) |

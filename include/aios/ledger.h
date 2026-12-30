@@ -22,12 +22,13 @@ typedef enum {
     AIOS_MEMORY_LANE_SCRATCH = 2,      /* reusable, owned by an execution lane */
     AIOS_MEMORY_RUNTIME_METADATA = 3,  /* bookkeeping of the runtime itself */
     AIOS_MEMORY_COMMUNICATION = 4,     /* message storage */
-    AIOS_MEMORY_DEVICE = 5             /* system memory used through a device: unified, or pinned */
+    AIOS_MEMORY_DEVICE = 5,            /* system memory used through a device: unified, or pinned */
+    AIOS_MEMORY_COMPRESSED = 6         /* session state kept compressed, and room to work on it */
 } aios_memory_class;
 /* Width of the arrays in aios_ledger_usage, fixed by the ABI. Classes added
  * later are reported by aios_ledger_get_class only. */
 #define AIOS_MEMORY_CLASSES 4
-#define AIOS_MEMORY_CLASS_COUNT 6
+#define AIOS_MEMORY_CLASS_COUNT 7
 #define AIOS_MEMORY_ALL 255            /* every class together */
 
 /* Opaque. Pass it back unaltered. */

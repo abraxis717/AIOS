@@ -214,9 +214,14 @@ of what is over there is one cause until it is retired.
 
 ## Limits of this design
 
-- A request costs a lane *and* the processor time of the process counts as other people's in the
-  samples of the host. So the FMS is a little too careful while workloads compute. It cannot be
-  told apart without reading every group for every sample, which AIOS does not do.
+- The processor time of a workload that holds a lane is counted by the lane. The sampler, which
+  sees only the whole host, has it among the load of others, so the FMS takes it off again: as
+  much as the latest measurement of the workloads found, at most what their lanes stand for,
+  and only while that measurement is recent. A workload that computes without a lane is load
+  like any other. (Up to R10R it was counted twice.)
+- Without a control group (`AIOS_CONTAIN_NONE`) only the anonymous memory of the first process
+  is drawn on its reservation. Pages of files belong to all that map them and are still
+  available; counted at each process they would be there many times.
 - The table is scanned: a step is proportional to the number of workloads. The usual capacity
   is 8, the most 1024.
 - Numbers of memory are as old as the interval between two measurements (100 ms unless set).

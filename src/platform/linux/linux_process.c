@@ -393,9 +393,12 @@ static void measure(process *p,aios_workload_observation *o) {
     char text[TEXT];uint64_t n;
     if(p->child) {
         o->pid=p->pid;o->known|=AIOS_WORKLOAD_KNOWS_PID;
-        char path[48];unsigned long long pages;
+        char path[48];unsigned long long pages,shared;
         snprintf(path,sizeof(path),"/proc/%ld",(long)p->pid);
-        if(aios_linux_read(path,"statm",text,sizeof(text))==0 && sscanf(text,"%*u %llu",&pages)==1) {
+        if(aios_linux_read(path,"statm",text,sizeof(text))==0 && sscanf(text,"%*u %llu %llu",&pages,&shared)==2) {
+            /* Without a group: pages of files, such as those of the C library, belong to all that use
+               them, and are still available. Counted at each process they would be there many times. */
+            if(p->leaf<0)pages=pages>shared?pages-shared:0;
             o->resident_bytes=(uint64_t)pages*(uint64_t)sysconf(_SC_PAGESIZE);o->known|=AIOS_WORKLOAD_KNOWS_RESIDENT;
         }
     }
@@ -423,6 +426,43 @@ static int observe(void *context,void *what,int measured,aios_workload_observati
     if(o->state==AIOS_PROCESS_OVER){o->end=p->end;o->code=p->code;}
     if(measured || o->state==AIOS_PROCESS_OVER)measure(p,o);
     return AIOS_OK;
+}
+/* What the group has used. Without one, of the first process alone. */
+static int usage(void *context,void *what,aios_workload_usage *u) {
+    (void)context;const process *p=what;char text[TEXT];uint64_t n;int unlimited;
+    if(p->leaf<0) {
+        clockid_t c;struct timespec t;
+        if(p->child && clock_getcpuclockid(p->pid,&c)==0 && clock_gettime(c,&t)==0) {
+            u->cpu_ns=(uint64_t)t.tv_sec*UINT64_C(1000000000)+(uint64_t)t.tv_nsec;u->known|=AIOS_USAGE_KNOWS_CPU;
+        }
+        return AIOS_OK;
+    }
+    if(group_read(p->leaf,"cpu.stat",text,sizeof(text))==0 && aios_linux_parse_key(text,"usage_usec",&n)==0) {
+        u->cpu_ns=n>UINT64_MAX/1000?UINT64_MAX:n*1000;u->known|=AIOS_USAGE_KNOWS_CPU;
+    }
+    if(group_read(p->leaf,"memory.stat",text,sizeof(text))==0 && aios_linux_parse_key(text,"anon",&u->anonymous_bytes)==0 &&
+       aios_linux_parse_key(text,"shmem",&u->shared_bytes)==0 && aios_linux_parse_key(text,"file",&u->file_bytes)==0) {
+        /* "file" has the shared pages in it. */
+        u->file_bytes=u->file_bytes>u->shared_bytes?u->file_bytes-u->shared_bytes:0;
+        if(aios_linux_parse_key(text,"kernel",&n)==0)u->kernel_bytes=n;
+        u->known|=AIOS_USAGE_KNOWS_PARTS;
+    }
+    if(group_read(p->leaf,"memory.events",text,sizeof(text))==0 && aios_linux_parse_key(text,"high",&u->soft_events)==0 &&
+       aios_linux_parse_key(text,"max",&u->hard_events)==0 && aios_linux_parse_key(text,"oom",&u->oom_events)==0)
+        u->known|=AIOS_USAGE_KNOWS_EVENTS;
+    if(group_number(p->leaf,"memory.swap.current",&n)==0){u->swap_bytes=n;u->known|=AIOS_USAGE_KNOWS_SWAP;}
+    if(group_read(p->leaf,"memory.pressure",text,sizeof(text))==0 && aios_linux_parse_psi(text,&u->stall_some_x100,&u->stall_full_x100)==0)
+        u->known|=AIOS_USAGE_KNOWS_STALL;
+    if(group_read(p->leaf,"memory.high",text,sizeof(text))==0 && aios_linux_parse_limit(text,&n,&unlimited)==0) {
+        u->soft_limit_bytes=unlimited?UINT64_MAX:n;u->known|=AIOS_USAGE_KNOWS_SOFT;
+    }
+    return AIOS_OK;
+}
+static int soft_limit(void *context,void *what,uint64_t bytes) {
+    (void)context;const process *p=what;
+    if(p->leaf<0)return AIOS_REFUSED;
+    if(bytes==UINT64_MAX)return group_write(p->leaf,"memory.high","max")==0?AIOS_OK:AIOS_INTERNAL;
+    return limit(p->leaf,"memory.high",bytes,(uint64_t)sysconf(_SC_PAGESIZE)-1)==0?AIOS_OK:AIOS_INTERNAL;
 }
 static void kill_all(const process *p) {
     if(p->leaf>=0)(void)group_write(p->leaf,"cgroup.kill","1");
@@ -533,7 +573,7 @@ int aios_processes_create(const aios_processes_config *c,aios_processes **out) {
 }
 int aios_processes_adapter(aios_processes *a,aios_workload_adapter *out) {
     if(!a || !out)return AIOS_INVALID;
-    *out=(aios_workload_adapter){sizeof(*out),a,start,observe,ask,stream_read,stream_write,clear};
+    *out=(aios_workload_adapter){sizeof(*out),a,start,observe,ask,stream_read,stream_write,clear,usage,soft_limit};
     return AIOS_OK;
 }
 int aios_processes_wait(aios_processes *a,uint64_t timeout) {

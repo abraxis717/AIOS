@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
+#include "aios/breaker.h"
 #include "aios/diagnostics.h"
+#include "aios/session.h"
 #include "aios/version.h"
 #include "../core/internal.h"
 #include "parts.h"
@@ -123,9 +125,14 @@ static int devices(text *out,aios_authority *authority,uint64_t clock_ns,size_t 
     return rc;
 }
 
+#define ONE_SESSION 460
+static int all_off(const aios_breaker_status *b) {
+    for(int i=0;i<AIOS_BREAKER_COUNT;i++)if(b[i].state!=AIOS_BREAKER_OFF)return 0;
+    return 1;
+}
 /* Numbers that the system could not give are null, never zero. */
 #define KNOWN(bit,name,value) do{if(q.known&(bit))U(name,value);else add(&t,"%s\"%s\":null",sep,name),sep=",";}while(0)
-static int workloads(text *out,aios_workloads *w) {
+static int workloads(text *out,aios_workloads *w,size_t rest) {
     static const char *const states[]={"none","registered","admitted","starting","running","draining","stopping","clearing","ended","failed"};
     static const char *const causes[]={"none","completed","stopped","terminated","exit code","signal","memory","not started","not ready","overdue","unknown"};
     static const char *const charges[]={"none","held","pending","returned"};
@@ -142,7 +149,7 @@ static int workloads(text *out,aios_workloads *w) {
     U("starts",s.starts);U("ended",s.ended);U("failed",s.failed);U("refused",s.refusals);
     U("requests",s.requests);U("answers",s.answers);U("abandoned",s.abandoned);U("not_dispatched",s.dispatch_refusals);
     add(&t,",\"list\":[");
-    for(uint32_t i=0,shown=0;i<n && i<SHOWN && t.left>ONE_WORKLOAD+REST;i++) {
+    for(uint32_t i=0,shown=0;i<n && i<SHOWN && t.left>ONE_WORKLOAD+REST+rest;i++) {
         aios_workload_snapshot q;
         if(aios_workload_get_snapshot(w,id[i],&q)!=AIOS_OK)continue;       /* retired since */
         add(&t,"%s{\"name\":\"%s\"",shown++?",":"",q.name);sep=",";
@@ -176,6 +183,86 @@ static int workloads(text *out,aios_workloads *w) {
     CLOSE();
     *out=t;
     return AIOS_OK;
+}
+
+/* The accounts of physical memory, only what is known, and the breakers. */
+static int memory(text *out,aios_fms *f) {
+    text t=*out;const char *sep=",";
+    aios_physical p;aios_breaker_status b[AIOS_BREAKER_COUNT];
+    int rc=f?aios_fms_get_physical(f,&p):AIOS_REFUSED;
+    if(rc==AIOS_OK) {
+        OPEN("physical");
+        for(uint32_t i=0;i<AIOS_PHYSICAL_FIGURES;i++) {
+            const aios_figure *g=&p.at[i];
+            if(!g->source)continue;
+            add(&t,"%s\"%s\":{\"bytes\":%llu,",sep,aios_physical_name(i),(unsigned long long)g->bytes);sep=",";
+            if(g->uncertainty)add(&t,"\"uncertainty\":%llu,",(unsigned long long)g->uncertainty);
+            add(&t,"\"source\":\"%s\"}",aios_figure_source_name(g->source));
+        }
+        if(p.swap_known){U("disk_swaps",p.disk_swaps);U("ram_swaps",p.ram_swaps);}
+        if(p.stall_known){U("stall_some_x100",p.stall_some_x100);U("stall_full_x100",p.stall_full_x100);}
+        CLOSE();
+    } else if(rc==AIOS_REFUSED)ABSENT("physical");
+    else return rc;
+    if(f && aios_fms_get_breakers(f,b)==AIOS_OK && !all_off(b)) {
+        OPEN("breakers");
+        for(uint32_t i=0;i<AIOS_BREAKER_COUNT;i++) {
+            OPEN(aios_breaker_name(i));
+            add(&t,"\"state\":\"%s\"",aios_breaker_state_name(b[i].state));sep=",";
+            U("value",b[i].value);U("trips",b[i].trips);U("transitions",b[i].transitions);U("refusals",b[i].refusals);
+            CLOSE();
+        }
+        CLOSE();
+    } else ABSENT("breakers");
+    *out=t;
+    return AIOS_OK;
+}
+/* Those most recently added are not always at the end: listed is what fits, in the order of
+   their places, and count has them all. */
+static int sessions(text *out,aios_authority *a) {
+    text t=*out;const char *sep=",";
+    aios_sessions *g=aios_sessions_visit(a);
+    if(!g){ABSENT("sessions");*out=t;return AIOS_OK;}
+    aios_sessions_stats s;
+    int rc=aios_sessions_get_stats(g,&s,sizeof(s));
+    if(rc==AIOS_OK) {
+        OPEN("sessions");
+        U("count",s.registered);U("capacity",s.capacity);U("links",s.links);U("resident",s.resident);U("dormant",s.dormant);
+        OPEN("states");
+        for(uint32_t i=AIOS_RESIDENCY_ACTIVE;i<AIOS_RESIDENCY_RETIRED;i++)U(aios_residency_name(i),s.in_state[i]);
+        CLOSE();
+        U("resident_bytes",s.resident_bytes);U("reclaimable_bytes",s.reclaimable_bytes);U("store_bytes",s.store_bytes);
+        U("store_limit_bytes",s.store_limit_bytes);U("state_bytes",s.state_bytes);U("overhead_bytes",s.overhead_bytes);
+        U("transitions",s.transitions);U("compressions",s.compressions);U("incompressible",s.incompressible);U("restorations",s.restorations);
+        U("restore_failures",s.restore_failures);U("protected",s.refused_protected);U("no_room",s.refused_memory);U("reclaimed_bytes",s.reclaimed_bytes);
+        U("stale",s.stale);U("full",s.capacity_refusals);
+        add(&t,",\"list\":[");
+        aios_session id[SHOWN];uint32_t n=0,cursor=0,shown=0;
+        rc=aios_sessions_list(g,&cursor,id,SHOWN,&n);
+        for(uint32_t i=0;i<n && rc==AIOS_OK && t.left>ONE_SESSION+REST;i++) {
+            aios_session_view v;
+            if(aios_session_get(g,id[i],&v,sizeof(v))!=AIOS_OK)continue;
+            add(&t,"%s{",shown++?",":"");quoted(&t,"name",v.name,sizeof(v.name));sep=",";
+            U("session",v.logical);
+            add(&t,",\"kind\":\"%s\",\"state\":\"%s\"",aios_session_kind_name(v.kind),aios_residency_name(v.state));
+            U("resident_bytes",v.resident_bytes);U("reclaimable_bytes",v.reclaimable_bytes);U("compressed_bytes",v.compressed_bytes);
+            U("relevance_permille",v.relevance*1000/AIOS_RELEVANCE_ONE);U("protection",v.protection);U("capabilities",v.capabilities);
+            U("untouched_ms",(v.now_ns-v.touched_ns)/1000000);
+            add(&t,"}");
+        }
+        add(&t,"]");
+        CLOSE();
+    }
+    aios_sessions_leave(a);
+    *out=t;
+    return rc;
+}
+/* What those three need at most, with one session listed. */
+static size_t room_below(const aios_diagnostics_config *c) {
+    aios_breaker_status b[AIOS_BREAKER_COUNT];size_t n=0;
+    if(c->fms && aios_fms_get_breakers(c->fms,b)==AIOS_OK && !all_off(b))n=4400;
+    if(aios_sessions_visit(c->authority)){aios_sessions_leave(c->authority);n+=1200+ONE_SESSION;}
+    return n;
 }
 
 int aios_diagnostics_snapshot(aios_diagnostics *d,char *buffer,size_t capacity,size_t *length) {
@@ -233,7 +320,7 @@ int aios_diagnostics_snapshot(aios_diagnostics *d,char *buffer,size_t capacity,s
         CLOSE();
     } else ABSENT("requests");
     if(c->ledger) {
-        static const char *const names[]={"shared","private","scratch","metadata","communication","device"};
+        static const char *const names[]={"shared","private","scratch","metadata","communication","device","compressed"};
         aios_ledger_usage u;
         OPEN("accounts");
         for(unsigned i=0;i<=AIOS_MEMORY_CLASS_COUNT;i++) {
@@ -283,9 +370,12 @@ int aios_diagnostics_snapshot(aios_diagnostics *d,char *buffer,size_t capacity,s
         CLOSE();
     } else ABSENT("placement");
     aios_workloads *others=aios_workloads_visit(c->authority);
-    rc=devices(&t,c->authority,now,room_for(others));
-    if(rc==AIOS_OK)rc=workloads(&t,others);
+    const size_t below=room_below(c);
+    rc=devices(&t,c->authority,now,room_for(others)+below);
+    if(rc==AIOS_OK)rc=workloads(&t,others,below);
     if(others)aios_workloads_leave(c->authority);
+    if(rc==AIOS_OK)rc=memory(&t,c->fms);
+    if(rc==AIOS_OK)rc=sessions(&t,c->authority);
     if(rc!=AIOS_OK)return AIOS_INTERNAL;
     aios_control_stats g;
     if(c->control && aios_control_get_stats(c->control,&g)==AIOS_OK) {

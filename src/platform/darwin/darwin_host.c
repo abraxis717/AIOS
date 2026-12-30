@@ -137,3 +137,20 @@ int aios_host_notifier_status(aios_host_notifier *n,uint64_t *notices) {
     return AIOS_INVALID;
 }
 int aios_host_notifier_destroy(aios_host_notifier *n){(void)n;return AIOS_INVALID;}
+
+/* Who occupies memory (aios/physical.h) is not collected here yet; the samples and the FMS do
+   without. A program can report the figures it has itself. */
+int aios_host_physical(const aios_platform *platform,const aios_host_physical_config *c,aios_physical *out) {
+    if(!platform || !out || (c && (c->size!=sizeof(*c) || (c->flags&~AIOS_HOST_PHYSICAL_QUICK))))return AIOS_INVALID;
+    aios_physical_init(out);
+    return AIOS_REFUSED;
+}
+int aios_host_process_started(int64_t pid,uint64_t *started) {
+    if(started)*started=0;
+    return pid<=0 || !started?AIOS_INVALID:AIOS_REFUSED;
+}
+int aios_host_process_memory(int64_t pid,uint64_t *proportional,uint64_t *private_bytes) {
+    if(proportional)*proportional=0;
+    if(private_bytes)*private_bytes=0;
+    return pid<=0 || !proportional || !private_bytes?AIOS_INVALID:AIOS_REFUSED;
+}

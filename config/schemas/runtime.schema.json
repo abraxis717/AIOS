@@ -133,6 +133,26 @@
      "minimum": 0,
      "maximum": 3600000,
      "description": "Time without allocations after which free arena pages go back to the host. 0: only under pressure"
+    },
+    "breakers": {
+     "type": "boolean",
+     "description": "Memory circuit breakers, with limits that follow from the memory of this machine"
+    },
+    "refuse_disk_swap": {
+     "type": "boolean",
+     "description": "No admission while a swap area on a device exists; without it that is only reported. Needs breakers"
+    },
+    "gpu_shared_mib": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 65536,
+     "description": "Usable memory that integrated graphics may take, kept out of the calculation"
+    },
+    "usable_mib": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 16777216,
+     "description": "Act as if the machine had only this much; 0: what it has"
     }
    }
   },
@@ -225,6 +245,73 @@
      "minimum": 0,
      "maximum": 1000,
      "description": "How long at most a worker without work, or an application waiting for completions, looks for some before it sleeps; less if that is in vain. No worker does at zero lanes"
+    }
+   }
+  },
+  "sessions": {
+   "type": "object",
+   "description": "The session residency graph, for programs that keep one",
+   "additionalProperties": false,
+   "properties": {
+    "capacity": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 65536,
+     "description": "Sessions that can be registered"
+    },
+    "links": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 262144,
+     "description": "Links between them"
+    },
+    "descriptors": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 65536,
+     "description": "Sessions that can have a restoration descriptor; at most capacity"
+    },
+    "descriptor_bytes": {
+     "type": "integer",
+     "minimum": 64,
+     "maximum": 65536,
+     "description": "Of the largest"
+    },
+    "store_mib": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 65536,
+     "description": "Compressed state of all sessions together, in memory; 0: none is compressed"
+    },
+    "object_mib": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 2047,
+     "description": "State of one session, before compression"
+    },
+    "saving_permille": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 999,
+     "description": "Compression that saves less is refused"
+    },
+    "half_life_s": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 2592000,
+     "description": "Time after which relevance has halved"
+    },
+    "min_residency_s": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 86400,
+     "description": "After a restoration nothing is taken unasked for this long; longer if one follows another"
+    },
+    "restore_interval_ms": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 3600000,
+     "description": "Shortest time between two restorations of one session"
     }
    }
   }

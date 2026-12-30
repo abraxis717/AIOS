@@ -326,7 +326,7 @@ _SERVE = CFUNCTYPE(c_int, c_void_p, c_void_p, POINTER(_Lane))
 _CONNECTED = CFUNCTYPE(c_int, c_void_p, POINTER(_Peer), _Drone)
 _ENDED = CFUNCTYPE(None, c_void_p, POINTER(_CallInfo), c_uint32)
 _DISCONNECTED = CFUNCTYPE(None, c_void_p, POINTER(_Peer), _Drone)
-_SETUP_BYTES = 232              # aios_setup: its size, whether shared, and what only the library reads
+_SETUP_BYTES = 352              # aios_setup: its size, whether shared, and what only the library reads
 _SIGNATURES = {
     "aios_version": (c_char_p,),
     "aios_abi_version": (c_uint32,),

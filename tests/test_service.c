@@ -323,7 +323,7 @@ static void with_workloads(void) {
     aios_instance *i;aios_instance_parts a;static char b[AIOS_DIAGNOSTICS_MAX];size_t n;
     MUST(aios_instance_open(&p,&i)==AIOS_OK && aios_instance_get(i,&a)==AIOS_OK && aios_instance_wait(i,UINT64_C(10000000000))==AIOS_OK);
     CHECK(aios_diagnostics_snapshot(a.diagnostics,b,sizeof(b),&n)==AIOS_OK && strstr(b,"\"workloads\":null"));
-    const aios_workload_adapter adapter={sizeof(adapter),NULL,fake_start,fake_observe,fake_ask,fake_read,fake_write,fake_clear};
+    const aios_workload_adapter adapter={.size=sizeof(adapter),.start=fake_start,.observe=fake_observe,.ask=fake_ask,.read=fake_read,.write=fake_write,.clear=fake_clear};
     aios_workloads_config c;aios_workloads_defaults(&c);c.capacity=20;c.links=4;c.payload_bytes=64;c.output_bytes=256;
     aios_workloads *t;aios_workload h[20];
     MUST(aios_workloads_create(a.platform,&c,&adapter,a.authority,&t)==AIOS_OK);

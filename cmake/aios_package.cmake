@@ -7,7 +7,7 @@ set(AIOS_ALL_SOURCES ${AIOS_CORE_SOURCES}
   src/platform/posix/platform_posix.c src/platform/posix/threads_posix.c src/platform/posix/memory_posix.c
   src/platform/common/host_math.c src/platform/common/host_source.c src/platform/common/topology.c
   src/platform/common/inventory.c src/platform/common/inventory_gpu.c src/platform/common/inventory_graphics.c src/platform/common/inventory_text.c src/platform/darwin/darwin_graph.c
-  src/platform/linux/linux_parse.c src/platform/linux/linux_host.c src/platform/linux/linux_notify.c src/platform/linux/linux_topology.c src/platform/linux/linux_process.c
+  src/platform/linux/linux_parse.c src/platform/linux/linux_host.c src/platform/linux/linux_notify.c src/platform/linux/linux_topology.c src/platform/linux/linux_process.c src/platform/linux/linux_physical.c
   src/platform/linux/linux_inventory.c src/platform/linux/linux_graphics.c src/platform/linux/linux_drm.c
   src/service/version.c src/service/json.c src/service/profile.c src/service/diagnostics.c src/service/backend_library.c src/service/instance.c
   src/service/service.c src/service/client.c)
@@ -77,6 +77,11 @@ if(BUILD_TESTING)
   target_compile_options(test_service PRIVATE ${AIOS_WARNINGS})
   target_compile_definitions(test_service PRIVATE AIOS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME service COMMAND test_service)
+  add_executable(test_physical tests/test_physical.c)
+  target_include_directories(test_physical PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(test_physical PRIVATE aios_shared Threads::Threads)
+  target_compile_options(test_physical PRIVATE ${AIOS_WARNINGS})
+  add_test(NAME physical COMMAND test_physical)
   add_executable(test_local_service tests/test_local_service.c tests/support/test_rig.c tests/support/test_platform.c)
   target_include_directories(test_local_service PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/src/service)
   target_link_libraries(test_local_service PRIVATE aios_shared Threads::Threads)

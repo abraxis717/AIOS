@@ -34,6 +34,7 @@ typedef struct {
     aios_reservation reservation;uint64_t drawn,reclaimed;
     void *process;
     aios_workload_observation seen;uint64_t measured_ns;
+    aios_workload_usage usage;uint32_t credit;             /* credit: its part of managed_milli */
     uint64_t since_ns,until_ns,again_ns;
     int ready,escalate,asked,killed,frozen,overdue;
     aios_ticket ticket;uint32_t outstanding,answered;      /* held while any request is outstanding */
@@ -51,6 +52,7 @@ struct aios_workloads {
     unsigned char *storage;uint64_t each;  /* buffers; bytes of them for one place */
     aios_reservation overhead;
     aios_workloads_stats stats;
+    uint64_t credit;
 };
 static atomic_uint_fast64_t next_workloads=1;
 
@@ -109,13 +111,13 @@ int aios_workloads_create(const aios_platform *p,const aios_workloads_config *co
     *out=NULL;
     aios_workloads_config c;aios_workloads_defaults(&c);
     if(config)c=*config;
-    if(!aios_valid_platform(p) || !p->monotonic_ns || !a || !adapter || adapter->size!=sizeof(*adapter) ||
+    if(!aios_valid_platform(p) || !p->monotonic_ns || !a || !adapter || (adapter->size!=sizeof(*adapter) && adapter->size!=AIOS_WORKLOAD_ADAPTER_FIRST) ||
        !adapter->start || !adapter->observe || !adapter->ask || !adapter->read || !adapter->write || !adapter->clear ||
        !c.capacity || c.capacity>AIOS_WORKLOADS_MAX || c.links>AIOS_WORKLOAD_LINKS ||
        (c.links && (!c.payload_bytes || c.payload_bytes>AIOS_LINK_FRAME_MAX-AIOS_LINK_PREFIX)) ||
        c.output_bytes<256 || c.output_bytes>65536)return AIOS_INVALID;
     aios_workloads *t=AIOS_CALLOC(1,sizeof(*t));if(!t)return AIOS_NOMEM;
-    t->platform=*p;t->config=c;t->adapter=*adapter;t->authority=a;
+    t->platform=*p;t->config=c;memcpy(&t->adapter,adapter,adapter->size);t->authority=a;
     t->each=(uint64_t)c.links*2*(AIOS_LINK_PREFIX+c.payload_bytes)+(uint64_t)AIOS_WORKLOAD_OUTPUTS*c.output_bytes;
     int attached=0,rc=aios_table_create(&t->table,c.capacity,sizeof(load));
     if(rc!=AIOS_OK)goto fail;
@@ -257,6 +259,27 @@ static void draw(aios_workloads *t,load *e,uint64_t bytes) {
     else if(bytes<e->drawn && aios_ledger_undraw(t->ledger,&e->reservation,e->drawn-bytes)==AIOS_OK)*all-=e->drawn-bytes;
     else return;
     e->drawn=bytes;
+    atomic_store_explicit(&t->authority->managed_bytes,*all,memory_order_relaxed);
+}
+/* Processor time that it uses on the lane it holds is counted by the lane. The FMS takes it off
+   what the sampler took for the load of others; the rest of it stays there. */
+static void lend(aios_workloads *t,load *e) {
+    uint32_t most=atomic_load(&t->authority->lane_milli),now=e->outstanding?e->usage.busy_milli:0;
+    if(now>most)now=most;
+    if(now==e->credit)return;
+    t->credit=t->credit-e->credit+now;e->credit=now;
+    atomic_store_explicit(&t->authority->managed_milli,t->credit,memory_order_relaxed);
+}
+static void used(aios_workloads *t,load *e,const aios_workload_usage *u,uint64_t now) {
+    aios_workload_usage last=e->usage;uint64_t since=e->measured_ns;
+    e->usage=*u;e->usage.busy_milli=0;
+    if((u->known&AIOS_USAGE_KNOWS_CPU) && (last.known&AIOS_USAGE_KNOWS_CPU) && since && now>since && u->cpu_ns>=last.cpu_ns) {
+        uint64_t spent=u->cpu_ns-last.cpu_ns,wall=now-since;
+        uint64_t milli=spent>UINT64_MAX/1000?UINT32_MAX:spent*1000/wall;
+        e->usage.busy_milli=milli<UINT32_MAX?(uint32_t)milli:UINT32_MAX;
+    }
+    lend(t,e);
+    atomic_store_explicit(&t->authority->managed_at,now,memory_order_release);
 }
 /* The lock is held; the workload is marked working, and its process is gone or never was. Each
    part is done once, however often this is repeated. AIOS_BUSY: the application still uses
@@ -312,6 +335,7 @@ static void settled(aios_workloads *t,load *e,lane *k,int answered) {
     if(answered)e->answered=1;
     bump(answered?&t->stats.answers:&t->stats.abandoned);
     if(--e->outstanding)return;
+    lend(t,e);
     (void)aios_authority_retire(t->authority,&e->ticket,e->answered);
     e->ticket=(aios_ticket){0};e->answered=0;
 }
@@ -364,6 +388,7 @@ int aios_workload_send(aios_workloads *t,aios_workload h,uint32_t link,const voi
     k->state=answer_ns?ASKED:TELLING;k->given_up=0;
     k->answer_by=later(now,answer_ns?answer_ns:SECOND);k->goal=k->link.status.sent+1;
     k->used=1;e->users++;e->outstanding++;
+    lend(t,e);
     bump(&t->stats.requests);
     int u=unlock(t,AIOS_OK);
     if(u!=AIOS_OK){release(t,e,k,UINT64_MAX);return u;}     /* still the owner of the lock */
@@ -512,6 +537,20 @@ int aios_workload_freeze(aios_workloads *t,aios_workload h,int frozen) {
     e->working=0;
     if(asked==AIOS_OK)e->frozen=frozen!=0;
     return unlock(t,asked);
+}
+
+int aios_workload_set_soft_limit(aios_workloads *t,aios_workload h,uint64_t bytes) {
+    if(!bytes)return AIOS_INVALID;
+    load *e;int rc=find(t,h,&e);if(rc!=AIOS_OK)return rc;
+    if(!IN(e,AT_WORK))return illegal(t);
+    if(!t->adapter.soft_limit)return unlock(t,AIOS_REFUSED);
+    if(e->working)return unlock(t,AIOS_BUSY);
+    e->working=1;
+    rc=unlock(t,AIOS_OK);if(rc!=AIOS_OK)return rc;
+    int set=t->adapter.soft_limit(t->adapter.context,e->process,bytes);
+    rc=lock(t);if(rc!=AIOS_OK)return rc;
+    e->working=0;
+    return unlock(t,set);
 }
 
 /* --- one round ------------------------------------------------------------------------ */
@@ -672,7 +711,12 @@ static int turn(aios_workloads *t,load *e,uint64_t *next) {
         int due=!e->measured_ns || now-e->measured_ns>=t->config.measure_ns;
         rc=away(t);if(rc!=AIOS_OK)return rc;
         int seen=t->adapter.observe(t->adapter.context,e->process,due,&o);
+        aios_workload_usage u;memset(&u,0,sizeof(u));
+        int counted=seen==AIOS_OK && due && o.state!=AIOS_PROCESS_OVER && t->adapter.usage &&
+            t->adapter.usage(t->adapter.context,e->process,&u)==AIOS_OK;
         rc=back(t);if(rc!=AIOS_OK)return rc;
+        if(counted)used(t,e,&u,now);           /* before the time of the last measurement is changed */
+        else if(due){e->usage.busy_milli=0;lend(t,e);}
         if(seen==AIOS_OK)note(t,e,&o,due,now);
         else bump(&t->stats.adapter_errors);
         rc=serve_outputs(t,e,e->seen.state==AIOS_PROCESS_OVER?LAST_ROUNDS:ROUNDS);if(rc!=AIOS_OK)return rc;
@@ -758,6 +802,13 @@ int aios_workload_get_snapshot(aios_workloads *t,aios_workload h,aios_workload_s
         s->dropped_bytes[i]=e->out[i].dropped;s->dropped_lines[i]=e->out[i].dropped_lines;
     }
     s->now_ns=clock_of(t);s->since_ns=e->since_ns;s->measured_ns=e->measured_ns;
+    return unlock(t,AIOS_OK);
+}
+int aios_workload_get_usage(aios_workloads *t,aios_workload h,aios_workload_usage *out) {
+    if(out)memset(out,0,sizeof(*out));
+    if(!out)return AIOS_INVALID;
+    load *e;int rc=find(t,h,&e);if(rc!=AIOS_OK)return rc;
+    *out=e->usage;
     return unlock(t,AIOS_OK);
 }
 int aios_workloads_list(aios_workloads *t,aios_workload *out,uint32_t capacity,uint32_t *count) {

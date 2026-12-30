@@ -231,6 +231,20 @@ static int move(aios_ledger *l,const aios_reservation *r,uint64_t bytes,int draw
 int aios_ledger_draw(aios_ledger *l,const aios_reservation *r,uint64_t bytes){return move(l,r,bytes,1);}
 int aios_ledger_undraw(aios_ledger *l,const aios_reservation *r,uint64_t bytes){return move(l,r,bytes,0);}
 
+/* A committed block has become smaller. */
+int aios_ledger_shrink(aios_ledger *l,aios_reservation *r,uint64_t bytes) {
+    int rc=lock(l);if(rc!=AIOS_OK)return rc;
+    slot *s=NULL;
+    rc=resolve(l,r,&s);
+    if(rc==AIOS_OK && (s->state!=COMMITTED || !bytes || bytes>s->bytes))rc=AIOS_INVALID;
+    if(rc!=AIOS_OK)bump(&l->usage.invalid_transitions);
+    else {
+        unfresh(l,s,s->bytes-bytes);sub_committed(l,s->cls,s->bytes-bytes);
+        s->bytes=r->bytes=bytes;
+    }
+    return unlock(l,rc);
+}
+
 int aios_ledger_get_class(aios_ledger *l,unsigned cls,aios_ledger_class *out) {
     if(out)memset(out,0,sizeof(*out));
     if(!l || !out || (cls>=AIOS_MEMORY_CLASS_COUNT && cls!=AIOS_MEMORY_ALL))return AIOS_INVALID;

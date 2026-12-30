@@ -55,7 +55,7 @@ Status in `docs/qualification.md`.
 | Never | a second ledger or scheduler for processes; a function of a library between copy and `execve`; a zero for what was not measured; anything that approves in `src/integration/elpis` |
 
 Open: containment has run in virtual machines only, and CI skips it; only Linux has an adapter; the new calls carry the version
-0.10.0 until somebody makes a release; a workload that computes counts twice for the FMS, as a lane and as load of the host.
+0.10.0 until somebody makes a release.
 Next: `process_contained` on a computer with systemd, then the first live run of
 [elpis-compatibility.md](elpis-compatibility.md#before-a-first-live-run), if both owners want it.
 
