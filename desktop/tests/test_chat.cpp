@@ -94,6 +94,9 @@ static QJsonObject with(const QJsonObject &service) { return aios::overlay(aios:
 int main(int argc, char **argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QTemporaryDir t;
+    // makepkg sets it for compilers. fontconfig takes it for the age of its cache too, and
+    // then writes one of its own into HOME, where the chat must leave nothing.
+    qunsetenv("SOURCE_DATE_EPOCH");
     for (const char *v : {"HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_DIRS"}) { qputenv(v, (t.path() + "/" + v).toUtf8()); QDir().mkpath(t.path() + "/" + v); }
     qputenv("AIOS_DATA_DIR", "/nonexistent"); qunsetenv("AIOS_FACTORY");
     QApplication app(argc, argv);
