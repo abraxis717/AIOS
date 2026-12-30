@@ -41,6 +41,16 @@ static void test_configuration(void) {
     CHECK(open_descriptors()==before);
     CHECK(aios_processes_destroy(NULL)==AIOS_INVALID && aios_processes_wait(NULL,0)==AIOS_INVALID && aios_processes_descriptor(NULL)==-1);
 }
+/* A program made before the adapter grew has room for the first size and no more. */
+static void test_adapter(void) {
+    aios_processes *p;CHECK(aios_processes_create(&(aios_processes_config){.capacity=1,.containment=AIOS_CONTAIN_NONE,.flags=geteuid()==0?AIOS_PROCESSES_AS_ROOT:0},&p)==AIOS_OK);
+    aios_workload_adapter a;unsigned char *b=(unsigned char *)&a;int untouched=1;
+    memset(&a,0xee,sizeof(a));CHECK(aios_processes_adapter(p,&a)==AIOS_OK && a.size==AIOS_WORKLOAD_ADAPTER_FIRST && a.context==p && a.start && a.clear);
+    for(size_t i=AIOS_WORKLOAD_ADAPTER_FIRST;i<sizeof(a);i++)untouched&=b[i]==0xee;
+    CHECK(untouched && aios_processes_adapter_sized(p,&a,sizeof(a))==AIOS_OK && a.size==sizeof(a) && a.usage && a.soft_limit);
+    memset(&a,0xee,sizeof(a));CHECK(aios_processes_adapter_sized(p,&a,sizeof(a)+8)==AIOS_INVALID && b[0]==0xee && aios_processes_adapter(p,NULL)==AIOS_INVALID);
+    CHECK(aios_processes_destroy(p)==AIOS_OK);
+}
 static void start_fails(const aios_launch *l,int rc,uint32_t step,int error) {
     aios_workload_spec s=guest_spec();aios_workload h;
     aios_ledger_class before=rig_class(&r.g,AIOS_MEMORY_ALL);uint32_t fds=open_descriptors();uint64_t cleared=stats().cleared;
@@ -384,7 +394,7 @@ static void test_orphans(void) {
 }
 int main(void) {
     for(unsigned i=0;i<sizeof(out);i++)out[i]=(unsigned char)(i*31+7);
-    test_configuration();
+    test_configuration();test_adapter();
     uint32_t fds=open_descriptors();
     rig_processes_open(&r,NULL,4,2);
     test_launch();test_surroundings();test_lives();test_links();test_diagnostics();test_measurements();test_neighbours();

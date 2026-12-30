@@ -37,7 +37,7 @@ static uint32_t descriptors(void) {
 static void entitle(void){for(int i=0;i<2;i++)(void)bench_sample(&b,8,BENCH_AVAILABLE,AIOS_PRESSURE_NORMAL);}
 static void table_open(uint32_t capacity,uint32_t links) {
     const aios_processes_config p={capacity,group?AIOS_CONTAIN_REQUIRED:AIOS_CONTAIN_NONE,group,0,geteuid()?0:AIOS_PROCESSES_AS_ROOT,{0,0}};
-    OK(aios_processes_create(&p,&processes));OK(aios_processes_adapter(processes,&real));
+    OK(aios_processes_create(&p,&processes));OK(aios_processes_adapter_sized(processes,&real,sizeof(real)));
     aios_workload_adapter a=real;a.observe=watched;
     aios_workloads_config t;aios_workloads_defaults(&t);t.capacity=capacity;t.links=links;
     OK(aios_workloads_create(&b.platform,&t,&a,b.authority,&table));

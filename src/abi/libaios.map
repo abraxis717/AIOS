@@ -353,6 +353,7 @@ global:
     aios_physical_init;
     aios_physical_name;
     aios_physical_set;
+    aios_processes_adapter_sized;
     aios_relevance_after;
     aios_residency_name;
     aios_session_add;

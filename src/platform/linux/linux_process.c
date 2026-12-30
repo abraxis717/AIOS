@@ -571,11 +571,13 @@ int aios_processes_create(const aios_processes_config *c,aios_processes **out) {
     *out=a;
     return AIOS_OK;
 }
-int aios_processes_adapter(aios_processes *a,aios_workload_adapter *out) {
-    if(!a || !out)return AIOS_INVALID;
-    *out=(aios_workload_adapter){sizeof(*out),a,start,observe,ask,stream_read,stream_write,clear,usage,soft_limit};
+int aios_processes_adapter_sized(aios_processes *a,aios_workload_adapter *out,uint32_t size) {
+    if(!a || !out || (size!=sizeof(*out) && size!=AIOS_WORKLOAD_ADAPTER_FIRST))return AIOS_INVALID;
+    const aios_workload_adapter all={size,a,start,observe,ask,stream_read,stream_write,clear,usage,soft_limit};
+    memcpy(out,&all,size);
     return AIOS_OK;
 }
+int aios_processes_adapter(aios_processes *a,aios_workload_adapter *out){return aios_processes_adapter_sized(a,out,AIOS_WORKLOAD_ADAPTER_FIRST);}
 int aios_processes_wait(aios_processes *a,uint64_t timeout) {
     if(!a)return AIOS_INVALID;
     struct epoll_event e[32];

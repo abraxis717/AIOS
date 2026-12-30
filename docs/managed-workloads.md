@@ -72,7 +72,7 @@ There is no second authority, scheduler, registry or ledger, and no new class of
 
 ```c
 aios_processes_create(&(aios_processes_config){.capacity=8,.group=getenv("AIOS_GROUP")},&processes);
-aios_processes_adapter(processes,&adapter);
+aios_processes_adapter_sized(processes,&adapter,sizeof(adapter));    /* or aios_processes_adapter: without usage and soft limits */
 aios_workloads_create(platform,NULL,&adapter,authority,&table);       /* NULL: the defaults */
 
 aios_workload_register(table,&spec,&w);     /* a place, nothing else */

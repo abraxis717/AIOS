@@ -24,7 +24,7 @@ int engines_create(const engines_config *c,engines **out) {
     aios_workload_adapter a;aios_workloads_config w;
     int rc=aios_processes_create(&(aios_processes_config){.capacity=c->count,.group=c->group,.tasks=c->tasks,
         .containment=c->group?AIOS_CONTAIN_REQUIRED:AIOS_CONTAIN_NONE,.flags=geteuid()==0?AIOS_PROCESSES_AS_ROOT:0},&g->processes);
-    if(rc==AIOS_OK)rc=aios_processes_adapter(g->processes,&a);
+    if(rc==AIOS_OK)rc=aios_processes_adapter_sized(g->processes,&a,sizeof(a));
     if(rc==AIOS_OK) {
         aios_workloads_defaults(&w);w.capacity=c->count;w.links=1;w.payload_bytes=ENGINE_FRAME;
         rc=aios_workloads_create(c->part->platform,&w,&a,c->part->authority,&g->table);
