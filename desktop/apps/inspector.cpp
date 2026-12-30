@@ -1,6 +1,7 @@
 // The session inspector: what the session keeper (docs/sessions.md) knows of applications,
 // windows and web pages, and what this person wants done with them. It decides nothing.
 #include "../config/local.h"
+#include "../ui/apps.h"
 #include "../ui/style.h"
 #include <QApplication>
 #include <QCheckBox>
@@ -89,40 +90,54 @@ private:
         });
     }
     void show_() {
-        const double chosen = id();
-        const QSignalBlocker quiet(tree_);
-        QHash<double, QTreeWidgetItem *> items;
-        QHash<double, bool> open;
-        for (QTreeWidgetItemIterator it(tree_); *it; ++it) open[(*it)->data(0, Qt::UserRole).toDouble()] = (*it)->isExpanded();
-        tree_->clear();
+        // What is there already is changed in place: chosen, open and scrolled stay as they are.
+        QHash<double, QJsonObject> now;
+        QList<double> fresh;
         for (const QJsonObject &s : std::as_const(sessions_)) {
             const QString kind = s["kind"].toString();
             if (!more_->isChecked() && (kind == "process" || (kind == "browser" && s["name"] == "terminal browser"))) continue;
-            auto *i = new QTreeWidgetItem;
+            const double id = s["id"].toDouble();
+            now[id] = s;
+            QTreeWidgetItem *&i = items_[id];
+            if (!i) { i = new QTreeWidgetItem; fresh << id; }
+            const auto put = [i](int c, const QString &t) { if (i->text(c) != t) i->setText(c, t); };
             QStringList why;
             for (const auto &w : s["protection"].toArray()) why << told(w.toString());
+            if (why.size() > 1) why.removeAll(told("unasked"));      // the weakest of reasons
             const QJsonArray can = s["can"].toArray();
-            const bool page = kind == "website";
-            i->setText(Name, page && !s["title"].toString().isEmpty() ? s["title"].toString() : s["name"].toString());
+            const bool page = kind == "website", program = kind == "application" || kind == "instance";
+            QString name = s["name"].toString();
+            if (page && !s["title"].toString().isEmpty()) name = s["title"].toString();
+            // Its windows have a class; people know it by the name in the menu.
+            if (program) if (const auto *e = Applications::get().ofWindow(name)) name = e->name;
+            put(Name, name);
             i->setToolTip(Name, page ? s["url"].toString().toHtmlEscaped() : kind);
-            i->setText(State, told(s["state"].toString()));
-            i->setText(Memory, bytes(s["resident_bytes"].toDouble() + s["compressed_bytes"].toDouble()));
-            i->setText(CanGive, can.isEmpty() ? QString() : bytes(s["reclaimable_bytes"].toDouble()));
-            i->setText(Used, ago(s["touched_s"].toDouble()));
-            i->setText(Relevance, QString("%1 %").arg(qRound(s["relevance"].toDouble() * 100)));
-            i->setText(Stays, why.join(", "));
-            i->setText(Back, can.contains("reconstruct") ? (page ? "loaded again" : "started again") : "no");
+            put(State, told(s["state"].toString()));
+            put(Memory, bytes(s["resident_bytes"].toDouble() + s["compressed_bytes"].toDouble()));
+            put(CanGive, can.isEmpty() ? QString() : bytes(s["reclaimable_bytes"].toDouble()));
+            put(Used, ago(s["touched_s"].toDouble()));
+            put(Relevance, QString("%1 %").arg(qRound(s["relevance"].toDouble() * 100)));
+            put(Stays, why.join(", "));
+            put(Back, can.contains("reconstruct") ? (page ? "loaded again" : "started again") : "no");
+            if (i->treeWidget()) { i->setData(0, Qt::UserRole, s); continue; }
             for (int c : {Memory, CanGive, Relevance}) i->setTextAlignment(c, Qt::AlignRight | Qt::AlignVCenter);
-            i->setData(0, Qt::UserRole, s["id"]); i->setData(0, Qt::UserRole + 1, s);
-            items[s["id"].toDouble()] = i;
+            i->setData(0, Qt::UserRole, s);
         }
-        for (const QJsonObject &s : std::as_const(sessions_)) {
-            QTreeWidgetItem *i = items.value(s["id"].toDouble());
-            if (!i) continue;
-            if (QTreeWidgetItem *o = items.value(s["owner"].toDouble()); o && o != i) o->addChild(i); else tree_->addTopLevelItem(i);
+        for (auto it = items_.begin(); it != items_.end();) {
+            if (now.contains(it.key())) { ++it; continue; }
+            QTreeWidgetItem *gone = it.value();
+            it = items_.erase(it);
+            for (QTreeWidgetItem *c : gone->takeChildren()) tree_->addTopLevelItem(c);   // looked at below, like the rest
+            delete gone;
         }
-        for (auto it = items.cbegin(); it != items.cend(); ++it) it.value()->setExpanded(open.value(it.key(), true));
-        if (auto *i = items.value(chosen)) { tree_->setCurrentItem(i); i->setSelected(true); }
+        for (auto it = items_.cbegin(); it != items_.cend(); ++it) {
+            QTreeWidgetItem *i = it.value(), *o = items_.value(now[it.key()]["owner"].toDouble()), *has = i->parent();
+            if (o == i) o = nullptr;
+            if (i->treeWidget() && has == o) continue;
+            if (has) has->removeChild(i); else if (i->treeWidget()) tree_->takeTopLevelItem(tree_->indexOfTopLevelItem(i));
+            if (o) o->addChild(i); else tree_->addTopLevelItem(i);
+        }
+        for (const double id : std::as_const(fresh)) items_[id]->setExpanded(true);
         enable();
         if (status_.isEmpty()) return;
         const QJsonObject b = status_["breakers"].toObject(), store = status_["storage"].toObject();
@@ -134,8 +149,14 @@ private:
         if (!store["volatile"].toBool()) t += " What is kept here may reach a disk: " + (status_["disk_swaps"].toInt() > 0 ? QString("the system swaps to one.") : QString("its directory is not known to be in memory."));
         summary_->setText(t);
     }
-    QJsonObject chosen() const { const auto l = tree_->selectedItems(); return l.isEmpty() ? QJsonObject() : l[0]->data(0, Qt::UserRole + 1).toJsonObject(); }
-    double id() const { return chosen()["id"].toDouble(); }
+    static QJsonObject of(const QTreeWidgetItem *i) { return i->data(0, Qt::UserRole).toJsonObject(); }
+    // What the buttons act on. A program that runs once is meant when its name is chosen.
+    QJsonObject chosen() const {
+        const auto l = tree_->selectedItems();
+        if (l.isEmpty()) return {};
+        const QTreeWidgetItem *i = l[0];
+        return of(i)["kind"] == "application" && i->childCount() == 1 && of(i->child(0))["kind"] == "instance" ? of(i->child(0)) : of(i);
+    }
     void enable() {
         const QJsonObject s = chosen();
         const QJsonArray can = s["can"].toArray(), why = s["protection"].toArray();
@@ -168,6 +189,7 @@ private:
     }
     QLabel *summary_; QTreeWidget *tree_; QCheckBox *more_; QList<QPushButton *> buttons_; QTimer timer_;
     QJsonObject status_; QList<QJsonObject> sessions_, next_;
+    QHash<double, QTreeWidgetItem *> items_;                       // those of the tree, by session
     bool looking_ = false, doing_ = false;
 };
 int main(int argc, char **argv) {

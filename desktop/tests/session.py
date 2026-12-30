@@ -1338,7 +1338,9 @@ def sessions():
     s.check(s.until(lambda: os.path.exists(path) and json.loads(tell('status')), 10), 'the desktop has started the keeper')
     # Which programs there are, and whose window has the keyboard.
     s.check('Made up' in s.run('aios-shellctl', 'launch', 'made-up.desktop').stdout or s.until(lambda: s.window('Made up'), 10), 'a program starts')
-    other = s.start('xterm', '-T', 'Other', '-e', 'sleep 600')
+    # Another program, of which nobody says that it can be started again. It has a name of its own.
+    shutil.copy(helpers / 'window', s.home / 'unknown')
+    other = s.start(str(s.home / 'unknown'), 'Other')
     s.check(s.until(lambda: s.window('Other') and s.window('Other')['active'], 10), 'and another, which is in front')
     s.check(s.until(lambda: len(all('window')) == 2 and len(all('instance')) == 2, 20), 'the keeper knows both')
     pid = s.window('Made up')['pid']
@@ -1349,7 +1351,7 @@ def sessions():
     s.check('reconstruct' in behind['can'], 'the one behind can be started again')
     # Use counts, and only use: keys do, being there does not.
     used = lambda: next(o for o in all('instance') if 'foreground' in o['protection'])['touched_s']
-    time.sleep(11)
+    time.sleep(21)                       # the last use is known to ten seconds
     s.check(used() >= 10, f'without a key nothing is used: {used()}')
     s.key('a')
     s.check(s.until(lambda: used() < 5, 14), f'a key is use: {used()}')
@@ -1360,10 +1362,13 @@ def sessions():
     s.check(s.until(lambda: s.window('Session Inspector'), 10), 'the inspector')
     time.sleep(3)
     s.look('inspector')
+    for n in range(4):
+        time.sleep(0.7)
+        s.look(f'inspector-{n}')
     x, y, w, h = s.client('Session Inspector')
     choose = lambda word: (s.click([x + 60, y + h // 2, 4, 4]), time.sleep(1.2), s.run('xdotool', 'type', '--delay', '5', word))
     state = lambda: next((o for o in all('instance') if o['id'] == behind['id']), {'state': 'gone'})
-    choose('window')
+    choose('Made')
     s.key('alt+k')
     s.check(s.until(lambda: 'pinned' in state()['protection'], 5), 'kept')
     s.check('error' in tell('dormant', behind['id']) and s.window('Made up'), 'what is kept is not put away')
@@ -1383,7 +1388,7 @@ def sessions():
     s.check(s.until(lambda: not os.path.exists(f'/proc/{pid}'), 5) and state()['resident_bytes'] == 0, 'its process is gone')
     time.sleep(2.2)
     s.look('inspector-put-away')
-    s.check('error' in tell('dormant', next(o['id'] for o in all('instance') if 'reconstruct' not in o['can'])) and other.poll() is None, 'a terminal with a command is not')
+    s.check('error' in tell('dormant', next(o['id'] for o in all('instance') if 'reconstruct' not in o['can'])) and other.poll() is None, 'a program that does not offer it is not')
     began = time.monotonic()
     s.key('alt+r')
     s.check(s.until(lambda: s.window('Made up'), 15), 'it is back')
@@ -1398,7 +1403,13 @@ def sessions():
     s.look('inspector-alone')
     s.check(s.state() and s.window('Made up') and s.window('Other'), 'the desktop goes on without it')
     s.start('aios-sessions')
-    s.check(s.until(lambda: os.path.exists(path) and s.until(lambda: len(all('window')) == 3, 1), 25), 'a new one knows all windows')
+
+    def learned():
+        try:
+            return len(all('window')) == 3
+        except ConnectionRefusedError:       # the socket of the one that was killed
+            return False
+    s.check(s.until(learned, 25), 'a new one knows all windows')
     s.metrics['keeper_rss_bytes'] = s.usage('aios-sessions')[0]
     s.metrics['inspector_rss_bytes'] = s.usage('aios-inspector')[0]
     s.end()

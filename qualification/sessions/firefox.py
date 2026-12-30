@@ -97,15 +97,15 @@ with tempfile.TemporaryDirectory(prefix='firefox-', dir='/dev/shm') as profile, 
     port = probe.getsockname()[1]
     probe.close()
     (pathlib.Path(profile) / 'user.js').write_text(''.join(f'user_pref({json.dumps(k)}, {json.dumps(v)});\n' for k, v in {
-        'marionette.port': port, 'browser.cache.disk.enable': False, 'browser.shell.checkDefaultBrowser': False, 'browser.startup.page': 0, 'browser.newtabpage.enabled': False,
+        'marionette.port': port, 'network.proxy.type': 0, 'browser.cache.disk.enable': False, 'browser.shell.checkDefaultBrowser': False, 'browser.startup.page': 0, 'browser.newtabpage.enabled': False,
         'datareporting.policy.dataSubmissionEnabled': False, 'toolkit.telemetry.enabled': False, 'app.normandy.enabled': False, 'browser.aboutwelcome.enabled': False,
         'browser.sessionstore.resume_from_crash': False, 'network.captive-portal-service.enabled': False, 'network.connectivity-service.enabled': False}.items()))
-    command = [a.firefox, '--profile', profile, '--no-remote', '--marionette', '--remote-allow-system-access', 'about:blank']
+    command = [a.firefox, '--profile', profile, '--no-remote', '--marionette', 'about:blank']
     if 'DISPLAY' not in os.environ:
         command.insert(1, '--headless')
     note('version', subprocess.run([a.firefox, '--version'], capture_output=True, text=True).stdout.strip())
     began = time.monotonic()
-    p = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, 'HOME': profile})
+    p = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, 'HOME': profile, 'MOZ_REMOTE_ALLOW_SYSTEM_ACCESS': '1'})
     try:
         while True:
             try:
