@@ -619,7 +619,12 @@ static int pack(aios_sessions *t,node *e,aios_session h) {
         AIOS_FREE(to);
         if(claimed && aios_ledger_release(t->ledger,&r)!=AIOS_OK)(void)aios_ledger_rollback(t->ledger,&r);
     }
-    int seen=back(t,AIOS_OK);if(seen!=AIOS_OK)return seen;
+    int seen=back(t,AIOS_OK);
+    if(seen!=AIOS_OK) {
+        /* Nobody knows of the copy yet. */
+        if(rc==AIOS_OK){AIOS_FREE(to);(void)aios_ledger_release(t->ledger,&r);}
+        return seen;
+    }
     t->pending-=most;
     if(claimed && peak>t->stats.peak_scratch_bytes)t->stats.peak_scratch_bytes=peak;
     if(rc!=AIOS_OK) {

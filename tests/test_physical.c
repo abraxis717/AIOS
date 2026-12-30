@@ -87,17 +87,23 @@ static void test_shared(void) {
     enum {N=4};const size_t size=32*MIB;
     unsigned char *shared=mmap(NULL,size,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_ANONYMOUS,-1,0);CHECK(shared!=MAP_FAILED);
     aios_physical before;CHECK(aios_host_physical(&host,NULL,&before)==AIOS_OK);
-    int ready[2],end[2];CHECK(pipe(ready)==0 && pipe(end)==0);
+    int ready[2],go[2],end[2];CHECK(pipe(ready)==0 && pipe(go)==0 && pipe(end)==0);
     pid_t child[N];
     for(int i=0;i<N;i++)if(!(child[i]=fork())) {
-        char c=0;(void)close(end[1]);
+        char c=0;(void)close(end[1]);(void)close(go[1]);
+        if(write(ready[1],"x",1)!=1 || read(go[0],&c,1)<0)_exit(1);
         for(size_t k=0;k<size;k+=4096)shared[k]=(unsigned char)(k>>12);
         if(write(ready[1],"x",1)!=1 || read(end[0],&c,1)<0)_exit(1);
         _exit(0);
     }
+    /* What a process has anyway, which is much in one that a checker runs, is not the question. */
+    uint64_t already=0,pss,own;
+    for(int i=0;i<N;i++){char c;CHECK(read(ready[0],&c,1)==1);}
+    for(int i=0;i<N;i++)if(aios_host_process_memory(child[i],&pss,&own)==AIOS_OK)already+=pss;
+    (void)close(go[1]);
     for(int i=0;i<N;i++){char c;CHECK(read(ready[0],&c,1)==1);}
     aios_physical during;CHECK(aios_host_physical(&host,NULL,&during)==AIOS_OK);
-    uint64_t resident=0,proportional=0,pss,own,started;int offered=1;
+    uint64_t resident=0,proportional=0,started;int offered=1;
     for(int i=0;i<N;i++) {
         char path[48],text[128]={0};unsigned long long pages=0;
         snprintf(path,sizeof(path),"/proc/%d/statm",(int)child[i]);FILE *f=fopen(path,"r");CHECK(f && fgets(text,sizeof(text),f) && sscanf(text,"%*u %llu",&pages)==1);fclose(f);
@@ -108,11 +114,12 @@ static void test_shared(void) {
         CHECK(aios_host_process_started(child[i],&started)==AIOS_OK && started);
     }
     if(offered) {
+        CHECK(proportional>=already);proportional-=already;
         printf("shared: %llu MiB by resident sizes, %llu MiB by shares, %lld MiB on the host\n",(unsigned long long)(resident/MIB),(unsigned long long)(proportional/MIB),
             (long long)(mib(&during,AIOS_PHYSICAL_SHARED)-mib(&before,AIOS_PHYSICAL_SHARED)));
         CHECK(resident>=4*size && proportional>=size-MIB && proportional<size+16*MIB);
     } else printf("smaps_rollup is not offered here\n");
-    (void)close(end[1]);
+    (void)close(end[1]);(void)close(go[0]);
     uint64_t first;CHECK(aios_host_process_started(child[0],&first)==AIOS_OK || 1);
     for(int i=0;i<N;i++){int s;CHECK(waitpid(child[i],&s,0)==child[i] && WIFEXITED(s) && !WEXITSTATUS(s));}
     /* Gone, and the number means nothing any more. */
