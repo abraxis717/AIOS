@@ -17,7 +17,7 @@
 #define SECOND UINT64_C(1000000000)
 #define N 1024u
 static aios_platform platform;static aios_authority *authority;static aios_registry *registry;static aios_ledger *ledger;static aios_fms *fms;static aios_sessions *table;
-static aios_breakers_config limits;static uint64_t ticks;
+static aios_breakers_config limits;
 
 /* --- an application: a block of text, or none ----------------------------------------------- */
 typedef struct {char *state;uint64_t bytes;uint32_t seed;int fail;} app;
@@ -62,7 +62,7 @@ static uint64_t swap_used(void){return (field("/proc/meminfo","SwapTotal:")-fiel
 static uint64_t tick(void) {
     aios_resource_sample s;memset(&s,0,sizeof(s));aios_entitlement e;
     s.available_bytes=available();s.timestamp_ns=ns();s.valid_until_ns=s.timestamp_ns+10*SECOND;s.capacity_cores=4;s.pressure=AIOS_PRESSURE_NORMAL;s.quality=AIOS_SAMPLE_FRESH;
-    OK(aios_fms_tick(fms,&s,NULL,ns(),&e));ticks++;
+    OK(aios_fms_tick(fms,&s,NULL,ns(),&e));
     return s.available_bytes;
 }
 static aios_ledger_class all(void){aios_ledger_class c;OK(aios_ledger_get_class(ledger,AIOS_MEMORY_ALL,&c));return c;}
